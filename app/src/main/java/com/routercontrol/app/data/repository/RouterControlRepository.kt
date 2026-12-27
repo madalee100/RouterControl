@@ -41,6 +41,7 @@ import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
@@ -146,6 +147,15 @@ class RouterControlRepository(
 
     private val _lastActionBanner = MutableStateFlow<String?>(null)
     val lastActionBanner: StateFlow<String?> = _lastActionBanner.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<GitHubReleaseInfo?>(null)
+    val availableUpdate: StateFlow<GitHubReleaseInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow(-1f)
+    val updateDownloadProgress: StateFlow<Float> = _updateDownloadProgress.asStateFlow()
+
+    private val _updateDismissedTag = MutableStateFlow<String?>(null)
+    val updateDismissedTag: StateFlow<String?> = _updateDismissedTag.asStateFlow()
 
     val schedules: Flow<List<RouterSchedule>> = db.scheduleDao().observeAll().map { list ->
         list.map { it.toDomain() }
@@ -881,7 +891,46 @@ class RouterControlRepository(
         postBanner("Encrypted backup restored successfully")
     }
 
-    suspend fun checkGitHubUpdate(): UpdateCheckResult = updater.checkForUpdate()
+    suspend fun checkGitHubUpdate(silent: Boolean = false): UpdateCheckResult {
+        val res = updater.checkForUpdate()
+        if (res is UpdateCheckResult.UpdateAvailable) {
+            val prevTag = _availableUpdate.value?.tagName
+            _availableUpdate.value = res.release
+            if (prevTag != res.release.tagName) {
+                notifications.notifySystemInfo(
+                    7001,
+                    "Update Available (${res.release.tagName})",
+                    "Tap inside Router Control to install ${res.release.tagName} in place."
+                )
+            }
+        } else if (res is UpdateCheckResult.UpToDate) {
+            _availableUpdate.value = null
+        } else if (!silent && res is UpdateCheckResult.Error) {
+            postBanner(res.message)
+        }
+        return res
+    }
+
+    suspend fun installAvailableUpdate() {
+        val release = _availableUpdate.value ?: return
+        if (!updater.canRequestPackageInstalls()) {
+            updater.openInstallPermissionSettings()
+            postBanner("Allow 'Install unknown apps' for Router Control, then tap Install again.")
+            return
+        }
+        _updateDownloadProgress.value = 0f
+        val result = updater.downloadAndVerifyApk(release) { progress ->
+            _updateDownloadProgress.value = progress
+        }
+        _updateDownloadProgress.value = -1f
+        result
+            .onSuccess { apkFile -> updater.launchInPlaceInstaller(apkFile) }
+            .onFailure { err -> postBanner("Update failed: ${err.message}") }
+    }
+
+    fun dismissUpdateBanner() {
+        _updateDismissedTag.value = _availableUpdate.value?.tagName
+    }
 
     fun readLiveWifiSignalDbm(): Pair<Int, Int> {
         val gw = gatewayDiscovery.discover()

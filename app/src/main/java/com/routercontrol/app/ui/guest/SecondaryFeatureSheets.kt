@@ -4,6 +4,7 @@
 package com.routercontrol.app.ui.guest
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -228,12 +229,17 @@ fun SchedulesScreen(
                     singleLine = true
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ScheduleType.entries.forEach { t ->
                         FilterChip(
                             selected = selectedType == t,
                             onClick = { selectedType = t },
-                            label = { Text(t.name.replace("_", " ")) }
+                            label = { Text(t.name.replace("_", " "), maxLines = 1) }
                         )
                     }
                 }
@@ -256,7 +262,7 @@ fun SchedulesScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isArabic) "حفظ الجدول" else "Add Schedule")
                 }
@@ -283,8 +289,13 @@ fun SchedulesScreen(
                         checked = sched.enabled,
                         onCheckedChange = { onUpsert(sched.copy(enabled = it)) }
                     )
-                    IconButton(onClick = { onDelete(sched) }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AuraCoralDanger)
+                    IconButton(onClick = { onDelete(sched) }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = "Delete",
+                            tint = AuraCoralDanger,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

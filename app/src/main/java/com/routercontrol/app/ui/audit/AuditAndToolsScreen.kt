@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.AuditReport
@@ -41,6 +43,8 @@ import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.toolkit.PingStats
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.HealthScoreRing
 import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.components.WifiChannelGraph
@@ -79,11 +83,22 @@ fun AuditAndToolsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.audit_title), style = MaterialTheme.typography.headlineMedium)
-                Button(onClick = onRunAudit, shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.Security, contentDescription = null)
+                Text(
+                    text = stringResource(R.string.audit_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onRunAudit,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = CompactButtonPadding
+                ) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.run_audit))
+                    Text(stringResource(R.string.run_audit), maxLines = 1)
                 }
             }
         }
@@ -225,8 +240,8 @@ fun AuditAndToolsScreen(
         item {
             BentoGlassCard(accentGlow = BrandCyanGlow) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = BrandCyanGlow)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    BentoIconBadge(icon = Icons.Rounded.Speed, tint = BrandCyanGlow)
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(stringResource(R.string.toolkit_title), style = MaterialTheme.typography.titleMedium)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -286,6 +301,6 @@ fun AuditAndToolsScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(86.dp)) }
+        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 }

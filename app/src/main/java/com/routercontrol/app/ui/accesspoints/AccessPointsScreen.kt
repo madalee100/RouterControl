@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
 import com.routercontrol.app.core.security.PasskeyCredentialHelper
@@ -53,6 +55,8 @@ import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.PlacementVerdict
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.theme.AuraAmberWarn
 import com.routercontrol.app.ui.theme.AuraCoralDanger
@@ -100,11 +104,22 @@ fun AccessPointsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.aps_title), style = MaterialTheme.typography.headlineMedium)
-                Button(onClick = onDiscoverAps, shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null)
+                Text(
+                    text = stringResource(R.string.aps_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onDiscoverAps,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = CompactButtonPadding
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.ap_discover))
+                    Text(stringResource(R.string.ap_discover), maxLines = 1)
                 }
             }
         }
@@ -113,12 +128,14 @@ fun AccessPointsScreen(
         item {
             BentoGlassCard(accentGlow = BrandElectricBlue) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Router, contentDescription = null, tint = BrandCyanGlow)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    BentoIconBadge(icon = Icons.Rounded.Router, tint = BrandCyanGlow)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isArabic) "الراوتر الرئيسي: $mainRouterName" else "Main Router: $mainRouterName",
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "$mainRouterIp • ${accessPoints.size} Access Points",
@@ -145,13 +162,23 @@ fun AccessPointsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Radar, contentDescription = null, tint = radarColor)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.ap_placement_radar), style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        BentoIconBadge(icon = Icons.Rounded.Radar, tint = radarColor)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.ap_placement_radar),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = { radarActive = !radarActive },
+                        contentPadding = CompactButtonPadding,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (radarActive) AuraCoralDanger else BrandElectricBlue
                         )
@@ -235,39 +262,46 @@ fun AccessPointsScreen(
                     color = verdictColor
                 )
 
+                Spacer(modifier = Modifier.height(8.dp))
+                SignalBadgePill(
+                    text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
+                    else stringResource(R.string.ap_needs_login),
+                    color = if (ap.isAuthenticated) AuraEmeraldSafe else AuraAmberWarn
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SignalBadgePill(
-                        text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
-                        else stringResource(R.string.ap_needs_login),
-                        color = if (ap.isAuthenticated) AuraEmeraldSafe else AuraAmberWarn
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { apForLoginDialog = ap }) {
-                        Icon(Icons.Rounded.Key, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isArabic) "الدخول" else "Login")
+                    OutlinedButton(
+                        onClick = { apForLoginDialog = ap },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isArabic) "بيانات الدخول" else "Login", maxLines = 1)
                     }
                     Button(
                         onClick = {
                             if (ap.needsCredentials) apForLoginDialog = ap
                             else onRebootAp(ap)
                         },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding,
                         colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
                     ) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.ap_reboot))
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.ap_reboot), maxLines = 1)
                     }
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(86.dp)) }
+        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 
     // Independent Encrypted Login Dialog per Access Point (with Google / Samsung Pass autofill & save)

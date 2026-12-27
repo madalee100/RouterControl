@@ -175,40 +175,36 @@ fun SettingsScreen(
                 )
                 Switch(checked = saveToSystemPass, onCheckedChange = { saveToSystemPass = it })
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        PasskeyCredentialHelper.requestSavedPassword(context).onSuccess { cred ->
+                            username = cred.username
+                            password = cred.password
+                            if (cred.hostHint.isNotBlank()) gatewayIp = cred.hostHint
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
+                Text(stringResource(R.string.autofill_passkey), maxLines = 1)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    onSaveProfile(profile.name, gatewayIp, driverType, username, password, remoteMode, remoteEndpoint)
+                    if (saveToSystemPass && password.isNotBlank()) {
                         scope.launch {
-                            PasskeyCredentialHelper.requestSavedPassword(context).onSuccess { cred ->
-                                username = cred.username
-                                password = cred.password
-                                if (cred.hostHint.isNotBlank()) gatewayIp = cred.hostHint
-                            }
+                            PasskeyCredentialHelper.savePasswordToSystemVault(context, username, gatewayIp, password)
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(stringResource(R.string.autofill_passkey), maxLines = 1)
-                }
-                Button(
-                    onClick = {
-                        onSaveProfile(profile.name, gatewayIp, driverType, username, password, remoteMode, remoteEndpoint)
-                        if (saveToSystemPass && password.isNotBlank()) {
-                            scope.launch {
-                                PasskeyCredentialHelper.savePasswordToSystemVault(context, username, gatewayIp, password)
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(stringResource(R.string.test_and_save), maxLines = 1)
-                }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(stringResource(R.string.test_and_save), maxLines = 1)
             }
         }
 
@@ -492,6 +488,6 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(88.dp))
+        Spacer(modifier = Modifier.height(104.dp))
     }
 }

@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.1.0` (Build `4` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.2.0` (Build `5` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.1.0`:**
-> - **4-Step Interactive First-Launch Onboarding Wizard:**
-> - **On-Demand Speed & Ping Test:** Replaced continuous background speed polling with a strictly **on-demand Speed Test button** so Router Control consumes **0% internet quota** and causes **0% ping/router impact** when idle.
-> - Removed Demo Simulation Mode (`DemoRouterDriver`) so the app connects directly to your real router and local network out of the box.
-> - Renamed the Smart Home Quick Action button from `Alexa/GHome` to **Smart Home**.
+> **What's New in `v1.2.0`:**
+> - **Automatic Update Check on Every App Launch:** Automatically checks GitHub Releases silently whenever you open Router Control.
+> - **Home Screen Live Update Banner:** When a newer release is available, displays a prominent top banner card on the Dashboard with a 1-tap **Install Update** button, live download progress bar, SHA-256 verification, and in-place Android upgrade.
+> - **Complete 2027 UI & Icon Overhaul:**
+> - Standardized all icons with new **BentoIconBadge** squircle containers (`40dp` container / `20dp` icon) and strict `16dp–18dp` leading button icons with compact button padding.
 <!-- AUTO-SYNC:END -->
 
 ---

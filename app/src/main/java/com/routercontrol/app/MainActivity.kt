@@ -71,6 +71,10 @@ class MainActivity : AppCompatActivity() {
 
         val repo = (application as RouterControlApp).container.repository
         handleIncomingVoiceAction(intent, repo)
+        // Automatically check GitHub Releases for a newer version every time the app opens
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repo.checkGitHubUpdate(silent = true)
+        }
 
         setContent {
             val themeMode by repo.themeMode.collectAsState(initial = AppThemeMode.DARK)
@@ -135,6 +139,10 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         val repo = (application as RouterControlApp).container.repository
         handleIncomingVoiceAction(intent, repo)
+        // Automatically check GitHub Releases for a newer version every time the app opens
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            repo.checkGitHubUpdate(silent = true)
+        }
     }
 
     private fun handleIncomingVoiceAction(intent: Intent?, repo: RouterControlRepository) {
@@ -196,6 +204,11 @@ private fun RouterControlRootScaffold(
     val alexaBridgeEnabled by repo.alexaBridgeEnabled.collectAsState()
     val speedThreshold by repo.speedThresholdMbps.collectAsState()
     val banner by repo.lastActionBanner.collectAsState()
+    val availableUpdate by repo.availableUpdate.collectAsState()
+    val updateDismissedTag by repo.updateDismissedTag.collectAsState()
+    val updateDownloadProgress by repo.updateDownloadProgress.collectAsState()
+
+    val visibleUpdate = availableUpdate?.takeIf { it.tagName != updateDismissedTag }
 
     LaunchedEffect(banner) {
         banner?.let {
@@ -234,6 +247,10 @@ private fun RouterControlRootScaffold(
                     guestWifi = guestWifi,
                     quota = quota,
                     adultShield = adultShield,
+                    availableUpdate = visibleUpdate,
+                    updateDownloadProgress = updateDownloadProgress,
+                    onInstallUpdate = { scope.launch { repo.installAvailableUpdate() } },
+                    onDismissUpdate = { repo.dismissUpdateBanner() },
                     onToggleAdultShield = { enabled, provider ->
                         scope.launch { repo.setAdultContentShield(enabled, provider) }
                     },

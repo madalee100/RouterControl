@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +43,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,14 +54,17 @@ import com.routercontrol.app.ui.theme.AuraEmeraldSafe
 import com.routercontrol.app.ui.theme.BrandCyanGlow
 import com.routercontrol.app.ui.theme.BrandElectricBlue
 
+val CompactButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+
 @Composable
 fun BentoGlassCard(
     modifier: Modifier = Modifier,
     accentGlow: Color? = null,
+    contentPadding: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = accentGlow?.copy(alpha = 0.42f) ?: MaterialTheme.colorScheme.outlineVariant
 
@@ -68,7 +75,7 @@ fun BentoGlassCard(
         shape = shape,
         color = surfaceColor,
         tonalElevation = 2.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = 3.dp,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Box(
@@ -79,7 +86,7 @@ fun BentoGlassCard(
                         Modifier.background(
                             Brush.linearGradient(
                                 colors = listOf(
-                                    accentGlow.copy(alpha = 0.12f),
+                                    accentGlow.copy(alpha = 0.13f),
                                     Color.Transparent
                                 )
                             )
@@ -92,8 +99,83 @@ fun BentoGlassCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(contentPadding),
                 content = content
+            )
+        }
+    }
+}
+
+/**
+ * Standardized 2027 squircle icon container — keeps every icon proportional,
+ * crisp, and visually balanced across all screens and screen densities.
+ */
+@Composable
+fun BentoIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    containerSize: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(containerSize)
+            .clip(RoundedCornerShape(13.dp))
+            .background(tint.copy(alpha = 0.15f))
+            .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(13.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Tactile 2027 Quick Action Grid Tile — replaces cramped OutlinedButtons
+ * so icons and Arabic/English labels always fit cleanly with zero clipping.
+ */
+@Composable
+fun BentoQuickTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BentoIconBadge(
+                icon = icon,
+                tint = tint,
+                containerSize = 36.dp,
+                iconSize = 18.dp
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -105,7 +187,7 @@ fun LiveSpeedWaveform(
     accentColor: Color = BrandCyanGlow,
     modifier: Modifier = Modifier
         .fillMaxWidth()
-        .height(74.dp)
+        .height(68.dp)
 ) {
     Canvas(modifier = modifier) {
         if (samples.size < 2) return@Canvas
@@ -143,7 +225,7 @@ fun LiveSpeedWaveform(
         drawPath(
             path = strokePath,
             color = accentColor,
-            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }
@@ -151,7 +233,7 @@ fun LiveSpeedWaveform(
 @Composable
 fun HealthScoreRing(
     score: Int,
-    size: Dp = 84.dp,
+    size: Dp = 80.dp,
     label: String = ""
 ) {
     val animatedSweep by animateFloatAsState(
@@ -168,7 +250,7 @@ fun HealthScoreRing(
 
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 9.dp.toPx()
+            val strokePx = 8.dp.toPx()
             val inset = strokePx / 2f
             val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
             drawArc(
@@ -216,7 +298,7 @@ fun WifiChannelGraph(
     recommendedChannel: Int,
     modifier: Modifier = Modifier
         .fillMaxWidth()
-        .height(110.dp)
+        .height(106.dp)
 ) {
     val channels = (1..13).toList()
     val maxCount = (channelCounts.values.maxOrNull() ?: 4).coerceAtLeast(4)
@@ -234,16 +316,16 @@ fun WifiChannelGraph(
                 count >= 2 -> AuraAmberWarn
                 else -> BrandCyanGlow.copy(alpha = 0.7f)
             }
-            val barRatio = (count.toFloat() / maxCount.toFloat()).coerceIn(0.1f, 1f)
+            val barRatio = (count.toFloat() / maxCount.toFloat()).coerceIn(0.12f, 1f)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
-                        .height((70f * barRatio).dp)
-                        .fillMaxWidth(0.65f)
-                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                        .height((66f * barRatio).dp)
+                        .fillMaxWidth(0.62f)
+                        .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
                         .background(barColor)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -274,17 +356,18 @@ fun FloatingPillNavBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 12.dp,
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        shadowElevation = 10.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
@@ -296,23 +379,28 @@ fun FloatingPillNavBar(
                 }
                 Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(22.dp))
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(pillBg)
                         .clickable { onSelect(item.route) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = item.label,
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -323,20 +411,24 @@ fun FloatingPillNavBar(
 @Composable
 fun SignalBadgePill(
     text: String,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.45f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .background(color.copy(alpha = 0.15f))
+            .border(1.dp, color.copy(alpha = 0.42f), CircleShape)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = color,
-            fontWeight = FontWeight.SemiBold
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

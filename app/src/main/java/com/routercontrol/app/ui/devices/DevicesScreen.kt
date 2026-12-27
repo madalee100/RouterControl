@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.ui.devices
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,15 +12,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,10 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.theme.AuraAmberWarn
 import com.routercontrol.app.ui.theme.AuraCoralDanger
@@ -90,7 +103,12 @@ fun DevicesScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
                     selected = selectedFilter == "ALL",
                     onClick = { selectedFilter = "ALL" },
@@ -114,7 +132,6 @@ fun DevicesScreen(
             }
         }
 
-        // Parental Groups Bar
         if (groups.isNotEmpty()) {
             item {
                 BentoGlassCard(accentGlow = AuraAmberWarn) {
@@ -131,6 +148,7 @@ fun DevicesScreen(
                             Text("$groupName ($count)", fontWeight = FontWeight.SemiBold)
                             Button(
                                 onClick = { onToggleParentalGroup(groupName, !allPaused) },
+                                contentPadding = CompactButtonPadding,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (allPaused) AuraEmeraldSafe else AuraAmberWarn
                                 )
@@ -153,51 +171,75 @@ fun DevicesScreen(
                 dev.isGamingConsole -> AuraVioletGaming
                 else -> null
             }
+            val categoryIcon = when (dev.category) {
+                DeviceCategory.CONSOLE -> Icons.Rounded.SportsEsports
+                DeviceCategory.SMART_TV, DeviceCategory.STREAMING_BOX -> Icons.Rounded.LiveTv
+                DeviceCategory.PHONE -> Icons.Rounded.Smartphone
+                DeviceCategory.LAPTOP -> Icons.Rounded.Computer
+                DeviceCategory.ACCESS_POINT -> Icons.Rounded.Router
+                else -> Icons.Rounded.DevicesOther
+            }
+            val iconTint = glow ?: BrandCyanGlow
+
             BentoGlassCard(accentGlow = glow) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    BentoIconBadge(
+                        icon = categoryIcon,
+                        tint = iconTint,
+                        containerSize = 40.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = dev.displayLabel,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            IconButton(onClick = { editingDevice = dev }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit")
+                            IconButton(
+                                onClick = { editingDevice = dev },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit",
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                         Text(
-                            text = "${dev.ip} • ${dev.mac}",
+                            text = "${dev.ip} • ${dev.vendor}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${dev.vendor} • ${dev.band} • ${"%.1f".format(dev.totalConsumedGb)} GB",
+                            text = "${dev.mac} • ${dev.band}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        SignalBadgePill(
-                            text = if (dev.isBlocked) {
-                                if (isArabic) "محظور" else "Blocked"
-                            } else {
-                                "↓ ${"%.1f".format(dev.downloadMbps)} Mbps"
-                            },
-                            color = if (dev.isBlocked) AuraCoralDanger else BrandCyanGlow
-                        )
-                        if (dev.isGamingConsole) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            SignalBadgePill("Console", AuraVioletGaming)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    SignalBadgePill(
+                        text = if (dev.isBlocked) {
+                            if (isArabic) "محظور" else "Blocked"
                         } else if (!dev.isTrusted) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            SignalBadgePill(if (isArabic) "غير معروف" else "Unknown", AuraAmberWarn)
-                        }
-                    }
+                            if (isArabic) "غريب" else "Unknown"
+                        } else {
+                            if (isArabic) "متصل" else "Online"
+                        },
+                        color = if (dev.isBlocked) AuraCoralDanger else if (!dev.isTrusted) AuraAmberWarn else AuraEmeraldSafe
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -209,42 +251,47 @@ fun DevicesScreen(
                         onClick = { onToggleBlock(dev.mac, !dev.isBlocked) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (dev.isBlocked) AuraEmeraldSafe else AuraCoralDanger
                         )
                     ) {
-                        Icon(Icons.Rounded.Block, contentDescription = null)
+                        Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            if (dev.isBlocked) stringResource(R.string.unblock_device)
-                            else stringResource(R.string.block_device)
+                            text = if (dev.isBlocked) stringResource(R.string.unblock_device)
+                            else stringResource(R.string.block_device),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     if (!dev.isTrusted) {
                         OutlinedButton(
                             onClick = { onTrustDevice(dev.mac) },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = CompactButtonPadding
                         ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.trust_device))
+                            Text(stringResource(R.string.trust_device), maxLines = 1)
                         }
                     } else {
                         OutlinedButton(
                             onClick = { onWakeOnLan(dev.mac) },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = CompactButtonPadding
                         ) {
-                            Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null)
+                            Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("WoL")
+                            Text("WoL", maxLines = 1)
                         }
                     }
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(86.dp)) }
+        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 
     editingDevice?.let { dev ->

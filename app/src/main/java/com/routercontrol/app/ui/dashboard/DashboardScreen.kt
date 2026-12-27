@@ -19,8 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,11 +60,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
@@ -72,6 +75,9 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.BentoQuickTile
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.HealthScoreRing
 import com.routercontrol.app.ui.components.LiveSpeedWaveform
 import com.routercontrol.app.ui.components.SignalBadgePill
@@ -96,6 +102,10 @@ fun DashboardScreen(
     guestWifi: GuestWifiState,
     quota: QuotaState,
     adultShield: AdultContentShieldState,
+    availableUpdate: GitHubReleaseInfo?,
+    updateDownloadProgress: Float,
+    onInstallUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
     onToggleAdultShield: (Boolean, FamilyShieldProvider) -> Unit,
     onRunSpeedTest: () -> Unit,
     onRefresh: () -> Unit,
@@ -130,7 +140,7 @@ fun DashboardScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Hero Brand & Live Status Header
+        // 1. Clean Hero Brand Header (balanced icon sizes, zero crowding on 360dp screens)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -139,7 +149,7 @@ fun DashboardScreen(
                 painter = painterResource(id = R.drawable.ic_brand_logo),
                 contentDescription = "Router Control Logo",
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -147,24 +157,125 @@ fun DashboardScreen(
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "${status.routerModel} • ${status.gatewayIp}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SignalBadgePill(
+                        text = when (status.connectionMode) {
+                            "LOCAL" -> stringResource(R.string.status_connected)
+                            "OFFLINE" -> stringResource(R.string.status_offline)
+                            else -> stringResource(R.string.status_remote)
+                        },
+                        color = statusAuraColor
+                    )
+                    Text(
+                        text = status.gatewayIp,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh",
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            SignalBadgePill(
-                text = when (status.connectionMode) {
-                    "LOCAL" -> stringResource(R.string.status_connected)
-                    "OFFLINE" -> stringResource(R.string.status_offline)
-                    else -> stringResource(R.string.status_remote)
-                },
-                color = statusAuraColor
-            )
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+        }
+
+        // 1.5 Automatic GitHub Live Update Alert Banner (1-Tap Install directly from Home!)
+        availableUpdate?.let { release ->
+            BentoGlassCard(accentGlow = AuraEmeraldSafe) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BentoIconBadge(
+                        icon = Icons.Rounded.SystemUpdate,
+                        tint = AuraEmeraldSafe,
+                        containerSize = 40.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isArabic) "تحديث جديد متاح (${release.tagName})" else "New Update Available (${release.tagName})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AuraEmeraldSafe,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isArabic) "اضغط تثبيت للتحديث المباشر بدون مسح النسخة القديمة" else "Tap Install to upgrade in place without losing data",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismissUpdate,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (updateDownloadProgress >= 0f) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { updateDownloadProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        color = AuraEmeraldSafe
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isArabic) "جاري التحميل... ${(updateDownloadProgress * 100).toInt()}%" else "Downloading update... ${(updateDownloadProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AuraEmeraldSafe
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onInstallUpdate,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = CompactButtonPadding,
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraEmeraldSafe)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = Color(0xFF002117)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isArabic) "تثبيت التحديث (${release.tagName})" else "Install Update (${release.tagName})",
+                            color = Color(0xFF002117),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 
@@ -179,10 +290,7 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AuraAmberWarn)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${status.rebootElapsedSeconds}s",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Text(text = "${status.rebootElapsedSeconds}s", style = MaterialTheme.typography.bodyMedium)
             }
         }
 
@@ -197,7 +305,9 @@ fun DashboardScreen(
                     Text(
                         text = stringResource(R.string.live_speed),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (bandwidth.downloadMbps > 0.0) {
@@ -209,17 +319,20 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     enabled = !isSpeedTesting,
                     onClick = onRunSpeedTest,
                     shape = RoundedCornerShape(16.dp),
+                    contentPadding = CompactButtonPadding,
                     colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
                 ) {
                     Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        if (isSpeedTesting) stringResource(R.string.testing_speed)
-                        else stringResource(R.string.run_speed_test)
+                        text = if (isSpeedTesting) stringResource(R.string.testing_speed)
+                        else stringResource(R.string.run_speed_test),
+                        maxLines = 1
                     )
                 }
             }
@@ -257,7 +370,7 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Smart Network Modes Strip (Game • Streaming • Downloading • Browsing)
+        // 3. Smart Network Modes Strip
         BentoGlassCard(
             accentGlow = when (smartMode.activeMode) {
                 SmartModeType.GAME -> AuraVioletGaming
@@ -274,7 +387,10 @@ fun DashboardScreen(
             ) {
                 Text(
                     text = stringResource(R.string.smart_modes_title),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (smartMode.activeMode != SmartModeType.NORMAL) {
                     TextButton(onClick = { onSelectSmartMode(SmartModeType.NORMAL) }) {
@@ -328,7 +444,7 @@ fun DashboardScreen(
             }
         }
 
-        // 4. Dual Bento Grid: Health Score Ring + Devices / APs Counter
+        // 4. Dual Bento Grid: Health Score Ring + Connected Devices
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -340,7 +456,9 @@ fun DashboardScreen(
                 Text(
                     text = stringResource(R.string.health_score),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -359,7 +477,9 @@ fun DashboardScreen(
                 Text(
                     text = stringResource(R.string.connected_devices),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -368,33 +488,40 @@ fun DashboardScreen(
                     color = BrandCyanGlow
                 )
                 Text(
-                    text = "$accessPointCount Access Points",
+                    text = "$accessPointCount APs",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 if (unknownCount > 0) {
                     SignalBadgePill(
-                        text = if (isArabic) "$unknownCount جهاز غريب!" else "$unknownCount Unknown!",
+                        text = if (isArabic) "$unknownCount غريب!" else "$unknownCount Unknown",
                         color = AuraCoralDanger
                     )
                 } else {
                     SignalBadgePill(
-                        text = if (isArabic) "كل الأجهزة موثوقة" else "All Trusted",
+                        text = if (isArabic) "موثوقة" else "All Trusted",
                         color = AuraEmeraldSafe
                     )
                 }
             }
         }
 
-        // 5. Monthly Quota Tracker Bento Card
+        // 5. Monthly Quota Tracker
         BentoGlassCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.quota_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = stringResource(R.string.quota_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${"%.1f".format(quota.consumedGb)} / ${"%.0f".format(quota.monthlyCapGb)} GB",
                     style = MaterialTheme.typography.labelLarge,
@@ -411,8 +538,8 @@ fun DashboardScreen(
                 progress = { quota.usagePercent },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(8.dp)),
                 color = quotaColor
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -427,7 +554,7 @@ fun DashboardScreen(
             )
         }
 
-        // 5.5 Adult Content Blocker (1-Tap Family Shield) Bento Card
+        // 6. 1-Tap Adult Content Blocker (Family Shield)
         BentoGlassCard(accentGlow = if (adultShield.isEnabled) AuraEmeraldSafe else null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -438,22 +565,26 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = if (adultShield.isEnabled) AuraEmeraldSafe else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp)
+                    BentoIconBadge(
+                        icon = Icons.Rounded.Shield,
+                        tint = if (adultShield.isEnabled) AuraEmeraldSafe else BrandCyanGlow,
+                        containerSize = 40.dp,
+                        iconSize = 20.dp
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = stringResource(R.string.adult_shield_title),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.adult_shield_subtitle),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -492,7 +623,7 @@ fun DashboardScreen(
             }
         }
 
-        // 6. Quick Actions Bento Hub (Reboot, Timed Guest Wi-Fi, Schedules, Alexa/Google, Toolkit, Timeline)
+        // 7. Quick Actions Hub (Proper Bento Tiles — Zero Cramped Buttons!)
         BentoGlassCard {
             Text(
                 text = if (isArabic) "إجراءات سريعة وأدوات ذكية" else "Quick Actions & Smart Hub",
@@ -506,17 +637,23 @@ fun DashboardScreen(
                 Button(
                     onClick = { showRebootConfirm = true },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = CompactButtonPadding,
                     colors = ButtonDefaults.buttonColors(containerColor = AuraCoralDanger)
                 ) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.quick_reboot), maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.quick_reboot),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Button(
                     onClick = onOpenGuestWifi,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = CompactButtonPadding,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (guestWifi.isEnabled) AuraEmeraldSafe else BrandElectricBlue
                     )
@@ -524,8 +661,10 @@ fun DashboardScreen(
                     Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (guestWifi.isEnabled) "${guestWifi.remainingMinutes()}m" else stringResource(R.string.tile_guest_wifi),
-                        maxLines = 1
+                        text = if (guestWifi.isEnabled) "${guestWifi.remainingMinutes()}m"
+                        else stringResource(R.string.tile_guest_wifi),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -534,34 +673,38 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                QuickActionMiniTile(
+                BentoQuickTile(
                     icon = Icons.Rounded.Schedule,
                     label = if (isArabic) "الجدولة" else "Schedules",
+                    tint = BrandCyanGlow,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenSchedules
                 )
-                QuickActionMiniTile(
+                BentoQuickTile(
                     icon = Icons.Rounded.SmartToy,
                     label = stringResource(R.string.smarthome_btn),
+                    tint = AuraVioletGaming,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenSmartHome
                 )
-                QuickActionMiniTile(
+                BentoQuickTile(
                     icon = Icons.Rounded.Build,
                     label = if (isArabic) "أدوات" else "Toolkit",
+                    tint = AuraAmberWarn,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenToolkit
                 )
-                QuickActionMiniTile(
+                BentoQuickTile(
                     icon = Icons.Rounded.History,
                     label = if (isArabic) "السجل" else "Timeline",
+                    tint = AuraEmeraldSafe,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenTimeline
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(86.dp))
+        Spacer(modifier = Modifier.height(104.dp))
     }
 
     if (showRebootConfirm) {
@@ -600,32 +743,12 @@ private fun ModeChip(
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label) },
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        label = { Text(label, maxLines = 1) },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = color.copy(alpha = 0.22f),
             selectedLabelColor = color,
             selectedLeadingIconColor = color
         )
     )
-}
-
-@Composable
-private fun QuickActionMiniTile(
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.height(62.dp),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        }
-    }
 }

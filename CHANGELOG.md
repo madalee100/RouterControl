@@ -5,6 +5,19 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- **Automatic Update Check on Every App Launch:** Automatically checks GitHub Releases silently whenever you open Router Control.
+- **Home Screen Live Update Banner:** When a newer release is available, displays a prominent top banner card on the Dashboard with a 1-tap **Install Update** button, live download progress bar, SHA-256 verification, and in-place Android upgrade.
+
+### Improved
+- **Complete 2027 UI & Icon Overhaul:**
+  - Standardized all icons with new **BentoIconBadge** squircle containers (`40dp` container / `20dp` icon) and strict `16dp–18dp` leading button icons with compact button padding.
+  - Replaced cramped Quick Action buttons with custom **BentoQuickTile** cards so Arabic and English labels never clip or wrap awkwardly.
+  - Redesigned **FloatingPillNavBar** with symmetrical `weight(1f)` tabs, crisp `20dp` icons, `10sp` single-line labels, and `navigationBarsPadding()` so it never overlaps Android's bottom gesture bar.
+  - Fixed crowded headers, AP action rows, Devices filter chips, Settings Passkey buttons, and Onboarding bottom bar insets across narrow 360dp phones and RTL Arabic layouts.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

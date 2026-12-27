@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -71,6 +72,8 @@ import com.routercontrol.app.domain.model.AppThemeMode
 import com.routercontrol.app.domain.model.RemoteAccessMode
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.theme.AuraAmberWarn
 import com.routercontrol.app.ui.theme.AuraEmeraldSafe
@@ -118,6 +121,7 @@ fun OnboardingScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -186,7 +190,7 @@ fun OnboardingScreen(
                         }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, tint = BrandCyanGlow)
+                            BentoIconBadge(icon = Icons.Rounded.Language, tint = BrandCyanGlow)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("English (LTR)", style = MaterialTheme.typography.titleMedium)
@@ -207,7 +211,7 @@ fun OnboardingScreen(
                         }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, tint = AuraEmeraldSafe)
+                            BentoIconBadge(icon = Icons.Rounded.Language, tint = AuraEmeraldSafe)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("العربية (RTL)", style = MaterialTheme.typography.titleMedium)
@@ -359,12 +363,13 @@ fun OnboardingScreen(
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
-                            OutlinedButton(onClick = {
-                                scope.launch { gatewayIp = onAutoDetectIp() }
-                            }) {
-                                Icon(Icons.Rounded.Router, contentDescription = null)
+                            OutlinedButton(
+                                onClick = { scope.launch { gatewayIp = onAutoDetectIp() } },
+                                contentPadding = CompactButtonPadding
+                            ) {
+                                Icon(Icons.Rounded.Router, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isArabic) "اكتشاف" else "Detect")
+                                Text(if (isArabic) "اكتشاف" else "Detect", maxLines = 1)
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -500,7 +505,7 @@ private fun ThemeOptionCard(
         onClick = onClick
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+            BentoIconBadge(icon = icon, tint = accent, containerSize = 42.dp, iconSize = 20.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -520,9 +525,9 @@ private fun FeatureRowCard(
 ) {
     BentoGlassCard(accentGlow = color) {
         Row(verticalAlignment = Alignment.Top) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+            BentoIconBadge(icon = icon, tint = color, containerSize = 40.dp, iconSize = 20.dp)
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
