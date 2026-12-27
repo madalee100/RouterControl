@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.0` (Build `20` • Released `2026-12-27 — Lucide Icons, Preferences & Dynamic Color, One-Click Fixes, Speed Test & Quota Tracking`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.1` (Build `21` • Released `2026-12-27 — Huawei ONT Guest Wi-Fi, Phantom Device Elimination & Router Quota Sync Fixes`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.0`:**
-> - **Modern Lucide Icon Library (`com.composables:icons-lucide:1.1.0`):**
-> - Replaced legacy Material icons across Home, Devices, Network, Protection, More, Bottom Nav, Top Bar, Moods, Guest Wi-Fi, and Preferences with crisp uniform Lucide vector icons.
-> - **Preferences Sheet & Dynamic App Color (`PreferencesSheet.kt`, `Theme2027.kt`):**
-> - Replaced the top-bar Dark/Light and Language buttons with a single **Preferences (`SlidersHorizontal`)** button opening a bottom sheet for Theme Mode, Language (**English** / **العربية** with clean Lucide icons), and **dynamic Material 3 accent colors** powered by **MaterialKolor** (`1.7.1`) + custom HSV **ColorPicker Compose** (`1.1.2`) persisted in DataStore.
+> **What's New in `v1.6.1`:**
+> - **Huawei ONT Guest Wi-Fi (`WeHuaweiDriver`):**
+> - Added dedicated `WlanGuestWifi.asp` / `simplewificfg.asp` support (including `UpRateLimit` / `DownRateLimit` speed cap) plus automatic secondary SSID creation via `add.cgi` on `WlanBasic.asp` when no Guest SSID slot exists yet.
+> - Replaced invalid `x.IsolationEnable` with Huawei's native `x.X_HW_IsolateEnable` (applied separately so unsupported firmware never aborts Guest Wi-Fi creation), skipped primary (`1`, `5`) and ISP-reserved (`stIspWlan`) SSIDs, and added read-back verification.
+> - **Eliminated Phantom `MAC: Hidden by Android` Devices (`DeviceDeduplicator`, `RouterControlRepository`, `OfflineLanScanner`, `WeHuaweiDriver`):**
 <!-- AUTO-SYNC:END -->
 
 ---
