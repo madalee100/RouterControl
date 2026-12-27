@@ -7,6 +7,30 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-27 — Lucide Icons, Preferences & Dynamic Color, One-Click Fixes, Speed Test & Quota Tracking
+
+### Added & Changed
+- **Modern Lucide Icon Library (`com.composables:icons-lucide:1.1.0`):**
+  - Replaced legacy Material icons across Home, Devices, Network, Protection, More, Bottom Nav, Top Bar, Moods, Guest Wi-Fi, and Preferences with crisp uniform Lucide vector icons.
+- **Preferences Sheet & Dynamic App Color (`PreferencesSheet.kt`, `Theme2027.kt`):**
+  - Replaced the top-bar Dark/Light and Language buttons with a single **Preferences (`SlidersHorizontal`)** button opening a bottom sheet for Theme Mode, Language (**English** / **العربية** with clean Lucide icons), and **dynamic Material 3 accent colors** powered by **MaterialKolor** (`1.7.1`) + custom HSV **ColorPicker Compose** (`1.1.2`) persisted in DataStore.
+- **Home Banner, Health Ring, Speed Test & Extra Cards (`DashboardScreen.kt`, `NetworkToolkitEngine.kt`):**
+  - Upgraded the Home hero banner proportions and multi-layer `CalmScoreRing` (external label, gradient arc, glowing leading dot).
+  - Made all 4 Quick Action tiles exact equal height (`108.dp`) and removed the duplicate "Current mood" row.
+  - Added Family Shield toggle, Guest Wi-Fi status, Monthly Quota snapshot, Smart Tip, and Recent Activity cards below Connected Devices.
+  - Rebuilt Speed Test with multi-endpoint download fallback (Cloudflare, OVH, Hetzner, Google CDN), real HTTP POST upload measurement, TCP 443/53/80 ping, and honest error banners.
+- **Devices — Separated Groups & 59K Offline IEEE OUI + JmDNS (`DevicesScreen.kt`, `OuiVendorDatabase.kt`, `LanNameResolver.kt`):**
+  - Separated Device Groups into a compact **Groups** pill button opening a dedicated `ModalBottomSheet` (create, manage members, timed pause/resume).
+  - Bundled 59,219 official IEEE MAC prefixes (`assets/oui_db.txt`, 100% offline), added Private/Randomized MAC detection, and integrated **`org.jmdns:jmdns:3.6.5`** multicast Bonjour discovery + LG webOS/Roku/PlayStation/RTSP probes.
+- **Guest Wi-Fi Fix & Speed Limit (`SecondaryFeatureSheets.kt`, drivers, `RouterControlRepository.kt`):**
+  - Fixed driver auto-detection, login, response error validation, DataStore persistence, Huawei ONT secondary SSID CGI, WebView fallback, and added a **2–100 Mbps speed limit slider + preset chips**.
+- **Protection — One-Click Auto-Fix (`ProtectionScreen.kt`, `RouterAuditorEngine.kt`, drivers):**
+  - Added structured `AuditFixType`, driver methods (`setWpsEnabled`, `setWifiChannel`, `setUpnpEnabled`, `setRemoteManagementEnabled`), actionable solution cards with **1-Click Fix** buttons, and **Fix All Safe**.
+- **Monthly Plan Auto-Tracking & Auto-Reset (`MoreScreen.kt`, `MonthlyQuotaTracker.kt`, drivers):**
+  - Implemented router WAN Rx/Tx byte reading across drivers (handles reboots), persistent cycle bounds, automatic reset on renewal day, manual baseline calibration, **Sync Router**, and interactive **Edit Plan** sheet.
+- **Interactive Preview (`docs/design/redesign-templates/v2-interactive-preview.html`):**
+  - Added a standalone offline Before & After interactive preview page with inline Lucide SVG icons and fixed hero banner layout.
+
 ## [1.5.0] - 2026-12-27 — Calm Home UI Redesign
 
 ### Changed

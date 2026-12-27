@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.5.0` (Build `19` • Released `2026-12-27 — Calm Home UI Redesign`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.0` (Build `20` • Released `2026-12-27 — Lucide Icons, Preferences & Dynamic Color, One-Click Fixes, Speed Test & Quota Tracking`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.5.0`:**
-> - **Calm Home Visual System (`Theme2027.kt`, `CalmComponents.kt`, `BentoComponents.kt`):**
-> - New warm sage + cream palette (`#6BA292` / `#F3F1E8`) with a matching dark theme, soft rounded cards (16–30 dp shapes), gentle shadows, and friendly Arabic-first typography.
-> - Rebuilt shared `CalmTopBar` with back arrow on sub-screens, notification button with orange badge dot, light/dark theme toggle, live Arabic ↔ English language toggle, and refresh button (all 48 dp touch targets).
-> - Floating bottom navigation now has five tabs: **الرئيسية / Home, الأجهزة / Devices, الشبكة / Network, الحماية / Protection, المزيد / More**.
+> **What's New in `v1.6.0`:**
+> - **Modern Lucide Icon Library (`com.composables:icons-lucide:1.1.0`):**
+> - Replaced legacy Material icons across Home, Devices, Network, Protection, More, Bottom Nav, Top Bar, Moods, Guest Wi-Fi, and Preferences with crisp uniform Lucide vector icons.
+> - **Preferences Sheet & Dynamic App Color (`PreferencesSheet.kt`, `Theme2027.kt`):**
+> - Replaced the top-bar Dark/Light and Language buttons with a single **Preferences (`SlidersHorizontal`)** button opening a bottom sheet for Theme Mode, Language (**English** / **العربية** with clean Lucide icons), and **dynamic Material 3 accent colors** powered by **MaterialKolor** (`1.7.1`) + custom HSV **ColorPicker Compose** (`1.1.2`) persisted in DataStore.
 <!-- AUTO-SYNC:END -->
 
 ---
