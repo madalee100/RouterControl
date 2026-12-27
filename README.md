@@ -32,10 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.2.1` (Build `6` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.0` (Build `7` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.2.1`:**
-> - **Instant Direct APK Download Link & QR Code:** GitHub Releases now also publish a permanent `RouterControl-latest.apk` asset so scanning the QR code or clicking the Download button downloads the APK immediately without visiting the Releases page.
+> **What's New in `v1.3.0`:**
+> - **Upgraded Smart Home Integration Center (`SmartHomeScreen`):**
+> - Fixed Android LAN discovery for **Amazon Alexa** by acquiring `WifiManager.MulticastLock` + running `RouterMonitorService` Foreground Service when the Local Smart Bridge is enabled, plus a direct **Open Alexa App** button and live bridge IP:Port status.
+> - Added **Google Home & Google Assistant** dynamic shortcut publisher (`GoogleHomeShortcutPublisher`) with 1-tap **Sync Shortcuts** and **Open Google Home App** buttons.
+> - Added interactive **Exposed Smart Devices** live test toggles inside the Smart Home screen (Router Restart, Home Wi-Fi, Guest Wi-Fi, 4 Smart Modes, Family Shield, and every discovered Access Point).
 <!-- AUTO-SYNC:END -->
 
 ---

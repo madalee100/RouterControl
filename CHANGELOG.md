@@ -5,6 +5,15 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Upgraded Smart Home Integration Center (`SmartHomeScreen`):**
+  - Fixed Android LAN discovery for **Amazon Alexa** by acquiring `WifiManager.MulticastLock` + running `RouterMonitorService` Foreground Service when the Local Smart Bridge is enabled, plus a direct **Open Alexa App** button and live bridge IP:Port status.
+  - Added **Google Home & Google Assistant** dynamic shortcut publisher (`GoogleHomeShortcutPublisher`) with 1-tap **Sync Shortcuts** and **Open Google Home App** buttons.
+  - Added interactive **Exposed Smart Devices** live test toggles inside the Smart Home screen (Router Restart, Home Wi-Fi, Guest Wi-Fi, 4 Smart Modes, Family Shield, and every discovered Access Point).
+  - Added ready-to-deploy free Cloudflare Worker (`cloud-bridge/google-home-worker.js`) implementing official Google Home `SYNC / QUERY / EXECUTE` intents for native **"Works with Google"** devices inside the Google Home app.
+
 ## [1.2.1] - 2026-12-27
 
 ### Improved

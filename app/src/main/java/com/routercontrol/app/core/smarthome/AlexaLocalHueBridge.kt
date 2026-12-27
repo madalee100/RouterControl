@@ -3,6 +3,8 @@
  */
 package com.routercontrol.app.core.smarthome
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.SmartModeType
 import kotlinx.coroutines.CoroutineScope
@@ -37,21 +39,24 @@ data class VirtualSmartSwitch(
  * Zero cloud servers, zero router credentials leaving your local network.
  */
 class AlexaLocalHueBridge(
+    private val context: Context,
     private val localIpProvider: () -> String,
     private val switchesProvider: () -> List<VirtualSmartSwitch>,
     private val onSwitchCommand: suspend (VirtualSmartSwitch, Boolean) -> Unit,
-    private val httpPort: Int = 8765
+    val httpPort: Int = 8765
 ) {
     private var ssdpJob: Job? = null
     private var httpJob: Job? = null
     private var serverSocket: ServerSocket? = null
     private var multicastSocket: MulticastSocket? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     val isRunning: Boolean
         get() = httpJob?.isActive == true
 
     fun start(scope: CoroutineScope) {
         if (isRunning) return
+        acquireMulticastLock()
         startSsdpResponder(scope)
         startHttpServer(scope)
     }
@@ -61,8 +66,27 @@ class AlexaLocalHueBridge(
         httpJob?.cancel()
         runCatching { serverSocket?.close() }
         runCatching { multicastSocket?.close() }
+        releaseMulticastLock()
         serverSocket = null
         multicastSocket = null
+    }
+
+    private fun acquireMulticastLock() {
+        runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val lock = wm.createMulticastLock("RouterControlSSDP").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            multicastLock = lock
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        runCatching {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        }
+        multicastLock = null
     }
 
     private fun startSsdpResponder(scope: CoroutineScope) {

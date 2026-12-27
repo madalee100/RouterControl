@@ -155,6 +155,7 @@ class MainActivity : AppCompatActivity() {
                     val cur = repo.guestWifi.value
                     repo.startGuestWifi(cur.ssid, cur.password, action.minutes, cur.clientIsolation, cur.maxSpeedMbps)
                 }
+                is VoiceAppAction.ToggleFamilyShield -> repo.setAdultContentShield(action.enabled)
                 is VoiceAppAction.RebootAccessPoint -> {
                     val ap = repo.accessPoints.value.firstOrNull {
                         it.name.contains(action.apQuery, ignoreCase = true)
@@ -337,8 +338,11 @@ private fun RouterControlRootScaffold(
 
                 "smarthome" -> SmartHomeScreen(
                     alexaBridgeEnabled = alexaBridgeEnabled,
-                    accessPoints = accessPoints,
+                    bridgeEndpoint = repo.getLocalBridgeEndpoint(),
+                    exposedSwitches = repo.getExposedSmartSwitches(),
                     onToggleAlexaBridge = { en -> scope.launch { repo.setAlexaBridgeEnabled(en) } },
+                    onTriggerSwitch = { sw, on -> scope.launch { repo.triggerSmartSwitchManually(sw, on) } },
+                    onSyncGoogleShortcuts = { repo.syncGoogleHomeShortcuts() },
                     onBack = { currentRoute = "dashboard" }
                 )
 

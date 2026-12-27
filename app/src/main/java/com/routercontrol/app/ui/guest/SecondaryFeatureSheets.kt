@@ -24,6 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -45,10 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
+import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
+import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.AuditSeverity
@@ -57,6 +65,8 @@ import com.routercontrol.app.domain.model.RouterSchedule
 import com.routercontrol.app.domain.model.ScheduleType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.ui.components.BentoGlassCard
+import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.theme.AuraAmberWarn
 import com.routercontrol.app.ui.theme.AuraCoralDanger
@@ -308,11 +318,15 @@ fun SchedulesScreen(
 @Composable
 fun SmartHomeScreen(
     alexaBridgeEnabled: Boolean,
-    accessPoints: List<AccessPointNode>,
+    bridgeEndpoint: String,
+    exposedSwitches: List<VirtualSmartSwitch>,
     onToggleAlexaBridge: (Boolean) -> Unit,
+    onTriggerSwitch: (VirtualSmartSwitch, Boolean) -> Unit,
+    onSyncGoogleShortcuts: () -> Unit,
     onBack: () -> Unit
 ) {
     val isArabic = Locale.getDefault().language.startsWith("ar")
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -326,51 +340,160 @@ fun SmartHomeScreen(
             Text(stringResource(R.string.smarthome_title), style = MaterialTheme.typography.headlineMedium)
         }
 
+        // 1. Amazon Alexa Local Discovery Bridge (100% Offline LAN with MulticastLock)
         BentoGlassCard(accentGlow = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.alexa_bridge_toggle), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (isArabic) {
-                            "جسر محلي أوفلاين (SSDP/Hue) بدون سيرفر سحابي. قل لـ Echo: \"Alexa, discover devices\"."
-                        } else {
-                            "100% Offline LAN Bridge (SSDP/Hue, zero cloud). Say \"Alexa, discover devices\" on Echo."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    BentoIconBadge(
+                        icon = Icons.Rounded.WifiTethering,
+                        tint = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow
                     )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (isArabic) "جسر Amazon Alexa المحلي" else "Amazon Alexa Local Bridge",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (alexaBridgeEnabled) "ON • $bridgeEndpoint" else (if (isArabic) "متوقف — شغّله لاكتشاف الأجهزة" else "Stopped — turn ON to discover devices"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (alexaBridgeEnabled) AuraEmeraldSafe else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Switch(checked = alexaBridgeEnabled, onCheckedChange = onToggleAlexaBridge)
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (isArabic) {
+                    "لإضافة أجهزتك داخل تطبيق Alexa:\n1) فعّل الجسر أعلاه على نفس شبكة الواي فاي.\n2) افتح تطبيق Alexa ← Devices ← (+) ← Add Device ← Other ← Philips Hue V1 أو قل لـ Echo: \"Alexa, discover devices\"."
+                } else {
+                    "Add devices in Alexa:\n1) Turn ON the bridge above on your home Wi-Fi.\n2) Open Alexa App → Devices → (+) → Add Device → Other / Philips Hue V1, or say \"Alexa, discover devices\"."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { GoogleHomeShortcutPublisher.openAlexaApp(context) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = CompactButtonPadding
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isArabic) "فتح تطبيق Amazon Alexa" else "Open Amazon Alexa App")
+            }
         }
 
-        BentoGlassCard {
-            Text(
-                text = if (isArabic) "الأوامر الصوتية الجاهزة (الراوتر + كل Access Point + الأوضاع الأربعة)" else "Exposed Voice Switches (Main Router + APs + 4 Modes)",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val commands = buildList {
-                add("• \"Alexa / Hey Google, turn on Router Restart\"")
-                add("• \"Alexa / Hey Google, turn off Home Wi-Fi\"")
-                add("• \"Alexa / Hey Google, turn on Guest Wi-Fi\"")
-                add("• \"Alexa / Hey Google, turn on Game Mode\"")
-                add("• \"Alexa / Hey Google, turn on Streaming / Downloading / Browsing Mode\"")
-                accessPoints.forEach { ap ->
-                    add("• \"Alexa / Hey Google, turn on Restart ${ap.name}\"")
-                    add("• \"Alexa / Hey Google, turn off ${ap.name} Wi-Fi\"")
+        // 2. Google Home & Google Assistant Integration
+        BentoGlassCard(accentGlow = BrandElectricBlue) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BentoIconBadge(icon = Icons.Rounded.SmartToy, tint = BrandElectricBlue)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isArabic) "ربط Google Home و Google Assistant" else "Google Home & Assistant",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = if (isArabic) "اختصارات فورية أوفلاين + دعم Cloud Works with Google" else "Instant offline Routines + optional Works with Google Cloud",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
-            commands.forEach { cmd ->
-                Text(cmd, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 3.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (isArabic) {
+                    "• الطريقة الفورية (أوفلاين): اضغط «مزامنة الاختصارات» ثم افتح Google Home ← Automations ← Add Routine ← Custom Action واكتب: \"Open Game Mode in Router Control\" أو \"Reboot Router in Router Control\".\n• لإظهارها كأجهزة Switches حقيقية داخل Google Home (+ Add Device → Works with Google): استخدم ملف cloud-bridge/google-home-worker.js المجاني على Cloudflare Workers المرفق في المستودع."
+                } else {
+                    "• Instant (Offline): Tap Sync Shortcuts, then in Google Home → Automations → Add Routine → Custom Action type: \"Open Game Mode in Router Control\" or \"Reboot Router in Router Control\".\n• Native Google Home Devices (+ Add Device → Works with Google): Deploy the free cloud-bridge/google-home-worker.js included in the GitHub repo."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onSyncGoogleShortcuts,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = CompactButtonPadding,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isArabic) "مزامنة الأوامر" else "Sync Shortcuts", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { GoogleHomeShortcutPublisher.openGoogleHomeApp(context) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = CompactButtonPadding
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Google Home", maxLines = 1)
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(80.dp))
+        // 3. Exposed Smart Home Devices (Interactive Test Switches)
+        BentoGlassCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isArabic) "الأجهزة الافتراضية المكشوفة (${exposedSwitches.size})" else "Exposed Smart Devices (${exposedSwitches.size})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                SignalBadgePill(if (isArabic) "تفاعلي" else "Live Test", AuraEmeraldSafe)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            exposedSwitches.forEach { sw ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        BentoIconBadge(
+                            icon = Icons.Rounded.PowerSettingsNew,
+                            tint = if (sw.isOn) AuraEmeraldSafe else BrandCyanGlow,
+                            containerSize = 34.dp,
+                            iconSize = 17.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(sw.friendlyName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = sw.actionType.replace("_", " "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = sw.isOn,
+                        onCheckedChange = { turnOn -> onTriggerSwitch(sw, turnOn) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(96.dp))
     }
 }
 

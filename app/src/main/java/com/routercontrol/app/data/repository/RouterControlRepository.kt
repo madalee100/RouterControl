@@ -4,6 +4,8 @@
 package com.routercontrol.app.data.repository
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -17,7 +19,9 @@ import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.KeystoreCryptoManager
 import com.routercontrol.app.core.smarthome.AlexaLocalHueBridge
+import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
 import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
+import com.routercontrol.app.service.RouterMonitorService
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.core.updater.UpdateCheckResult
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -179,17 +183,33 @@ class RouterControlRepository(
 
     val alexaBridge: AlexaLocalHueBridge by lazy {
         AlexaLocalHueBridge(
+            context = context,
             localIpProvider = { gatewayDiscovery.discover().localIp },
-            switchesProvider = {
-                AlexaLocalHueBridge.buildDefaultSwitches(
-                    activeMode = _smartMode.value.activeMode,
-                    guestWifiEnabled = _guestWifi.value.isEnabled,
-                    mainWifiEnabled = _routerConfig.value.wifiEnabled,
-                    accessPoints = _accessPoints.value
-                )
-            },
+            switchesProvider = { getExposedSmartSwitches() },
             onSwitchCommand = { sw, turnOn -> handleAlexaSwitchCommand(sw, turnOn) }
         )
+    }
+
+    fun getLocalBridgeEndpoint(): String = "http://${gatewayDiscovery.discover().localIp}:${alexaBridge.httpPort}"
+
+    fun getExposedSmartSwitches(): List<VirtualSmartSwitch> =
+        AlexaLocalHueBridge.buildDefaultSwitches(
+            activeMode = _smartMode.value.activeMode,
+            guestWifiEnabled = _guestWifi.value.isEnabled,
+            mainWifiEnabled = _routerConfig.value.wifiEnabled,
+            accessPoints = _accessPoints.value
+        ).map { sw ->
+            if (sw.actionType == "TOGGLE_ADULT_SHIELD") sw.copy(isOn = _adultShield.value.isEnabled) else sw
+        }
+
+    suspend fun triggerSmartSwitchManually(sw: VirtualSmartSwitch, turnOn: Boolean) {
+        handleAlexaSwitchCommand(sw, turnOn)
+    }
+
+    fun syncGoogleHomeShortcuts(): Int {
+        val count = GoogleHomeShortcutPublisher.publishDynamicShortcuts(context, _accessPoints.value)
+        postBanner("Synced $count voice shortcuts to Google Assistant & Google Home Routines")
+        return count
     }
 
     suspend fun initialize() {
@@ -829,10 +849,16 @@ class RouterControlRepository(
         context.appPrefs.edit { it[KEY_ALEXA_BRIDGE] = enabled }
         if (enabled) {
             alexaBridge.start(scope)
-            postBanner("Alexa Local Smart Bridge started on LAN (port 8765)")
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, RouterMonitorService::class.java))
+            }
+            postBanner("Local Smart Bridge ON (${getLocalBridgeEndpoint()}) — say 'Alexa, discover devices'")
         } else {
             alexaBridge.stop()
-            postBanner("Alexa Local Smart Bridge stopped")
+            runCatching {
+                context.stopService(Intent(context, RouterMonitorService::class.java))
+            }
+            postBanner("Local Smart Bridge stopped")
         }
     }
 

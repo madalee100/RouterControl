@@ -12,6 +12,7 @@ sealed class VoiceAppAction {
     data class ToggleAccessPointWifi(val apQuery: String, val enabled: Boolean) : VoiceAppAction()
     data class ActivateSmartMode(val mode: SmartModeType) : VoiceAppAction()
     data class StartGuestWifi(val minutes: Int) : VoiceAppAction()
+    data class ToggleFamilyShield(val enabled: Boolean) : VoiceAppAction()
     data object OpenAccessPoints : VoiceAppAction()
     data object OpenDashboard : VoiceAppAction()
 }
@@ -55,6 +56,8 @@ object GoogleAppActionHandler {
                     feature.contains("download") -> VoiceAppAction.ActivateSmartMode(SmartModeType.DOWNLOADING)
                     feature.contains("brows") -> VoiceAppAction.ActivateSmartMode(SmartModeType.BROWSING)
                     feature.contains("guest") -> VoiceAppAction.StartGuestWifi(120)
+                    feature.contains("family") || feature.contains("shield") || feature.contains("adult") ->
+                        VoiceAppAction.ToggleFamilyShield(true)
                     feature.contains("ap") && feature.contains("restart") -> VoiceAppAction.RebootAccessPoint(feature)
                     feature.contains("ap") || feature.contains("access point") -> VoiceAppAction.OpenAccessPoints
                     feature.contains("reboot") || feature.contains("restart") -> VoiceAppAction.RebootMainRouter
