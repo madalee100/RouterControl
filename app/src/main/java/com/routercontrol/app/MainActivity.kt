@@ -52,9 +52,9 @@ import com.routercontrol.app.ui.guest.GuestWifiScreen
 import com.routercontrol.app.ui.guest.SchedulesScreen
 import com.routercontrol.app.ui.guest.SmartHomeScreen
 import com.routercontrol.app.ui.guest.TimelineScreen
+import com.routercontrol.app.ui.onboarding.OnboardingScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
 import com.routercontrol.app.ui.theme.RouterControlTheme
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -75,6 +75,9 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val themeMode by repo.themeMode.collectAsState(initial = AppThemeMode.DARK)
             val biometricEnabled by repo.biometricLockEnabled.collectAsState(initial = false)
+            val onboardingDone by repo.onboardingCompleted.collectAsState(initial = null)
+            val profile by repo.activeProfile.collectAsState()
+            val scope = rememberCoroutineScope()
             var isUnlocked by remember { mutableStateOf(true) }
 
             LaunchedEffect(Unit) {
@@ -96,8 +99,28 @@ class MainActivity : AppCompatActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (isUnlocked) {
-                        RouterControlRootScaffold(
+                    when {
+                        !isUnlocked -> Unit
+                        onboardingDone == false -> OnboardingScreen(
+                            currentThemeMode = themeMode,
+                            initialGatewayIp = profile.gatewayIp,
+                            onSelectTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
+                            onAutoDetectIp = { repo.autoDetectGatewayIp() },
+                            onSaveRouterAndFinish = { ip, driver, user, pass ->
+                                repo.saveRouterProfile(
+                                    name = "Home Router",
+                                    gatewayIp = ip,
+                                    driverType = driver,
+                                    username = user,
+                                    password = pass
+                                )
+                                repo.completeOnboarding()
+                            },
+                            onSkipRouterSetup = {
+                                scope.launch { repo.completeOnboarding() }
+                            }
+                        )
+                        onboardingDone == true -> RouterControlRootScaffold(
                             repo = repo,
                             themeMode = themeMode,
                             biometricEnabled = biometricEnabled
@@ -157,6 +180,7 @@ private fun RouterControlRootScaffold(
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
+    val isSpeedTesting by repo.isSpeedTesting.collectAsState()
     val speedHistory by repo.speedHistory.collectAsState()
     val devices by repo.devices.collectAsState()
     val accessPoints by repo.accessPoints.collectAsState()
@@ -172,14 +196,6 @@ private fun RouterControlRootScaffold(
     val alexaBridgeEnabled by repo.alexaBridgeEnabled.collectAsState()
     val speedThreshold by repo.speedThresholdMbps.collectAsState()
     val banner by repo.lastActionBanner.collectAsState()
-
-    // Live periodic telemetry tick while app is visible
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000L)
-            runCatching { repo.refreshAll() }
-        }
-    }
 
     LaunchedEffect(banner) {
         banner?.let {
@@ -209,6 +225,7 @@ private fun RouterControlRootScaffold(
                 "dashboard" -> DashboardScreen(
                     status = status,
                     bandwidth = bandwidth,
+                    isSpeedTesting = isSpeedTesting,
                     speedHistory = speedHistory,
                     devices = devices,
                     accessPointCount = accessPoints.size,
@@ -220,6 +237,7 @@ private fun RouterControlRootScaffold(
                     onToggleAdultShield = { enabled, provider ->
                         scope.launch { repo.setAdultContentShield(enabled, provider) }
                     },
+                    onRunSpeedTest = { scope.launch { repo.runOnDemandSpeedTest() } },
                     onRefresh = { scope.launch { repo.refreshAll() } },
                     onRebootRouter = { scope.launch { repo.rebootMainRouter() } },
                     onSelectSmartMode = { mode -> scope.launch { repo.activateSmartMode(mode) } },

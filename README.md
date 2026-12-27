@@ -32,12 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.0.2` (Build `3` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `7`
+> **Current Version:** `v1.1.0` (Build `4` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.0.2`:**
-> - **Google Password Manager & Samsung Pass Integration (Android Credential Manager):**
-> - Automatically prompts to save main router and individual Access Point credentials (`username@ip`) into **Google Password Manager**, **Samsung Pass**, or any installed Passkey/Credential Provider when tapping **Test & Save** (while preserving offline **Android Keystore AES-256-GCM** storage).
-> - Added 1-tap **Auto-Fill (Google / Samsung Pass)** buttons in both the Main Router Profile settings and the Access Point login dialog.
+> **What's New in `v1.1.0`:**
+> - **4-Step Interactive First-Launch Onboarding Wizard:**
+> - **On-Demand Speed & Ping Test:** Replaced continuous background speed polling with a strictly **on-demand Speed Test button** so Router Control consumes **0% internet quota** and causes **0% ping/router impact** when idle.
+> - Removed Demo Simulation Mode (`DemoRouterDriver`) so the app connects directly to your real router and local network out of the box.
+> - Renamed the Smart Home Quick Action button from `Alexa/GHome` to **Smart Home**.
 <!-- AUTO-SYNC:END -->
 
 ---
@@ -124,7 +125,6 @@ Scan the QR code below with your Android phone camera, or click the direct butto
 | **OpenWrt** | LuCI JSON-RPC (`/cgi-bin/luci/rpc`) | Full native Devices, Firewall Block, Reboot, Wi-Fi, Guest Wi-Fi, SQM/QoS, DNS |
 | **MikroTik** | RouterOS v7 REST API | Full native DHCP Leases, Firewall Block, Reboot, Simple Queue QoS, DNS |
 | **Universal (Any Router)** | Offline LAN Scanner (ICMP/ARP/OUI) | Auto device discovery, intruder alerts, AP Radar, Toolkit, Family DNS guide |
-| **Demo Mode** | Built-in Offline Simulation | Full interactive testing of every screen and feature without a live router |
 
 ---
 

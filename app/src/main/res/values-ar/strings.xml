@@ -46,9 +46,11 @@
     <!-- الرئيسية -->
     <string name="status_connected">متصل محلياً</string>
     <string name="status_remote">متصل عن بُعد</string>
-    <string name="status_demo">وضع المحاكاة التجريبي</string>
     <string name="status_offline">غير متصل</string>
-    <string name="live_speed">السرعة الحية</string>
+    <string name="live_speed">اختبار السرعة (عند الطلب)</string>
+    <string name="run_speed_test">ابدأ الاختبار</string>
+    <string name="testing_speed">جاري القياس…</string>
+    <string name="speed_test_idle_hint">لا يعمل في الخلفية ولا يستهلك الباقة — اضغط للقياس متى أردت.</string>
     <string name="download_label">تحميل</string>
     <string name="upload_label">رفع</string>
     <string name="health_score">درجة الأمان والصحة</string>
@@ -123,7 +125,8 @@
     <string name="schedules_title">الجدولة الذكية</string>
     <string name="toolkit_title">أدوات الشبكة الاحترافية</string>
     <string name="timeline_title">السجل الزمني للأحداث</string>
-    <string name="smarthome_title">دعم Alexa و Google Home</string>
+    <string name="smarthome_title">المنزل الذكي (Smart Home)</string>
+    <string name="smarthome_btn">Smart Home</string>
     <string name="alexa_bridge_toggle">جسر أليكسا المحلي (أوفلاين على الشبكة)</string>
     <string name="remote_access_title">التحكم عن بُعد (من العمل)</string>
     <string name="remote_access_warning">مُغلق افتراضياً للحفاظ على الخصوصية الأوفلاين. يُنصح بـ WireGuard/Tailscale VPN أو HTTPS DDNS فقط.</string>

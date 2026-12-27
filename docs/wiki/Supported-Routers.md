@@ -10,7 +10,6 @@ Router Control uses a modular **RouterDriver Adapter Architecture** with automat
 | **OpenWrt** | LuCI JSON-RPC (`/cgi-bin/luci/rpc`) | Full native Devices, Firewall MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, SQM/CAKE QoS, DNS |
 | **MikroTik** | RouterOS v7 REST API | Full native DHCP Leases, Firewall Drop Rules, Reboot, Simple Queue QoS, DNS |
 | **Universal (Generic)** | Any Router Worldwide | 100% Offline LAN Scanner (ICMP/ARP/OUI), Intruder Alerts, Multi-AP Placement Radar, Pro Toolkit, Manual DNS Guide |
-| **Demo Mode** | Built-in Offline Simulation | Full interactive demo of all 25+ features without connecting to a real router |
 
 ## Setting Up Your Router
 1. Connect your Android phone to your home Wi-Fi.

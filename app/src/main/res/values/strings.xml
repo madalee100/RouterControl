@@ -49,9 +49,11 @@
     <!-- Dashboard -->
     <string name="status_connected">Connected Locally</string>
     <string name="status_remote">Connected Remotely</string>
-    <string name="status_demo">Demo Simulation Mode</string>
     <string name="status_offline">Not Connected</string>
-    <string name="live_speed">Live Speed</string>
+    <string name="live_speed">Speed Test (On-Demand)</string>
+    <string name="run_speed_test">Run Speed Test</string>
+    <string name="testing_speed">Testing…</string>
+    <string name="speed_test_idle_hint">No background internet usage — tap to measure speed &amp; ping on demand.</string>
     <string name="download_label">Down</string>
     <string name="upload_label">Up</string>
     <string name="health_score">Health Score</string>
@@ -126,7 +128,8 @@
     <string name="schedules_title">Smart Schedules</string>
     <string name="toolkit_title">Pro Network Toolkit</string>
     <string name="timeline_title">Security Timeline</string>
-    <string name="smarthome_title">Alexa &amp; Google Home</string>
+    <string name="smarthome_title">Smart Home</string>
+    <string name="smarthome_btn">Smart Home</string>
     <string name="alexa_bridge_toggle">Alexa Local Smart Bridge (Offline LAN)</string>
     <string name="remote_access_title">Remote Access (From Work)</string>
     <string name="remote_access_warning">Disabled by default for 100% offline privacy. Prefer WireGuard/Tailscale VPN or HTTPS-only DDNS.</string>

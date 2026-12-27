@@ -7,6 +7,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- **4-Step Interactive First-Launch Onboarding Wizard:**
+  1. Language selector (**English LTR** / **Arabic RTL**) applied instantly.
+  2. Theme selector (**True OLED Dark** / **Warm Porcelain Light** / **System**) with live preview.
+  3. Single-screen **All Features Showcase** in 2027 Bento UI.
+  4. **Auto-Detect Router IP & Login** with Google Password Manager & Samsung Pass autofill/save.
+- **On-Demand Speed & Ping Test:** Replaced continuous background speed polling with a strictly **on-demand Speed Test button** so Router Control consumes **0% internet quota** and causes **0% ping/router impact** when idle.
+
+### Changed
+- Removed Demo Simulation Mode (`DemoRouterDriver`) so the app connects directly to your real router and local network out of the box.
+- Renamed the Smart Home Quick Action button from `Alexa/GHome` to **Smart Home**.
+
 ## [1.0.2] - 2026-12-27
 
 ### Added

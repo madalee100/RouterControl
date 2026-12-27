@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,6 +87,7 @@ import java.util.Locale
 fun DashboardScreen(
     status: NetworkStatusSummary,
     bandwidth: BandwidthSnapshot,
+    isSpeedTesting: Boolean,
     speedHistory: List<Double>,
     devices: List<ClientDevice>,
     accessPointCount: Int,
@@ -95,6 +97,7 @@ fun DashboardScreen(
     quota: QuotaState,
     adultShield: AdultContentShieldState,
     onToggleAdultShield: (Boolean, FamilyShieldProvider) -> Unit,
+    onRunSpeedTest: () -> Unit,
     onRefresh: () -> Unit,
     onRebootRouter: () -> Unit,
     onSelectSmartMode: (SmartModeType) -> Unit,
@@ -154,8 +157,8 @@ fun DashboardScreen(
             }
             SignalBadgePill(
                 text = when (status.connectionMode) {
-                    "DEMO" -> stringResource(R.string.status_demo)
                     "LOCAL" -> stringResource(R.string.status_connected)
+                    "OFFLINE" -> stringResource(R.string.status_offline)
                     else -> stringResource(R.string.status_remote)
                 },
                 color = statusAuraColor
@@ -183,40 +186,75 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Hero Bento Card: Live Speed Waveform + Ping / Jitter
+        // 2. Hero Bento Card: On-Demand Speed & Ping Test (Zero Background Usage)
         BentoGlassCard(accentGlow = BrandCyanGlow) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.live_speed),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${"%.1f".format(bandwidth.downloadMbps)} Mbps",
+                        text = if (bandwidth.downloadMbps > 0.0) {
+                            "${"%.1f".format(bandwidth.downloadMbps)} Mbps"
+                        } else {
+                            "-- Mbps"
+                        },
                         style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Button(
+                    enabled = !isSpeedTesting,
+                    onClick = onRunSpeedTest,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
+                ) {
+                    Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (isSpeedTesting) stringResource(R.string.testing_speed)
+                        else stringResource(R.string.run_speed_test)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            if (bandwidth.downloadMbps > 0.0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     SignalBadgePill("↑ ${"%.1f".format(bandwidth.uploadMbps)} Mbps", BrandElectricBlue)
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Ping ${bandwidth.pingMs}ms • Jitter ${bandwidth.jitterMs}ms",
                         style = MaterialTheme.typography.labelMedium,
                         color = AuraEmeraldSafe
                     )
                 }
+            } else {
+                Text(
+                    text = stringResource(R.string.speed_test_idle_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            LiveSpeedWaveform(
-                samples = speedHistory,
-                accentColor = if (smartMode.activeMode == SmartModeType.GAME) AuraVioletGaming else BrandCyanGlow
-            )
+            if (isSpeedTesting) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = BrandCyanGlow)
+            }
+            if (speedHistory.size >= 2) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LiveSpeedWaveform(
+                    samples = speedHistory,
+                    accentColor = if (smartMode.activeMode == SmartModeType.GAME) AuraVioletGaming else BrandCyanGlow
+                )
+            }
         }
 
         // 3. Smart Network Modes Strip (Game • Streaming • Downloading • Browsing)
@@ -504,7 +542,7 @@ fun DashboardScreen(
                 )
                 QuickActionMiniTile(
                     icon = Icons.Rounded.SmartToy,
-                    label = "Alexa/GHome",
+                    label = stringResource(R.string.smarthome_btn),
                     modifier = Modifier.weight(1f),
                     onClick = onOpenSmartHome
                 )

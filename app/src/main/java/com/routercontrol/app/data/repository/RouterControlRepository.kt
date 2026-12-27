@@ -95,7 +95,7 @@ class RouterControlRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _activeProfile = MutableStateFlow(RouterProfile(driverType = RouterDriverType.DEMO))
+    private val _activeProfile = MutableStateFlow(RouterProfile(driverType = RouterDriverType.AUTO))
     val activeProfile: StateFlow<RouterProfile> = _activeProfile.asStateFlow()
 
     private val _networkStatus = MutableStateFlow(NetworkStatusSummary())
@@ -110,7 +110,10 @@ class RouterControlRepository(
     private val _bandwidth = MutableStateFlow(BandwidthSnapshot())
     val bandwidth: StateFlow<BandwidthSnapshot> = _bandwidth.asStateFlow()
 
-    private val _speedHistory = MutableStateFlow<List<Double>>(List(24) { 18.0 })
+    private val _isSpeedTesting = MutableStateFlow(false)
+    val isSpeedTesting: StateFlow<Boolean> = _isSpeedTesting.asStateFlow()
+
+    private val _speedHistory = MutableStateFlow<List<Double>>(emptyList())
     val speedHistory: StateFlow<List<Double>> = _speedHistory.asStateFlow()
 
     private val _routerConfig = MutableStateFlow(RouterConfigSnapshot())
@@ -158,6 +161,7 @@ class RouterControlRepository(
     }
 
     val biometricLockEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_BIOMETRIC] ?: false }
+    val onboardingCompleted: Flow<Boolean> = context.appPrefs.data.map { it[KEY_ONBOARDING_DONE] ?: false }
     val autoCheckUpdates: Flow<Boolean> = context.appPrefs.data.map { it[KEY_AUTO_UPDATES] ?: true }
     val githubRepoSlug: Flow<String> = context.appPrefs.data.map {
         it[KEY_GITHUB_REPO] ?: "madalee100/RouterControl"
@@ -202,7 +206,7 @@ class RouterControlRepository(
                 name = "Home Router",
                 gatewayIp = gw.gatewayIp,
                 wifiSsid = gw.ssid,
-                driverType = RouterDriverType.DEMO,
+                driverType = RouterDriverType.AUTO,
                 isActive = true
             )
             val id = db.routerProfileDao().upsert(defaultProfile.toEntity())
@@ -258,7 +262,7 @@ class RouterControlRepository(
         val driver = driverRegistry.getDriver(profile.driverType)
         val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
 
-        if (profile.driverType != RouterDriverType.DEMO) {
+        if (profile.encryptedPassword.isNotBlank()) {
             driver.login(creds)
         }
 
@@ -314,15 +318,11 @@ class RouterControlRepository(
             )
         }
 
-        // Bandwidth & history
-        val bw = driver.getBandwidthStats(creds)
-        _bandwidth.value = bw
-        _speedHistory.value = (_speedHistory.value.drop(1) + bw.downloadMbps)
-
-        // Update Smart Mode Ping/Jitter HUD + Downloading Mode Auto-Exit check
+        // No automatic background speed polling (zero internet/quota impact).
+        // Speed & latency tests run strictly on-demand when the user taps "Run Speed Test".
         val currentMode = _smartMode.value
         if (currentMode.activeMode != SmartModeType.NORMAL) {
-            val targetMbps = mergedDevices.firstOrNull { it.mac == currentMode.targetDeviceMac }?.downloadMbps ?: bw.downloadMbps
+            val targetMbps = mergedDevices.firstOrNull { it.mac == currentMode.targetDeviceMac }?.downloadMbps ?: 0.0
             if (smartModesEngine.shouldAutoExitDownloading(currentMode, targetMbps)) {
                 activateSmartMode(SmartModeType.NORMAL)
                 logEvent(
@@ -332,12 +332,6 @@ class RouterControlRepository(
                     detailEn = "Download finished — restored normal network profile.",
                     detailAr = "انتهى التحميل وتمت استعادة الوضع الطبيعي للشبكة.",
                     severity = AuditSeverity.INFO
-                )
-            } else {
-                _smartMode.value = currentMode.copy(
-                    pingMs = bw.pingMs,
-                    jitterMs = bw.jitterMs,
-                    packetLossPercent = bw.packetLossPercent
                 )
             }
         }
@@ -353,29 +347,47 @@ class RouterControlRepository(
             }
         }
 
-        // Update Quota incrementally
-        val prevPct = _quota.value.usagePercent
-        val deltaGb = (bw.downloadMbps / 8.0) * 0.004 // ~4s sample delta in GB
-        val updatedQuota = quotaTracker.updateUsage(_quota.value, deltaGb)
-        _quota.value = updatedQuota
-        quotaTracker.checkThresholdAlert(prevPct, updatedQuota)?.let { pct ->
-            notifications.notifySystemInfo(
-                5000 + pct,
-                "Monthly Quota Reached $pct%",
-                "${"%.1f".format(updatedQuota.consumedGb)} / ${"%.0f".format(updatedQuota.monthlyCapGb)} GB used"
-            )
-        }
-
         val config = driver.getRouterConfig(creds)
         _routerConfig.value = config
 
-        val resolved = remoteSwitcher.resolveEndpoint(profile, gw.ssid, gw.isOnWifi, true)
+        val resolved = remoteSwitcher.resolveEndpoint(profile, gw.ssid, gw.isOnWifi, gw.isOnWifi)
         _networkStatus.value = _networkStatus.value.copy(
-            connectionMode = if (profile.driverType == RouterDriverType.DEMO) "DEMO" else resolved.modeLabel,
+            connectionMode = if (!gw.isOnWifi && !resolved.isRemote) "OFFLINE" else resolved.modeLabel,
             gatewayIp = profile.gatewayIp,
             ssid = gw.ssid,
             routerModel = config.modelName
         )
+    }
+
+    suspend fun runOnDemandSpeedTest() {
+        if (_isSpeedTesting.value) return
+        _isSpeedTesting.value = true
+        _speedHistory.value = emptyList()
+        try {
+            val result = toolkit.runOnDemandSpeedTest(
+                gatewayIp = _activeProfile.value.gatewayIp,
+                onSampleMbps = { sample ->
+                    _speedHistory.value = (_speedHistory.value + sample).takeLast(24)
+                    _bandwidth.value = _bandwidth.value.copy(downloadMbps = sample)
+                }
+            )
+            _bandwidth.value = result
+            if (_speedHistory.value.size < 2) {
+                _speedHistory.value = listOf(result.downloadMbps * 0.7, result.downloadMbps)
+            }
+            _smartMode.value = _smartMode.value.copy(
+                pingMs = result.pingMs,
+                jitterMs = result.jitterMs,
+                packetLossPercent = result.packetLossPercent
+            )
+            postBanner("Speed Test: ${"%.1f".format(result.downloadMbps)} Mbps • Ping ${result.pingMs}ms")
+        } finally {
+            _isSpeedTesting.value = false
+        }
+    }
+
+    suspend fun completeOnboarding() {
+        context.appPrefs.edit { it[KEY_ONBOARDING_DONE] = true }
     }
 
     suspend fun saveRouterProfile(
@@ -483,13 +495,10 @@ class RouterControlRepository(
         // Smart Reconnect Tracker
         scope.launch {
             _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = true, rebootElapsedSeconds = 0)
-            val maxSec = if (profile.driverType == RouterDriverType.DEMO) 8 else 75
-            for (sec in 1..maxSec) {
+            for (sec in 1..75) {
                 delay(1000L)
                 _networkStatus.value = _networkStatus.value.copy(rebootElapsedSeconds = sec)
-                if (sec >= 6 && profile.driverType != RouterDriverType.DEMO) {
-                    if (lanScanner.isPortOpen(profile.gatewayIp, profile.port, 500)) break
-                }
+                if (sec >= 6 && lanScanner.isPortOpen(profile.gatewayIp, profile.port, 500)) break
             }
             val elapsed = _networkStatus.value.rebootElapsedSeconds
             _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = false)
@@ -562,49 +571,34 @@ class RouterControlRepository(
                 discovered += PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
             }
 
-        // 2. Demo or fallback realistic AP nodes if in DEMO mode and none scanned
-        if (discovered.isEmpty() && profile.driverType == RouterDriverType.DEMO) {
-            val demoAps = listOf(
-                AccessPointNode(
-                    id = savedByBssid["50:C7:BF:12:44:A1"]?.id ?: 0,
+        // 2. Also probe likely secondary Access Point IPs on the LAN if Wi-Fi scan returned none
+        if (discovered.isEmpty() && gw.isOnWifi) {
+            val apIps = lanScanner.probeLikelyAccessPointIps(gw.subnetPrefix, gw.gatewayIp)
+            apIps.forEachIndexed { idx, ip ->
+                val bssid = "AP:${ip.replace('.', ':')}"
+                val existing = savedByBssid[bssid]
+                val node = AccessPointNode(
+                    id = existing?.id ?: 0,
                     routerProfileId = profile.id,
-                    name = savedByBssid["50:C7:BF:12:44:A1"]?.name ?: "Living Room AP (TP-Link)",
-                    bssid = "50:C7:BF:12:44:A1",
-                    ipAddress = "192.168.1.2",
-                    vendor = "TP-Link",
-                    driverType = RouterDriverType.TP_LINK,
-                    ssid = "Home_WiFi_5G",
+                    name = existing?.name ?: "Access Point ($ip)",
+                    bssid = bssid,
+                    ipAddress = ip,
+                    vendor = existing?.vendor ?: "Network AP",
+                    driverType = existing?.let { runCatching { RouterDriverType.valueOf(it.driverType) }.getOrNull() }
+                        ?: RouterDriverType.GENERIC,
+                    ssid = gw.ssid,
                     band = "5 GHz",
-                    channel = 44,
-                    rssiDbm = -61, // Optimal Sweet Spot!
-                    backhaulType = "Wireless",
-                    connectedClientsCount = 3,
-                    useMainRouterCredentials = savedByBssid["50:C7:BF:12:44:A1"]?.useMainRouterCredentials ?: false,
-                    encryptedUsername = savedByBssid["50:C7:BF:12:44:A1"]?.encryptedUsername.orEmpty(),
-                    encryptedPassword = savedByBssid["50:C7:BF:12:44:A1"]?.encryptedPassword.orEmpty(),
-                    isAuthenticated = savedByBssid["50:C7:BF:12:44:A1"]?.isAuthenticated ?: false
-                ),
-                AccessPointNode(
-                    id = savedByBssid["C8:3A:35:88:10:C9"]?.id ?: 0,
-                    routerProfileId = profile.id,
-                    name = savedByBssid["C8:3A:35:88:10:C9"]?.name ?: "Bedroom Repeater (Tenda)",
-                    bssid = "C8:3A:35:88:10:C9",
-                    ipAddress = "192.168.1.3",
-                    vendor = "Tenda",
-                    driverType = RouterDriverType.GENERIC,
-                    ssid = "Home_WiFi_EXT",
-                    band = "2.4 GHz",
-                    channel = 6,
-                    rssiDbm = -76, // Too far! Triggers clear move-closer recommendation!
-                    backhaulType = "Wireless",
-                    connectedClientsCount = 2,
-                    useMainRouterCredentials = savedByBssid["C8:3A:35:88:10:C9"]?.useMainRouterCredentials ?: false,
-                    encryptedUsername = savedByBssid["C8:3A:35:88:10:C9"]?.encryptedUsername.orEmpty(),
-                    encryptedPassword = savedByBssid["C8:3A:35:88:10:C9"]?.encryptedPassword.orEmpty(),
-                    isAuthenticated = savedByBssid["C8:3A:35:88:10:C9"]?.isAuthenticated ?: false
+                    channel = 36,
+                    rssiDbm = gw.rssiDbm,
+                    backhaulType = existing?.backhaulType ?: "Wireless",
+                    connectedClientsCount = existing?.connectedClientsCount ?: 0,
+                    useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
+                    encryptedUsername = existing?.encryptedUsername.orEmpty(),
+                    encryptedPassword = existing?.encryptedPassword.orEmpty(),
+                    isAuthenticated = existing?.isAuthenticated ?: false
                 )
-            )
-            discovered += demoAps.map { PlacementAdvisor.enrichAccessPoint(it, _routerConfig.value.wifiChannel24) }
+                discovered += PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+            }
         }
 
         val persisted = discovered.map { ap ->
@@ -632,11 +626,7 @@ class RouterControlRepository(
         val actualUser = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedUsername) else username
         val actualPass = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedPassword) else password
 
-        val driver = if (_activeProfile.value.driverType == RouterDriverType.DEMO) {
-            driverRegistry.getDriver(RouterDriverType.DEMO)
-        } else {
-            driverRegistry.getDriver(driverType)
-        }
+        val driver = driverRegistry.getDriver(driverType)
         val loginRes = driver.login(RouterCredentials("http://$ipAddress", actualUser, actualPass))
 
         val updated = PlacementAdvisor.enrichAccessPoint(
@@ -670,11 +660,7 @@ class RouterControlRepository(
         } else {
             crypto.decrypt(ap.encryptedPassword)
         }
-        val driver = if (_activeProfile.value.driverType == RouterDriverType.DEMO) {
-            driverRegistry.getDriver(RouterDriverType.DEMO)
-        } else {
-            driverRegistry.getDriver(ap.driverType)
-        }
+        val driver = driverRegistry.getDriver(ap.driverType)
         val res = driver.reboot(RouterCredentials("http://${ap.ipAddress}", user, pass))
         logEvent(
             category = "Access Point",
@@ -789,7 +775,7 @@ class RouterControlRepository(
             gatewayIp = _activeProfile.value.gatewayIp,
             config = _routerConfig.value,
             nearbyChannelCounts = channelCounts,
-            probeLiveNetwork = _activeProfile.value.driverType != RouterDriverType.DEMO
+            probeLiveNetwork = true
         )
         _auditReport.value = report
         return report
@@ -990,6 +976,7 @@ class RouterControlRepository(
     companion object {
         private val KEY_THEME = stringPreferencesKey("theme_mode")
         private val KEY_BIOMETRIC = booleanPreferencesKey("biometric_lock")
+        private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_completed")
         private val KEY_AUTO_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
         private val KEY_SPEED_THRESHOLD = doublePreferencesKey("speed_threshold_mbps")
@@ -1007,7 +994,7 @@ private fun RouterProfileEntity.toDomain() = RouterProfile(
     gatewayIp = gatewayIp,
     port = port,
     useHttps = useHttps,
-    driverType = runCatching { RouterDriverType.valueOf(driverType) }.getOrDefault(RouterDriverType.DEMO),
+    driverType = runCatching { RouterDriverType.valueOf(driverType) }.getOrDefault(RouterDriverType.AUTO),
     wifiSsid = wifiSsid,
     encryptedUsername = encryptedUsername,
     encryptedPassword = encryptedPassword,

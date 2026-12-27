@@ -4,7 +4,6 @@
 package com.routercontrol.app.data.drivers
 
 import com.routercontrol.app.core.network.OfflineLanScanner
-import com.routercontrol.app.data.drivers.demo.DemoRouterDriver
 import com.routercontrol.app.data.drivers.generic.GenericRouterDriver
 import com.routercontrol.app.data.drivers.huawei.WeHuaweiDriver
 import com.routercontrol.app.data.drivers.mikrotik.MikroTikDriver
@@ -22,7 +21,6 @@ class RouterDriverRegistry(
     private val openwrt = OpenWrtDriver(lanScanner)
     private val mikrotik = MikroTikDriver(lanScanner)
     private val generic = GenericRouterDriver(lanScanner)
-    private val demo = DemoRouterDriver()
 
     private val probeOrder: List<RouterDriver> = listOf(huawei, zte, tplink, openwrt, mikrotik)
 
@@ -33,7 +31,6 @@ class RouterDriverRegistry(
         RouterDriverType.OPENWRT -> openwrt
         RouterDriverType.MIKROTIK -> mikrotik
         RouterDriverType.GENERIC -> generic
-        RouterDriverType.DEMO -> demo
         RouterDriverType.AUTO -> generic
     }
 

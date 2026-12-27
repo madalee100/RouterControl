@@ -12,8 +12,7 @@ enum class RouterDriverType(val displayName: String) {
     TP_LINK("TP-Link / Mercusys"),
     OPENWRT("OpenWrt (LuCI)"),
     MIKROTIK("MikroTik (RouterOS)"),
-    GENERIC("Universal / Any Router"),
-    DEMO("Offline Demo Simulation")
+    GENERIC("Universal / Any Router")
 }
 
 enum class DeviceCategory {
@@ -99,7 +98,7 @@ data class RouterProfile(
     val gatewayIp: String = "192.168.1.1",
     val port: Int = 80,
     val useHttps: Boolean = false,
-    val driverType: RouterDriverType = RouterDriverType.DEMO,
+    val driverType: RouterDriverType = RouterDriverType.AUTO,
     val wifiSsid: String = "",
     val encryptedUsername: String = "",
     val encryptedPassword: String = "",
@@ -247,12 +246,12 @@ data class GuestWifiState(
 
 data class QuotaState(
     val monthlyCapGb: Double = 250.0,
-    val consumedGb: Double = 112.4,
+    val consumedGb: Double = 0.0,
     val renewalDayOfMonth: Int = 1,
     val alertAt75Enabled: Boolean = true,
     val alertAt90Enabled: Boolean = true,
-    val estimatedDaysRemaining: Int = 14,
-    val dailyAverageGb: Double = 7.9
+    val estimatedDaysRemaining: Int = 30,
+    val dailyAverageGb: Double = 0.0
 ) {
     val usagePercent: Float
         get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)
@@ -295,10 +294,10 @@ data class GitHubReleaseInfo(
 )
 
 data class NetworkStatusSummary(
-    val connectionMode: String = "DEMO", // LOCAL, REMOTE, DEMO, OFFLINE
+    val connectionMode: String = "LOCAL", // LOCAL, REMOTE, OFFLINE
     val gatewayIp: String = "192.168.1.1",
-    val ssid: String = "Home_WiFi_5G",
-    val routerModel: String = "Router Control Demo",
+    val ssid: String = "",
+    val routerModel: String = "Home Router",
     val isReconnectingAfterReboot: Boolean = false,
     val rebootElapsedSeconds: Int = 0
 )
