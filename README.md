@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/madalee100/RouterControl/releases/latest"><img src="https://img.shields.io/github/v/release/madalee100/RouterControl?label=Download%20APK&color=0066FF&style=for-the-badge" alt="Download Latest APK" /></a>
+  <a href="https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk"><img src="https://img.shields.io/github/v/release/madalee100/RouterControl?label=Download%20APK&color=0066FF&style=for-the-badge" alt="Download Latest APK" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-0038D8?style=for-the-badge" alt="License: GPL v3" /></a>
 </p>
 
@@ -32,43 +32,41 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.2.0` (Build `5` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.2.1` (Build `6` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.2.0`:**
-> - **Automatic Update Check on Every App Launch:** Automatically checks GitHub Releases silently whenever you open Router Control.
-> - **Home Screen Live Update Banner:** When a newer release is available, displays a prominent top banner card on the Dashboard with a 1-tap **Install Update** button, live download progress bar, SHA-256 verification, and in-place Android upgrade.
-> - **Complete 2027 UI & Icon Overhaul:**
-> - Standardized all icons with new **BentoIconBadge** squircle containers (`40dp` container / `20dp` icon) and strict `16dp–18dp` leading button icons with compact button padding.
+> **What's New in `v1.2.1`:**
+> - **Instant Direct APK Download Link & QR Code:** GitHub Releases now also publish a permanent `RouterControl-latest.apk` asset so scanning the QR code or clicking the Download button downloads the APK immediately without visiting the Releases page.
 <!-- AUTO-SYNC:END -->
 
 ---
 
 ## Download & Install
 
-Scan the QR code below with your Android phone camera, or click the direct button to download the latest signed **APK** from **GitHub Releases**:
+Scan the QR code below with your Android phone camera, or click the button to **directly download the latest APK immediately**:
 
 <table align="center">
   <tr>
     <td align="center">
-      <a href="https://github.com/madalee100/RouterControl/releases/latest">
-        <img src="assets/brand/download-qr.png" alt="Scan QR Code to Download Router Control APK" width="210" />
+      <a href="https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk">
+        <img src="assets/brand/download-qr.png" alt="Scan QR Code to Directly Download Router Control APK" width="210" />
       </a>
       <br/>
-      <sub><strong>Scan to download the latest APK</strong></sub>
+      <sub><strong>Scan to download APK directly</strong></sub>
     </td>
     <td valign="middle">
       <h3>Direct APK Download</h3>
       <p>
-        <a href="https://github.com/madalee100/RouterControl/releases/latest">
-          <img src="https://img.shields.io/badge/Download_Latest_APK-GitHub_Releases-0066FF?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
+        <a href="https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk">
+          <img src="https://img.shields.io/badge/Download_APK_Directly-Android_8.0%2B-0066FF?style=for-the-badge&logo=android&logoColor=white" alt="Direct Download APK" />
         </a>
       </p>
       <ol>
-        <li>Download <code>RouterControl-vX.X.X.apk</code> from <a href="https://github.com/madalee100/RouterControl/releases/latest">Latest Release</a> (or scan the QR code).</li>
+        <li>Scan the QR code or click <a href="https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk"><strong>Direct APK Download</strong></a> to download <code>RouterControl-latest.apk</code> immediately.</li>
         <li>Open the downloaded <code>.apk</code> file on your Android phone (Android 8.0+).</li>
         <li>If prompted, allow <strong>Install unknown apps</strong> for your browser or file manager.</li>
-        <li>Launch <strong>Router Control</strong> — future updates can be installed directly inside the app without uninstalling!</li>
+        <li>Launch <strong>Router Control</strong> — future updates appear automatically on the Home screen for 1-tap installation!</li>
       </ol>
+      <p><sub>Prefer release notes &amp; SHA-256 checksums? View <a href="https://github.com/madalee100/RouterControl/releases">All Releases</a>.</sub></p>
     </td>
   </tr>
 </table>

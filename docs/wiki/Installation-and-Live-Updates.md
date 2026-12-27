@@ -1,16 +1,17 @@
 # Installation & Live In-App Updates
 
-## Download the Latest APK
+## Direct APK Download (Instant)
 
-Scan the QR code below with your Android phone camera, or click the direct release link:
+Scan the QR code below with your Android phone camera, or click the link to **download the APK directly**:
 
 <p align="center">
-  <a href="https://github.com/madalee100/RouterControl/releases/latest">
-    <img src="https://raw.githubusercontent.com/madalee100/RouterControl/main/assets/brand/download-qr.png" alt="Scan to Download APK" width="200" />
+  <a href="https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk">
+    <img src="https://raw.githubusercontent.com/madalee100/RouterControl/main/assets/brand/download-qr.png" alt="Scan to Directly Download APK" width="200" />
   </a>
 </p>
 
-- **Direct Download:** [https://github.com/madalee100/RouterControl/releases/latest](https://github.com/madalee100/RouterControl/releases/latest)
+- **Instant Direct APK Download:** [RouterControl-latest.apk](https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk)
+- **All Releases & Checksums:** [GitHub Releases](https://github.com/madalee100/RouterControl/releases)
 - **Minimum Android Version:** Android 8.0 (API 26) or newer
 
 ### First-Time Installation Steps

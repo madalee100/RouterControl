@@ -60,7 +60,7 @@ const readmeAutoBlock = [
 
 const wikiHomeAutoBlock = [
   `> **Latest Release:** \`v${versionName}\` (Version Code \`${versionCode}\` • \`${latestReleaseDate}\`) • **Android:** \`8.0+ (API ${minSdk}–${targetSdk})\` • **Built-in Drivers:** \`${driverFolders.length}\``,
-  `> **Download Latest APK:** [RouterControl Releases](https://github.com/madalee100/RouterControl/releases/latest)`,
+  `> **Direct APK Download:** [RouterControl-latest.apk](https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk)`,
 ].join('\n');
 
 const currentReadme = fs.readFileSync(readmePath, 'utf8');

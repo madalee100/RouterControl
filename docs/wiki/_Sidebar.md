@@ -9,4 +9,4 @@
 - **[Changelog](Changelog)**
 
 ---
-[Download Latest APK](https://github.com/madalee100/RouterControl/releases/latest) • [Repository](https://github.com/madalee100/RouterControl)
+[Direct Download APK](https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk) • [Repository](https://github.com/madalee100/RouterControl)

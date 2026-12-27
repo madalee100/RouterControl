@@ -53,6 +53,7 @@ jobs:
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           APK_DEST="release_out/RouterControl-${TAG}.apk"
           cp "$APK_SRC" "$APK_DEST"
+          cp "$APK_SRC" "release_out/RouterControl-latest.apk"
           sha256sum "$APK_DEST" | awk '{print $1}' > "${APK_DEST}.sha256"
           ls -lh release_out/
 
