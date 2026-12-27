@@ -32,13 +32,12 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.7` (Build `14` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.8` (Build `15` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.7`:**
-> - **Smart Game Mode Console Verification & Live Status (`SmartModesEngine`, `DashboardScreen`, `RouterControlRepository`, `OuiVendorDatabase`):**
-> - Performs a **live router check** when tapping **Game Mode** to verify in real time whether your console is online.
-> - Displays a prominent **active console badge** with the exact detected console name (e.g., `PS5`, `Xbox`, `Switch`) when Game Mode activates.
-> - **Refuses to activate Game Mode** if the console is turned off (**Offline**) or **Paused**, clearly showing the console's name and status (`الكونسول مقفول` / `Console Offline`) instead of falsely activating.
+> **What's New in `v1.3.8`:**
+> - **Huawei ONT Pause Device "Whitelist Mode" False Warning (`WeHuaweiDriver`):**
+> - Fixed an issue on WE Huawei ONT routers (`HG8145V5` / `DN8245V-56`) where the router's MAC filter is **OFF (`enableFilter = '0'`)** while its unused default policy is `Mode = '1'` (Whitelist), causing Pause Device to open the admin WebView instead of blocking directly.
+> - Now safely switches the unused policy to **Blacklist (`0`)** *before* enabling the filter (with an automatic rollback guard so an active Whitelist is never touched or enabled by accident), and tightens `var enableFilter` / `var Mode` parsing so unrelated JS expressions never falsely trigger Whitelist mode.
 <!-- AUTO-SYNC:END -->
 
 ---
