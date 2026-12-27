@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.4.1` (Build `18` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.5.0` (Build `19` • Released `2026-12-27 — Calm Home UI Redesign`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.4.1`:**
-> - **Unified Router + Access Points Single-Network View (`RouterControlRepository`, `DeviceDeduplicator`, `DevicesScreen`):**
-> - Treats the **Main Router and all Access Points / Extenders as one unified home network**: device refreshes now scan the Main Router, all configured Access Points, and the live local LAN subnet in parallel so devices roaming from the Router to an Access Point always appear online immediately.
-> - Added a dedicated **Scan / إعادة البحث** button with a live progress indicator directly in the **Devices** screen header to rescan the entire unified network on demand.
-> - **Smart Roaming Identity Merging:** Prevents devices from duplicating or appearing as "New Unknown Devices" when roaming between Main Router and Access Points — automatically recognizes **WDS / range-extender MAC-proxy translation** (identical last 3 MAC octets) and **Android/iOS Private/Randomized Wi-Fi MACs** sharing a specific hostname, preserving custom names, Trusted status, Groups, Categories, and Pause timers.
+> **What's New in `v1.5.0`:**
+> - **Calm Home Visual System (`Theme2027.kt`, `CalmComponents.kt`, `BentoComponents.kt`):**
+> - New warm sage + cream palette (`#6BA292` / `#F3F1E8`) with a matching dark theme, soft rounded cards (16–30 dp shapes), gentle shadows, and friendly Arabic-first typography.
+> - Rebuilt shared `CalmTopBar` with back arrow on sub-screens, notification button with orange badge dot, light/dark theme toggle, live Arabic ↔ English language toggle, and refresh button (all 48 dp touch targets).
+> - Floating bottom navigation now has five tabs: **الرئيسية / Home, الأجهزة / Devices, الشبكة / Network, الحماية / Protection, المزيد / More**.
 <!-- AUTO-SYNC:END -->
 
 ---
