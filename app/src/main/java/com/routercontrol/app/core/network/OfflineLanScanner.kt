@@ -104,7 +104,12 @@ class OfflineLanScanner {
         localDeviceName: String
     ): List<ClientDevice> = withContext(Dispatchers.IO) {
         if (devices.isEmpty()) return@withContext emptyList()
-        val needsLookup = devices.filter { it.hostname.isBlank() && it.ip != localIp }
+        val sanitized = devices.map { dev ->
+            if (LanNameResolver.isMeaningfulHostname(dev.hostname)) dev else dev.copy(hostname = "")
+        }
+        val needsLookup = sanitized.filter {
+            (it.hostname.isBlank() || LanNameResolver.isGenericDhcpPlaceholder(it.hostname)) && it.ip != localIp
+        }
         val ssdpMap = if (needsLookup.isNotEmpty()) {
             LanNameResolver.discoverSsdpDevices(listenWindowMs = 550L)
         } else {
@@ -112,12 +117,15 @@ class OfflineLanScanner {
         }
 
         coroutineScope {
-            devices.map { dev ->
+            sanitized.map { dev ->
                 async {
                     if (localIp.isNotBlank() && dev.ip == localIp) {
                         val cleanedSelf = localDeviceName.trim().ifBlank { "This Phone" }
                         return@async dev.copy(
-                            hostname = dev.hostname.ifBlank { "$cleanedSelf (This Phone)" },
+                            hostname = dev.hostname
+                                .takeUnless { LanNameResolver.isGenericDhcpPlaceholder(it) }
+                                .orEmpty()
+                                .ifBlank { "$cleanedSelf (This Phone)" },
                             vendor = if (dev.vendor == "Unknown Vendor" || dev.vendor == "Wi-Fi Device") {
                                 cleanedSelf.substringBefore(" ")
                             } else {
@@ -128,7 +136,8 @@ class OfflineLanScanner {
                         )
                     }
 
-                    if (dev.hostname.isNotBlank() && !isSyntheticMac(dev.mac) && dev.vendor != "Unknown Vendor") {
+                    val hasStrongName = dev.hostname.isNotBlank() && !LanNameResolver.isGenericDhcpPlaceholder(dev.hostname)
+                    if (hasStrongName && !isSyntheticMac(dev.mac) && dev.vendor != "Unknown Vendor") {
                         return@async dev
                     }
 
@@ -138,21 +147,26 @@ class OfflineLanScanner {
                     } else {
                         dev.mac
                     }
-                    val upgradedHost = dev.hostname.ifBlank {
-                        identity.hostname.ifBlank {
-                            when {
-                                identity.vendorHint == "Apple" && identity.categoryHint == DeviceCategory.PHONE -> "Apple iPhone / iPad"
-                                identity.vendorHint == "Windows PC" -> "Windows PC"
-                                else -> ""
-                            }
-                        }
+                    val resolvedName = identity.hostname.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
+                    val upgradedHost = when {
+                        hasStrongName -> dev.hostname
+                        resolvedName.isNotBlank() -> resolvedName
+                        dev.hostname.isNotBlank() -> dev.hostname
+                        identity.vendorHint == "Apple" && identity.categoryHint == DeviceCategory.PHONE -> "Apple iPhone / iPad"
+                        identity.vendorHint == "Windows PC" -> "Windows PC"
+                        else -> ""
                     }
                     val vendorMatch = OuiVendorDatabase.lookup(upgradedMac, upgradedHost)
+                    val fallbackVendor = if (dev.band.equals("Ethernet", ignoreCase = true)) {
+                        "Ethernet Device"
+                    } else {
+                        "Wi-Fi Device"
+                    }
                     val upgradedVendor = when {
                         vendorMatch.vendor != "Unknown Vendor" -> vendorMatch.vendor
                         identity.vendorHint.isNotBlank() -> identity.vendorHint
-                        dev.vendor != "Unknown Vendor" && dev.vendor.isNotBlank() -> dev.vendor
-                        else -> "Wi-Fi Device"
+                        dev.vendor != "Unknown Vendor" && dev.vendor != "Wi-Fi Device" && dev.vendor.isNotBlank() -> dev.vendor
+                        else -> fallbackVendor
                     }
                     val upgradedCat = when {
                         dev.category != DeviceCategory.UNKNOWN -> dev.category

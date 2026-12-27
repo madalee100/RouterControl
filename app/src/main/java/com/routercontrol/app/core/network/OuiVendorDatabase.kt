@@ -122,14 +122,28 @@ object OuiVendorDatabase {
         "3C:D9:2B" to VendorMatch("HP", DeviceCategory.LAPTOP),
         "00:1A:79" to VendorMatch("IoT Device", DeviceCategory.IOT),
         "24:6F:28" to VendorMatch("Espressif IoT", DeviceCategory.IOT),
-        "5C:CF:7F" to VendorMatch("Espressif IoT", DeviceCategory.IOT)
+        "5C:CF:7F" to VendorMatch("Espressif IoT", DeviceCategory.IOT),
+        // Common TP-Link, Xiaomi & Smart Home OUIs
+        "60:83:E7" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
+        "AC:A7:F1" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
+        "B0:19:21" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
+        "B0:A7:B9" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
+        "2C:19:5C" to VendorMatch("Xiaomi", DeviceCategory.PHONE),
+        "28:D1:27" to VendorMatch("Xiaomi", DeviceCategory.PHONE),
+        "24:CF:24" to VendorMatch("Xiaomi", DeviceCategory.PHONE),
+        "04:17:B6" to VendorMatch("Smart Innovation", DeviceCategory.IOT)
     )
+
+    private val TAPO_MODEL_REGEX = Regex("""^(?:tapo[-_\s]?)?(p100|p105|p110|p115|p125|p300|l510|l530|l535|l610|l630|c100|c110|c200|c210|c220|c310|c320|c420|h100|h200)(?:[^a-z0-9]|$)""")
 
     fun lookup(mac: String, hostname: String = ""): VendorMatch {
         val normalized = mac.uppercase().replace("-", ":")
         val prefix = normalized.take(8)
         val exact = ouiMap[prefix]
         val hostLower = hostname.lowercase()
+        val isTapo = hostLower.contains("tapo") || hostLower.contains("kasa") || TAPO_MODEL_REGEX.containsMatchIn(hostLower)
+        val isLgAppliance = hostLower.contains("lg smart") || hostLower.contains("thinq") ||
+            hostLower.contains("dish wash") || hostLower.contains("washer") || hostLower.contains("fridge")
 
         // Hostname refinement overrides generic category when clear
         val refinedCategory = when {
@@ -142,6 +156,7 @@ object OuiVendorDatabase {
             hostLower.contains("chromecast") || hostLower.contains("apple-tv") ||
                 hostLower.contains("appletv") || hostLower.contains("firetv") ||
                 hostLower.contains("mibox") || hostLower.contains("shield") -> DeviceCategory.STREAMING_BOX
+            isTapo || isLgAppliance -> DeviceCategory.IOT
             hostLower.contains("repeater") || hostLower.contains("extender") ||
                 hostLower.contains("-ap") || hostLower.contains("mesh") ||
                 hostLower.contains("unifi") -> DeviceCategory.ACCESS_POINT
@@ -155,7 +170,10 @@ object OuiVendorDatabase {
             else -> exact?.defaultCategory ?: DeviceCategory.UNKNOWN
         }
 
-        val vendor = exact?.vendor ?: when {
+        val vendor = when {
+            isTapo && (exact == null || exact.vendor == "TP-Link") -> "TP-Link Tapo"
+            exact != null -> exact.vendor
+            isLgAppliance || hostLower.startsWith("lg ") || hostLower.contains("webos") -> "LG"
             hostLower.contains("iphone") || hostLower.contains("ipad") || hostLower.contains("mac") -> "Apple"
             hostLower.contains("galaxy") || hostLower.contains("samsung") -> "Samsung"
             hostLower.contains("ps5") || hostLower.contains("ps4") -> "Sony PlayStation"

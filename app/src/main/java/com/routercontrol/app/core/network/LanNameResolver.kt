@@ -460,4 +460,47 @@ object LanNameResolver {
     private fun extractXmlTag(xml: String, tag: String): String =
         Regex("""(?is)<$tag[^>]*>(.*?)</$tag>""")
             .find(xml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+
+    private val MAC_ADDR_REGEX = Regex("""^[0-9A-Fa-f]{2}([:\-][0-9A-Fa-f]{2}){5}$""")
+    private val IPV4_ADDR_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+    private val DURATION_REGEX = Regex("""^\d+:\d+(:\d+)?$""")
+    private val DATE_PREFIX_REGEX = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
+    private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
+    private val IGNORED_HOSTNAMES = setOf(
+        "", "null", "none", "n/a", "na", "--", "-", "*", "unknown",
+        "online", "offline", "active", "inactive", "wifi", "wlan", "eth", "ethernet",
+        "auto", "static", "dhcp", "802.11", "802.11b/g/n", "802.11a/n/ac", "802.11ax",
+        "true", "false", "0", "1", "2", "localhost"
+    )
+
+    /**
+     * Returns true only if [candidate] looks like a real device hostname/alias rather than
+     * router metadata such as uptime durations ("0:1", "0:2"), status tokens, MACs, or IPs.
+     */
+    fun isMeaningfulHostname(candidate: String): Boolean {
+        val trimmed = candidate.trim()
+        val low = trimmed.lowercase()
+        if (low in IGNORED_HOSTNAMES) return false
+        if (MAC_ADDR_REGEX.matches(trimmed)) return false
+        if (IPV4_ADDR_REGEX.matches(trimmed)) return false
+        if (trimmed.contains("::")) return false
+        if (DURATION_REGEX.matches(trimmed)) return false
+        if (DATE_PREFIX_REGEX.containsMatchIn(trimmed)) return false
+        if (DIGITS_ONLY_REGEX.matches(trimmed)) return false
+        if (trimmed.startsWith("InternetGatewayDevice", ignoreCase = true)) return false
+        if (trimmed.startsWith("SSID", ignoreCase = true) && trimmed.length <= 8) return false
+        if (trimmed.startsWith("LAN", ignoreCase = true) && trimmed.length <= 6) return false
+        return true
+    }
+
+    /**
+     * Returns true for opaque DHCP placeholder names (e.g. "android-9f3c2a1b") that should be
+     * upgraded when mDNS, NetBIOS, or SSDP provides a friendlier name.
+     */
+    fun isGenericDhcpPlaceholder(name: String): Boolean {
+        val low = name.trim().lowercase()
+        return Regex("""^android-[0-9a-f]{6,}$""").matches(low) ||
+            Regex("""^dhcp-[0-9.\-]+$""").matches(low) ||
+            Regex("""^wlan\d*$""").matches(low)
+    }
 }

@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.huawei
 
+import com.routercontrol.app.core.network.LanNameResolver
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -452,6 +453,17 @@ class WeHuaweiDriver(
     }.getOrElse { DriverActionResult(false, it.message ?: "Huawei ONT login failed") }
 
     private fun fetchOntDevices(base: String): List<ClientDevice> {
+        val dhcpNamesByMac = runCatching {
+            val req = Request.Builder()
+                .url("$base/html/bbsp/common/GetLanUserDhcpInfo.asp")
+                .header("Referer", "$base/index.asp")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) emptyMap()
+                else parseHuaweiOntDhcpHostnames(resp.body?.string().orEmpty())
+            }
+        }.getOrDefault(emptyMap())
+
         val paths = listOf(
             "$base/html/bbsp/common/GetLanUserDevInfo.asp",
             "$base/html/bbsp/userdevinfo/userdevinfo.asp",
@@ -465,7 +477,7 @@ class WeHuaweiDriver(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) emptyList()
-                    else parseHuaweiOntUserDevices(resp.body?.string().orEmpty())
+                    else parseHuaweiOntUserDevices(resp.body?.string().orEmpty(), dhcpNamesByMac)
                 }
             }.getOrDefault(emptyList())
             if (devices.isNotEmpty()) return devices
@@ -703,11 +715,19 @@ class WeHuaweiDriver(
             raw.replace("\uFEFF", "").trim().lines().firstOrNull()?.trim().orEmpty()
 
         fun unescapeHuaweiJsHex(input: String): String {
-            if (!input.contains("\\x")) return input
-            return Regex("""\\x([0-9A-Fa-f]{2})""").replace(input) { m ->
+            if (!input.contains("\\x") && !input.contains("\\u")) return input
+            val hexDone = Regex("""\\x([0-9A-Fa-f]{2})""").replace(input) { m ->
+                m.groupValues[1].toInt(16).toChar().toString()
+            }
+            return Regex("""\\u([0-9A-Fa-f]{4})""").replace(hexDone) { m ->
                 m.groupValues[1].toInt(16).toChar().toString()
             }
         }
+
+        private fun extractQuotedJsArgs(argList: String): List<String> =
+            Regex(""""((?:[^"\\]|\\.)*)"""").findAll(argList)
+                .map { unescapeHuaweiJsHex(it.groupValues[1]).replace("\\\"", "\"").replace("\\\\", "\\").trim() }
+                .toList()
 
         fun extractOntPageToken(html: String): String {
             val patterns = listOf(
@@ -724,52 +744,83 @@ class WeHuaweiDriver(
         }
 
         /**
-         * Parses Huawei EchoLife HG8145V5 / EG8145V5 `GetLanUserDevInfo.asp` JS output:
-         * `new USERDevice("InternetGatewayDevice...","192.168.100.5","AA\x3aBB...","SSID-1",...,"Online",...,"Galaxy\x2dS24",...)`
+         * Parses Huawei EchoLife ONT `GetLanUserDhcpInfo.asp` JS output:
+         * `new DHCPInfo(Domain, Name, IpAddr, MacAddr, RemainTime, DevType, ...)`
+         * Returns a map of normalized uppercase MAC -> meaningful DHCP hostname.
          */
-        fun parseHuaweiOntUserDevices(rawAsp: String): List<ClientDevice> {
+        fun parseHuaweiOntDhcpHostnames(rawAsp: String): Map<String, String> {
+            if (rawAsp.isBlank()) return emptyMap()
+            val map = LinkedHashMap<String, String>()
+            val calls = Regex("""new\s+DHCPInfo\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawAsp)
+            for (call in calls) {
+                val args = extractQuotedJsArgs(call.groupValues[1])
+                if (args.size < 4) continue
+                val mac = args.getOrNull(3)?.uppercase()?.takeIf { MAC_REGEX.matches(it) }
+                    ?: args.firstOrNull { MAC_REGEX.matches(it) }?.uppercase()
+                    ?: continue
+                val name = args.getOrNull(1)?.trim().orEmpty()
+                if (LanNameResolver.isMeaningfulHostname(name)) {
+                    map[mac] = name
+                }
+            }
+            return map
+        }
+
+        /**
+         * Parses Huawei EchoLife HG8145V5 / EG8145V5 / EG8245H5 `GetLanUserDevInfo.asp` JS output:
+         * `new USERDevice(0:Domain, 1:IpAddr, 2:MacAddr, 3:Port, 4:IpType, 5:DevType,
+         *                 6:DevStatus, 7:PortType, 8:Time, 9:HostName, 10:IPv4Enabled,
+         *                 11:IPv6Enabled, 12:DeviceType, 13:UserDevAlias, ...)`
+         */
+        fun parseHuaweiOntUserDevices(
+            rawAsp: String,
+            dhcpNamesByMac: Map<String, String> = emptyMap()
+        ): List<ClientDevice> {
             if (rawAsp.isBlank()) return emptyList()
-            val unescaped = unescapeHuaweiJsHex(rawAsp)
-            val calls = Regex("""new\s+USERDevice\s*\(([^)]+)\)""", RegexOption.IGNORE_CASE).findAll(unescaped)
+            val calls = Regex("""new\s+USERDevice\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawAsp)
             val seen = LinkedHashMap<String, ClientDevice>()
 
             for (call in calls) {
-                val args = Regex(""""([^"]*)"""").findAll(call.groupValues[1]).map { it.groupValues[1].trim() }.toList()
+                val args = extractQuotedJsArgs(call.groupValues[1])
                 if (args.size < 3) continue
-                val mac = args.firstOrNull { MAC_REGEX.matches(it) }?.uppercase() ?: continue
-                val ip = args.firstOrNull { IPV4_REGEX.matches(it) } ?: "0.0.0.0"
-                val statusToken = args.firstOrNull { it.equals("Online", true) || it.equals("Offline", true) }
+                val mac = args.getOrNull(2)?.uppercase()?.takeIf { MAC_REGEX.matches(it) }
+                    ?: args.firstOrNull { MAC_REGEX.matches(it) }?.uppercase()
+                    ?: continue
+                val ip = args.getOrNull(1)?.takeIf { IPV4_REGEX.matches(it) }
+                    ?: args.firstOrNull { IPV4_REGEX.matches(it) }
+                    ?: "0.0.0.0"
+
+                val statusToken = args.getOrNull(6)?.takeIf {
+                    it.equals("Online", true) || it.equals("Offline", true)
+                } ?: args.firstOrNull { it.equals("Online", true) || it.equals("Offline", true) }
                 val isOnline = statusToken == null || statusToken.equals("Online", ignoreCase = true)
-                val portToken = args.firstOrNull {
-                    it.startsWith("SSID", true) || it.startsWith("LAN", true) || it.equals("WIFI", true)
-                }.orEmpty()
+
+                val portToken = args.getOrNull(3).orEmpty()
+                val portType = args.getOrNull(7).orEmpty()
                 val band = when {
-                    portToken.contains("5", true) -> "5 GHz"
-                    portToken.startsWith("SSID", true) || portToken.equals("WIFI", true) -> "2.4 / 5 GHz"
-                    portToken.startsWith("LAN", true) -> "Ethernet"
+                    portType.equals("ETH", true) || portToken.startsWith("LAN", true) -> "Ethernet"
+                    portToken.contains("5") || portToken.contains("6") || portToken.contains("7") || portToken.contains("8") -> "5 GHz"
+                    portType.equals("WIFI", true) || portToken.startsWith("SSID", true) -> "2.4 / 5 GHz"
                     else -> "Wi-Fi"
                 }
 
-                // HostName on HG8145V5 is typically at index 9 (or last meaningful non-metadata string)
-                val ignored = setOf(
-                    "", "null", "--", "online", "offline", "wifi", "eth", "auto", "static", "dhcp",
-                    "802.11", "802.11b/g/n", "802.11a/n/ac", "1", "0", "2"
-                )
-                val hostname = args.getOrNull(9)
-                    ?.takeIf { it.lowercase() !in ignored && !MAC_REGEX.matches(it) && !IPV4_REGEX.matches(it) }
-                    ?: args.drop(6).firstOrNull { candidate ->
-                        val low = candidate.lowercase()
-                        low !in ignored &&
-                            !MAC_REGEX.matches(candidate) &&
-                            !IPV4_REGEX.matches(candidate) &&
-                            !candidate.startsWith("InternetGatewayDevice", true) &&
-                            !candidate.startsWith("SSID", true) &&
-                            !candidate.startsWith("LAN", true) &&
-                            !Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""").containsMatchIn(candidate) &&
-                            !Regex("""^\d+$""").matches(candidate)
-                    }.orEmpty()
+                // Prefer router-configured UserDevAlias (13), then HostName (9), then DHCP lease name.
+                // Never fall back to scanning args[6..], because args[8] is the uptime Time field (e.g. "0:1", "0:2").
+                val alias = args.getOrNull(13)?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
+                val hostField = args.getOrNull(9)?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
+                val dhcpField = dhcpNamesByMac[mac]?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
+                val hostname = when {
+                    alias.isNotBlank() -> alias
+                    hostField.isNotBlank() && !LanNameResolver.isGenericDhcpPlaceholder(hostField) -> hostField
+                    dhcpField.isNotBlank() && !LanNameResolver.isGenericDhcpPlaceholder(dhcpField) -> dhcpField
+                    hostField.isNotBlank() -> hostField
+                    else -> dhcpField
+                }
 
-                val vendorMatch = OuiVendorDatabase.lookup(mac, hostname)
+                val devTypeHint = listOfNotNull(args.getOrNull(5), args.getOrNull(12))
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                val vendorMatch = OuiVendorDatabase.lookup(mac, "$hostname $devTypeHint".trim())
                 val device = ClientDevice(
                     mac = mac,
                     ip = ip,
@@ -801,10 +852,11 @@ class WeHuaweiDriver(
                     ?: extractJsonString(obj, "IpAddress")
                     ?: extractJsonString(obj, "ip")
                     ?: "0.0.0.0"
-                val name = (extractJsonString(obj, "HostName")
+                val rawName = (extractJsonString(obj, "AliasName")
+                    ?: extractJsonString(obj, "HostName")
                     ?: extractJsonString(obj, "DeviceName")
-                    ?: extractJsonString(obj, "AliasName")
                     ?: "").trim()
+                val name = rawName.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
                 val active = obj.contains("\"Active\":true", ignoreCase = true) ||
                     obj.contains("\"Active\":1") ||
                     !obj.contains("\"Active\":false", ignoreCase = true) && !obj.contains("\"Active\":0")

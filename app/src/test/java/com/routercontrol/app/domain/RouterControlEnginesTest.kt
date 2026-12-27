@@ -315,4 +315,64 @@ class RouterControlEnginesTest {
         assertEquals("Mohamed-iPhone", parsed[1].hostname)
         assertEquals("Apple", parsed[1].vendor)
     }
+
+    @Test
+    fun huaweiOntParser_neverUsesUptimeDurationAsHostname_andMergesAliasAndDhcp() {
+        val realWorldAsp = """
+            var UserDevices = new Array(
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.1","192\x2e168\x2e100\x2e54","04\x3a17\x3ab6\x3a66\x3a3a\x3a85","LAN1","DHCP","","Online","ETH","0\x3a2","","1","0","",""),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.2","192\x2e168\x2e100\x2e72","60\x3a83\x3ae7\x3ad5\x3aaf\x3ae6","SSID1","DHCP","","Online","WIFI","0\x3a1","","1","0","",""),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.3","192\x2e168\x2e100\x2e78","2c\x3a19\x3a5c\x3a7e\x3a50\x3a42","SSID1","DHCP","","Online","WIFI","0\x3a1","","1","0","","Mom\x2dRedmi"),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.4","192\x2e168\x2e100\x2e55","ac\x3aa7\x3af1\x3af1\x3a41\x3aae","SSID1","DHCP","","Online","WIFI","91\x3a30","P100","1","0","",""),
+                null
+            );
+        """.trimIndent()
+
+        val dhcpAsp = """
+            var UserDhcpInfos = new Array(
+                new DHCPInfo("InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPConditionalServingPool.1","LivingRoomBox","192\x2e168\x2e100\x2e54","04\x3a17\x3ab6\x3a66\x3a3a\x3a85","3600",""),
+                null
+            );
+        """.trimIndent()
+
+        val dhcpMap = WeHuaweiDriver.parseHuaweiOntDhcpHostnames(dhcpAsp)
+        assertEquals("LivingRoomBox", dhcpMap["04:17:B6:66:3A:85"])
+
+        val devices = WeHuaweiDriver.parseHuaweiOntUserDevices(realWorldAsp, dhcpMap)
+        assertEquals(4, devices.size)
+
+        // Merged DHCP name instead of "0:2"
+        assertEquals("LivingRoomBox", devices[0].hostname)
+        assertEquals("Ethernet", devices[0].band)
+        assertEquals("Smart Innovation", devices[0].vendor)
+
+        // Blank HostName + blank DHCP must stay "" (NOT "0:1") so LAN discovery / OUI label takes over
+        assertEquals("", devices[1].hostname)
+        assertEquals("TP-Link", devices[1].vendor)
+        assertEquals("TP-Link (192.168.100.72)", devices[1].displayLabel)
+
+        // UserDevAlias at index 13 wins over empty HostName and ignores "0:1"
+        assertEquals("Mom-Redmi", devices[2].hostname)
+        assertEquals("Xiaomi", devices[2].vendor)
+        assertEquals(DeviceCategory.PHONE, devices[2].category)
+
+        // Real HostName "P100" classified as TP-Link Tapo IoT plug
+        assertEquals("P100", devices[3].hostname)
+        assertEquals("TP-Link Tapo", devices[3].vendor)
+        assertEquals(DeviceCategory.IOT, devices[3].category)
+
+        // Hostname validator checks
+        assertFalse(LanNameResolver.isMeaningfulHostname("0:1"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("0:2"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("91:30"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("1:02:03"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("--"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("Online"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("WIFI"))
+        assertFalse(LanNameResolver.isMeaningfulHostname("ETH"))
+        assertTrue(LanNameResolver.isMeaningfulHostname("P100"))
+        assertTrue(LanNameResolver.isMeaningfulHostname("LG Smart Dish Washer"))
+        assertTrue(LanNameResolver.isGenericDhcpPlaceholder("android-9f3c2a1b"))
+        assertFalse(LanNameResolver.isGenericDhcpPlaceholder("P100"))
+    }
 }
