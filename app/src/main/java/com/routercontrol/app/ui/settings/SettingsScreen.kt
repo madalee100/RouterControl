@@ -118,8 +118,6 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
-
         // 1. Router Connection Profile + Auto Gateway IP + Encrypted Credentials
         BentoGlassCard(accentGlow = BrandElectricBlue) {
             Row(
@@ -578,7 +576,5 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        Spacer(modifier = Modifier.height(104.dp))
     }
 }

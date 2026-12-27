@@ -5,6 +5,30 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-27 — Calm Home UI Redesign
+
+### Changed
+- **Calm Home Visual System (`Theme2027.kt`, `CalmComponents.kt`, `BentoComponents.kt`):**
+  - New warm sage + cream palette (`#6BA292` / `#F3F1E8`) with a matching dark theme, soft rounded cards (16–30 dp shapes), gentle shadows, and friendly Arabic-first typography.
+  - Rebuilt shared `CalmTopBar` with back arrow on sub-screens, notification button with orange badge dot, light/dark theme toggle, live Arabic ↔ English language toggle, and refresh button (all 48 dp touch targets).
+  - Floating bottom navigation now has five tabs: **الرئيسية / Home, الأجهزة / Devices, الشبكة / Network, الحماية / Protection, المزيد / More**.
+  - Default theme is now **Light** (Calm cream); the in-app theme toggle still switches to Dark/System.
+  - Language toggle uses Android per-app locales (`en` / `ar`) so layout direction switches live between RTL and LTR.
+- **Simplified Home (`DashboardScreen.kt`):**
+  - Single-screen layout: connection hero card with health ring + download/upload/ping metrics + router model + speed test, four quick actions (pause device, guest Wi-Fi, moods, restart router), and two quick rows (current mood, connected devices).
+  - Optional banners for router login, app updates, and reboot reconnect tracker.
+- **Moods Sub-screen (`ui/moods/`):**
+  - New **الأوضاع / Moods** screen with current mood card + five moods (Normal, Gaming, Streaming, Downloading, Browsing) mapped to the real `SmartModeType` engine, console picker for Gaming, and turn-off action.
+  - Selecting a mood updates the Home tile and current mood row immediately.
+- **New Tabs (`ui/devices/`, `ui/network/`, `ui/protection/`, `ui/more/`):**
+  - **Devices:** new-device review card (Trust / Pause), filter chips (All / Online / Paused / New), device groups, expandable device cards with paused/online/new pills and all existing actions (pause presets, trust, rename, parental group, Wake-on-LAN).
+  - **Network:** guest Wi-Fi card with live countdown, extend +30 min, QR and setup links; access points list with signal pills and main router row.
+  - **Protection:** health ring with verdict, password/ports/DNS checks, "Run new scan", Family Shield toggle with DNS provider picker and safe-search/DNS pills, and recent activity timeline with Review action.
+  - **More:** monthly quota card (usage bar, remaining GB, days left, daily average, renewal day), quick tools (Schedules, Smart Home, Toolkit, Timeline), and settings rows (Router & profile, App updates, General settings).
+- **Sub-screens & Resources:**
+  - Removed duplicated in-screen back/title headers from Guest Wi-Fi, Schedules, Smart Home, Timeline, Access Points, Audit/Toolkit, and Settings screens now that the shared header provides back navigation and titles.
+  - Added all new user-visible strings to both `values/strings.xml` and `values-ar/strings.xml`; technical values (IP, Mbps, dBm, Ping) use isolated LTR rendering with tabular numerals.
+
 ## [1.4.1] - 2026-12-27
 
 ### Added & Improved

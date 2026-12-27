@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Calm Home — صفحة رئيسية مبسطة + شريط تنقل تفاعلي</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+    background:
+      radial-gradient(900px 500px at 15% -5%, rgba(107,162,146,.18), transparent 60%),
+      radial-gradient(900px 500px at 90% 0%, rgba(242,166,90,.08), transparent 60%),
+      #111613;
+    color: #E7EBE8;
+    min-height: 100vh;
+    padding: 34px 22px 70px;
+  }
+  .mi { display: inline-flex; align-items: center; justify-content: center; line-height: 1; direction: ltr; flex: 0 0 auto; }
+  .mi svg { width: 1em; height: 1em; display: block; }
+  .bidi { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+
+  .top-head { max-width: 1280px; margin: 0 auto 28px; text-align: center; }
+  .pill-tag { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #A7D6C2; background: rgba(107,162,146,.12); border: 1px solid rgba(107,162,146,.3); border-radius: 999px; padding: 7px 14px; }
+  .top-head h1 { font-size: clamp(25px, 3vw, 36px); font-weight: 800; color: #F4F6F4; margin: 14px 0 8px; letter-spacing: -.4px; }
+  .top-head p { max-width: 760px; margin: 0 auto; color: #9AA8A0; font-size: 14.5px; line-height: 1.9; }
+  .toolbar { margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); padding: 5px; border-radius: 999px; }
+  .theme-btn { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: #A9B5AE; font-family: inherit; font-weight: 700; font-size: 12.5px; padding: 8px 16px; border-radius: 999px; cursor: pointer; transition: .2s; }
+  .theme-btn.active { background: #6BA292; color: #101A15; box-shadow: 0 4px 14px rgba(107,162,146,.35); }
+  .theme-btn .mi { font-size: 16px; }
+
+  .stage { display: flex; align-items: flex-start; justify-content: center; gap: 38px; flex-wrap: wrap; max-width: 1280px; margin: 0 auto; }
+
+  /* ===== Phone shell ===== */
+  .phone-wrap { padding: 13px; border-radius: 60px; background: linear-gradient(160deg, #303A34, #131916 45%, #242E28); box-shadow: 0 34px 80px rgba(0,0,0,.58), inset 0 1px 1px rgba(255,255,255,.13); width: 432px; flex: 0 0 432px; }
+  .phone { width: 100%; height: 844px; border-radius: 47px; overflow: hidden; position: relative; background: var(--bg); color: var(--text); display: flex; flex-direction: column; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+
+  /* ===== Calm Home tokens ===== */
+  .stage.calm-light {
+    --bg: #F3F1E8; --card: #FFFFFF; --card-soft: #FAF9F4; --text: #2F3A35; --muted: #7A8881; --faint: #98A49E;
+    --border: rgba(47,58,53,.07); --shadow: 0 7px 20px rgba(47,58,53,.06);
+    --sage: #6BA292; --sage-deep: #4F8A78; --sage-soft: #E7F1EB; --sage-text: #3F7D66; --sage-border: rgba(79,138,120,.22);
+    --orange-soft: #FCEADB; --orange-text: #B45309; --orange-border: rgba(180,83,9,.2);
+    --blue-soft: #E3EDF7; --blue-text: #3B7BB8; --blue-border: rgba(59,123,184,.2);
+    --purple-soft: #EEE8F8; --purple-text: #6D4BA8;
+    --sand-soft: #F1EBDD; --sand-text: #8A6D3B;
+    --danger-soft: #FBE7E3; --danger-text: #B4472F;
+    --hero-grad: linear-gradient(152deg, #6FA998 0%, #558F7C 58%, #4A8371 100%); --hero-inner: #4F8A78;
+    --nav-bg: #FFFFFF;
+  }
+  .stage.calm-dark {
+    --bg: #1A211D; --card: #232C27; --card-soft: #29332D; --text: #F0EEE6; --muted: #9AA8A0; --faint: #7C8A82;
+    --border: rgba(255,255,255,.07); --shadow: 0 8px 24px rgba(0,0,0,.28);
+    --sage: #7FB39B; --sage-deep: #5E9C84; --sage-soft: #263A31; --sage-text: #A7D6C2; --sage-border: rgba(127,179,155,.28);
+    --orange-soft: #3A2C1E; --orange-text: #F2B37C; --orange-border: rgba(242,179,124,.25);
+    --blue-soft: #1F3140; --blue-text: #8FC1EA; --blue-border: rgba(143,193,234,.24);
+    --purple-soft: #2F2942; --purple-text: #C5B1EE;
+    --sand-soft: #342F22; --sand-text: #D9C08F;
+    --danger-soft: #3B2421; --danger-text: #F4A28F;
+    --hero-grad: linear-gradient(152deg, #3F7262 0%, #315B4D 58%, #2B5145 100%); --hero-inner: #325D4F;
+    --nav-bg: #232C27;
+  }
+
+  /* ===== Status bar ===== */
+  .statusbar { height: 44px; padding: 14px 27px 0; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--text); flex: 0 0 auto; }
+  .statusbar .sb-icons { display: flex; align-items: center; gap: 5px; }
+  .statusbar .sb-icons .mi { font-size: 15px; }
+
+  /* ===== Fixed topbar ===== */
+  .topbar { flex: 0 0 auto; padding: 2px 18px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .topbar-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .topbar-text { min-width: 0; }
+  .topbar .back-btn { display: none; background: var(--card); color: var(--sage-text); }
+  .topbar.show-back .back-btn { display: grid; }
+  .phone[dir="rtl"] .back-btn .mi svg { transform: scaleX(-1); }
+  .topbar .hi { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar h1 { font-size: 24px; font-weight: 900; letter-spacing: -.5px; color: var(--text); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .sub { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 10px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sage); box-shadow: 0 0 0 3px var(--sage-soft); flex: 0 0 auto; }
+  .head-btns { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .icon-btn { width: 38px; height: 38px; border-radius: 50%; background: var(--card); color: var(--sage-text); display: grid; place-items: center; box-shadow: var(--shadow); border: 1px solid var(--border); position: relative; cursor: pointer; user-select: none; transition: transform .15s ease, background .2s ease; flex: 0 0 auto; }
+  .icon-btn:hover { transform: translateY(-1px); }
+  .icon-btn:active { transform: scale(.95); }
+  .icon-btn .mi { font-size: 19px; }
+  .icon-btn .badge-dot { position: absolute; top: 8px; left: 9px; width: 7px; height: 7px; border-radius: 50%; background: #E08B4C; border: 2px solid var(--card); }
+  .lang-btn { font-family: inherit; font-size: 10.5px; font-weight: 800; letter-spacing: .2px; direction: ltr; color: var(--sage-text); }
+
+  /* ===== Scrollable screen area ===== */
+  .screen-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 18px 12px; scrollbar-width: none; }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+  .tab-screen { display: none; flex-direction: column; gap: 13px; padding-bottom: 4px; }
+  .tab-screen.active { display: flex; }
+
+  /* Hero */
+  .hero { background: var(--hero-grad); border-radius: 30px; padding: 17px; color: #fff; position: relative; overflow: hidden; box-shadow: 0 16px 34px rgba(79,138,120,.30); }
+  .hero::before { content: ''; position: absolute; width: 180px; height: 180px; border-radius: 50%; background: rgba(255,255,255,.09); top: -80px; left: -50px; }
+  .hero::after { content: ''; position: absolute; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.07); bottom: -55px; right: 34%; }
+  .hero-top { display: flex; align-items: center; gap: 11px; position: relative; z-index: 2; }
+  .hero-ic { width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.2); display: grid; place-items: center; flex: 0 0 auto; }
+  .hero-ic .mi { font-size: 25px; color: #fff; }
+  .hero-text { flex: 1; min-width: 0; }
+  .hero-text h2 { font-size: 19.5px; font-weight: 800; line-height: 1.3; }
+  .hero-text p { font-size: 11px; opacity: .88; margin-top: 2px; line-height: 1.6; }
+  .hero-ring { width: 64px; height: 64px; border-radius: 50%; flex: 0 0 auto; background: conic-gradient(#FFFFFF 0deg, #FFFFFF 346deg, rgba(255,255,255,.25) 346deg 360deg); display: grid; place-items: center; position: relative; }
+  .hero-ring::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--hero-inner); }
+  .hero-ring div { position: relative; text-align: center; line-height: 1.05; }
+  .hero-ring b { display: block; font-size: 19px; font-weight: 900; }
+  .hero-ring span { display: block; font-size: 7px; opacity: .86; margin-top: 2px; font-weight: 600; white-space: nowrap; }
+  .hero-metrics { display: flex; gap: 8px; margin-top: 14px; position: relative; z-index: 2; }
+  .metric { flex: 1; background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.2); border-radius: 16px; padding: 8px 10px; }
+  .metric .m-lbl { display: flex; align-items: center; gap: 4px; font-size: 9.5px; opacity: .85; font-weight: 600; }
+  .metric .m-lbl .mi { font-size: 12px; }
+  .metric b { display: block; font-size: 14px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .metric b small { font-size: 8.5px; font-weight: 600; opacity: .8; }
+  .hero-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 10px; opacity: .86; position: relative; z-index: 2; font-weight: 600; gap: 8px; }
+  .hero-foot span { display: inline-flex; align-items: center; gap: 4px; }
+  .hero-foot .mi { font-size: 13px; }
+
+  /* Quick actions */
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+  .act { background: var(--card); border-radius: 22px; padding: 10px 5px 9px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; box-shadow: var(--shadow); border: 1px solid var(--border); cursor: pointer; }
+  .act .ic { width: 38px; height: 38px; border-radius: 14px; display: grid; place-items: center; }
+  .act .ic .mi { font-size: 20px; }
+  .ic.green { background: var(--sage-soft); color: var(--sage-text); }
+  .ic.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .ic.orange { background: var(--orange-soft); color: var(--orange-text); }
+  .ic.sand { background: var(--sand-soft); color: var(--sand-text); }
+  .ic.purple { background: var(--purple-soft); color: var(--purple-text); }
+  .ic.danger { background: var(--danger-soft); color: var(--danger-text); }
+  .act b { font-size: 10.5px; font-weight: 800; color: var(--text); line-height: 1.35; }
+  .act small { font-size: 8.5px; color: var(--faint); font-weight: 600; }
+  .act.active-mode { border-color: var(--orange-border); background: linear-gradient(180deg, var(--card), var(--orange-soft)); }
+
+  /* Generic card */
+  .card { background: var(--card); border-radius: 26px; padding: 14px 15px; box-shadow: var(--shadow); border: 1px solid var(--border); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card-head h3 { font-size: 13.5px; font-weight: 800; color: var(--text); }
+  .link { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 700; color: var(--sage-text); white-space: nowrap; }
+  .link .mi { font-size: 13px; }
+  .link.orange { color: var(--orange-text); }
+  .small-lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+
+  /* Home quick rows */
+  .quick-card { background: var(--card); border-radius: 22px; padding: 11px 13px; display: flex; align-items: center; gap: 11px; box-shadow: var(--shadow); border: 1px solid var(--border); cursor: pointer; }
+  .quick-card .ic { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex: 0 0 auto; }
+  .quick-card .ic .mi { font-size: 20px; }
+  .quick-card .meta { flex: 1; min-width: 0; }
+  .quick-card .meta b { display: block; font-size: 12px; font-weight: 800; color: var(--text); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .quick-card .meta > span { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .quick-card .go { color: var(--faint); font-size: 18px; }
+  .quick-card.warn { border-color: var(--orange-border); }
+  .quick-card:hover { transform: translateY(-1px); }
+
+  /* Devices screen */
+  .eyebrow { display: block; font-size: 9.5px; font-weight: 800; color: var(--orange-text); margin-bottom: 2px; }
+  .review-head .row-card { align-items: center; }
+  .review-actions { display: flex; gap: 8px; margin-top: 11px; }
+  .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 9px 8px; border-radius: 14px; font-family: inherit; font-size: 10.5px; font-weight: 800; border: 1px solid transparent; cursor: pointer; }
+  .btn .mi { font-size: 15px; }
+  .btn.soft-green { background: var(--sage-soft); color: var(--sage-text); border-color: var(--sage-border); }
+  .btn.soft-sand { background: var(--sand-soft); color: var(--sand-text); }
+  .btn.soft-blue { background: var(--blue-soft); color: var(--blue-text); border-color: var(--blue-border); }
+  .btn.soft-orange { background: var(--orange-soft); color: var(--orange-text); border-color: var(--orange-border); }
+  .btn.outline { background: transparent; color: var(--muted); border-color: var(--border); flex: 0 0 auto; padding: 9px 12px; }
+  .filter-row { display: flex; gap: 6px; }
+  .filter-chip { flex: 1; text-align: center; font-size: 10px; font-weight: 700; padding: 7px 4px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .filter-chip.active { background: var(--sage-soft); color: var(--sage-text); border-color: var(--sage-border); }
+  .dev-list { margin-top: 6px; }
+  .dev-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+  .dev-row + .dev-row { border-top: 1px solid var(--border); }
+  .dev-row .ic { width: 38px; height: 38px; border-radius: 50%; flex: 0 0 auto; display: grid; place-items: center; }
+  .dev-row .ic .mi { font-size: 19px; }
+  .dev-row .meta { flex: 1; min-width: 0; }
+  .dev-row .meta b { display: block; font-size: 12px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev-row .meta > span { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status-pill { font-size: 9px; font-weight: 800; padding: 4px 8px; border-radius: 999px; flex: 0 0 auto; }
+  .status-pill.green { background: var(--sage-soft); color: var(--sage-text); }
+  .status-pill.orange { background: var(--orange-soft); color: var(--orange-text); }
+  .status-pill.sand { background: var(--sand-soft); color: var(--sand-text); }
+  .status-pill.blue { background: var(--blue-soft); color: var(--blue-text); }
+
+  /* Row card / smart modes */
+  .row-card { display: flex; align-items: center; gap: 12px; }
+  .row-card .ic { width: 42px; height: 42px; border-radius: 15px; flex: 0 0 auto; display: grid; place-items: center; }
+  .row-card .ic .mi { font-size: 22px; }
+  .row-card .meta { flex: 1; min-width: 0; }
+  .row-card .meta b { display: block; font-size: 13px; font-weight: 800; color: var(--text); }
+  .row-card .meta > span { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.6; margin-top: 1px; }
+  .modes-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+  .mode-chip { flex: 1 1 auto; min-width: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 4px; border-radius: 999px; background: var(--card-soft); border: 1px solid var(--border); color: var(--muted); font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .mode-chip .mi { font-size: 13px; }
+  .mode-chip.selected { background: var(--orange-soft); color: var(--orange-text); border-color: var(--orange-border); }
+  .mode-active { margin-top: 10px; display: flex; align-items: center; gap: 10px; background: var(--card-soft); border: 1px dashed var(--orange-border); border-radius: 18px; padding: 9px 11px; }
+  .mode-active .ic { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; flex: 0 0 auto; }
+  .mode-active .ic .mi { font-size: 18px; }
+  .mode-active .meta { flex: 1; min-width: 0; }
+  .mode-active .meta b { display: block; font-size: 11.5px; font-weight: 800; color: var(--text); }
+  .mode-active .meta > span { font-size: 9.5px; color: var(--muted); }
+  .mode-active .ping { font-size: 9.5px; font-weight: 800; color: var(--orange-text); background: var(--orange-soft); border: 1px solid var(--orange-border); padding: 4px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Guest + countdown */
+  .countdown { font-size: 11px; font-weight: 800; color: var(--blue-text); background: var(--blue-soft); border: 1px solid var(--blue-border); padding: 5px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+  .guest-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .count-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--sage-soft); color: var(--sage-text); font-size: 10px; font-weight: 800; margin-inline-start: 4px; vertical-align: middle; }
+
+  /* Protection */
+  .health-full .row-card { align-items: center; }
+  .health-ring { width: 80px; height: 80px; border-radius: 50%; background: conic-gradient(var(--sage) 0deg, var(--sage) 352deg, var(--sage-soft) 352deg 360deg); display: grid; place-items: center; position: relative; flex: 0 0 auto; }
+  .health-ring::before { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--card); }
+  .health-ring div { position: relative; text-align: center; line-height: 1.05; }
+  .health-ring b { display: block; font-size: 22px; font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; }
+  .health-ring span { font-size: 8px; color: var(--faint); font-weight: 700; }
+  .health-meta .lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+  .health-meta .val { font-size: 21px; font-weight: 900; color: var(--sage-text); line-height: 1.3; }
+  .health-meta .sub2 { font-size: 10px; color: var(--muted); }
+  .check-list { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--border); }
+  .check-row { display: flex; align-items: center; gap: 9px; padding: 8px 0; }
+  .check-row + .check-row { border-top: 1px dashed var(--border); }
+  .check-row .ck { width: 22px; height: 22px; border-radius: 50%; background: var(--sage-soft); color: var(--sage-text); display: grid; place-items: center; flex: 0 0 auto; }
+  .check-row .ck .mi { font-size: 13px; }
+  .check-row .txt { flex: 1; font-size: 11px; font-weight: 600; color: var(--text); }
+  .check-row .ok { font-size: 9px; font-weight: 800; color: var(--sage-text); }
+  .full-btn { width: 100%; margin-top: 10px; }
+
+  /* Family shield chips */
+  .toggle { width: 46px; height: 27px; border-radius: 999px; background: var(--sage); position: relative; flex: 0 0 auto; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); }
+  .toggle::after { content: ''; position: absolute; top: 3px; right: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.18); }
+  .chip-row { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
+  .soft-chip { font-size: 9.5px; font-weight: 700; padding: 5px 9px; border-radius: 999px; background: var(--card-soft); border: 1px solid var(--border); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .soft-chip .mi { font-size: 12px; }
+  .soft-chip.green { background: var(--sage-soft); color: var(--sage-text); border-color: var(--sage-border); }
+
+  /* Timeline */
+  .news-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; }
+  .news-row + .news-row { border-top: 1px solid var(--border); }
+  .news-row .n-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: 0 0 auto; }
+  .news-row .n-dot.amber { background: #E08B4C; box-shadow: 0 0 0 4px var(--orange-soft); }
+  .news-row .n-dot.green { background: var(--sage); box-shadow: 0 0 0 4px var(--sage-soft); }
+  .news-row .n-meta { flex: 1; min-width: 0; }
+  .news-row .n-meta b { display: block; font-size: 11px; font-weight: 700; color: var(--text); line-height: 1.55; }
+  .news-row .n-meta > span { font-size: 9.5px; color: var(--faint); }
+  .news-row .n-act { font-size: 9px; font-weight: 800; color: var(--orange-text); background: var(--orange-soft); padding: 4px 8px; border-radius: 999px; flex: 0 0 auto; }
+
+  /* Quota + more */
+  .quota-val { font-size: 11px; font-weight: 800; color: var(--sage-text); font-variant-numeric: tabular-nums; }
+  .bar { height: 9px; border-radius: 999px; background: var(--card-soft); margin-top: 12px; overflow: hidden; border: 1px solid var(--border); }
+  .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--sage), var(--sage-deep)); }
+  .quota-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 10px; color: var(--muted); font-weight: 600; }
+  .quota-meta b { color: var(--text); font-weight: 800; }
+  .quota-sub { font-size: 9.5px; color: var(--faint); margin-top: 5px; }
+  .more-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 11px; }
+  .tool-tile { background: var(--card-soft); border: 1px solid var(--border); border-radius: 18px; padding: 11px 4px 9px; display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; cursor: pointer; }
+  .tool-tile .ic { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; }
+  .tool-tile .ic .mi { font-size: 18px; }
+  .tool-tile span.t { font-size: 9.5px; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .setting-list { margin-top: 6px; }
+  .setting-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
+  .setting-row + .setting-row { border-top: 1px solid var(--border); }
+  .setting-row .ic { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; flex: 0 0 auto; }
+  .setting-row .ic .mi { font-size: 19px; }
+  .setting-row .meta { flex: 1; min-width: 0; }
+  .setting-row .meta b { display: block; font-size: 12px; font-weight: 800; color: var(--text); }
+  .setting-row .meta > span { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .setting-row .go { color: var(--faint); font-size: 17px; }
+
+  /* Moods screen */
+  .mood-list { display: flex; flex-direction: column; gap: 8px; margin-top: 11px; }
+  .mood-card { display: flex; align-items: center; gap: 11px; background: var(--card-soft); border: 1px solid var(--border); border-radius: 18px; padding: 9px 11px; font-family: inherit; text-align: start; cursor: pointer; width: 100%; color: var(--text); transition: border-color .18s ease, background .18s ease, transform .12s ease; }
+  .mood-card:active { transform: scale(.985); }
+  .mood-card .ic { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; flex: 0 0 auto; }
+  .mood-card .ic .mi { font-size: 19px; }
+  .mood-card .m-meta { flex: 1; min-width: 0; }
+  .mood-card .m-meta b { display: block; font-size: 12.5px; font-weight: 800; color: var(--text); }
+  .mood-card .m-meta > span { display: block; font-size: 9.8px; color: var(--muted); margin-top: 1px; line-height: 1.5; }
+  .mood-card .m-check { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: center; color: transparent; font-size: 13px; flex: 0 0 auto; background: var(--card); }
+  .mood-card.selected { border-color: var(--orange-border); background: linear-gradient(180deg, var(--card), var(--orange-soft)); }
+  .mood-card.selected .m-check { background: var(--orange-text); border-color: var(--orange-text); color: #fff; }
+
+  /* Bottom nav */
+  .bottom-nav { flex: 0 0 auto; margin: 0 12px 12px; height: 68px; border-radius: 28px; background: var(--nav-bg); box-shadow: 0 -5px 20px rgba(47,58,53,.07), 0 6px 18px rgba(47,58,53,.07); border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-around; padding: 0 6px; transition: transform .22s ease, opacity .22s ease; }
+  .phone.in-moods .bottom-nav { display: none; }
+  .phone.in-moods .screen-scroll { padding-bottom: 18px; }
+  .nav-item { border: none; background: transparent; font-family: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 9px; font-weight: 700; color: var(--faint); padding: 8px 9px; border-radius: 18px; min-width: 56px; transition: background .2s ease, color .2s ease; }
+  .nav-item .mi { font-size: 21px; }
+  .nav-item.active { color: var(--sage-text); background: var(--sage-soft); }
+  .nav-item span { white-space: nowrap; }
+
+  /* ===== Side notes ===== */
+  .notes { flex: 1; min-width: 320px; max-width: 520px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); border-radius: 28px; padding: 24px; }
+  .notes h2 { font-size: 19px; font-weight: 800; color: #F3F5F3; margin-bottom: 4px; }
+  .notes > p { font-size: 12.5px; color: #93A199; line-height: 1.9; margin-bottom: 16px; }
+  .note-list { display: flex; flex-direction: column; gap: 9px; }
+  .note-item { display: flex; align-items: flex-start; gap: 11px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); border-radius: 16px; padding: 10px 12px; }
+  .note-num { width: 24px; height: 24px; border-radius: 8px; background: rgba(107,162,146,.16); border: 1px solid rgba(107,162,146,.3); color: #A7D6C2; font-size: 11px; font-weight: 800; display: grid; place-items: center; flex: 0 0 auto; }
+  .note-item b { display: block; font-size: 12.5px; font-weight: 800; color: #E9EDEA; margin-bottom: 2px; }
+  .note-item span { font-size: 11px; color: #8F9D95; line-height: 1.75; }
+  .notes h3 { font-size: 14px; font-weight: 800; color: #E9EDEA; margin: 18px 0 10px; }
+  .rules { display: flex; flex-wrap: wrap; gap: 7px; }
+  .rule { font-size: 10.5px; font-weight: 700; color: #B9C6BE; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); border-radius: 999px; padding: 6px 11px; }
+
+  @media (max-width: 860px) {
+    body { padding: 22px 12px 50px; }
+    .stage { gap: 24px; }
+    .phone-wrap { width: 100%; max-width: 432px; flex: 0 0 auto; }
+    .notes { max-width: 432px; width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top-head">
+  <div class="pill-tag"><span class="mi" style="font-size:15px">auto_awesome</span> Calm Home • Simple Dashboard</div>
+  <h1>رئيسية بسيطة + شريط تنقل تفاعلي</h1>
+  <p>الصفحة الرئيسية بقت مختصرة وخفيفة، وكل التفاصيل اتوزعت على الشريط السفلي. <b>اضغط على أي تاب تحت</b> للتنقل، و<b>اضغط على "الأوضاع"</b> في الرئيسية لتفتح شاشة <b>Moods</b> وتختار المود اللي يناسبك. الهلال/الشمس للثيم و<b>EN / ع</b> للغة — كل حاجة تفاعلية جوه الموبايل.</p>
+  <div class="toolbar" role="group" aria-label="تبديل الثيم">
+    <button class="theme-btn active" data-theme="light"><span class="mi">light_mode</span> فاتح</button>
+    <button class="theme-btn" data-theme="dark"><span class="mi">dark_mode</span> داكن</button>
+  </div>
+</header>
+
+<div class="stage calm-light" id="stage">
+
+  <!-- ================= PHONE ================= -->
+  <div class="phone-wrap">
+    <div class="phone" id="phone">
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span>
+      </div>
+
+      <!-- Fixed topbar -->
+      <div class="topbar" id="topbar">
+        <div class="topbar-main">
+          <div class="icon-btn back-btn" id="backBtn" role="button" tabindex="0" aria-label="رجوع" title="رجوع"><span class="mi">arrow_back</span></div>
+          <div class="topbar-text">
+            <div class="hi" id="topHi">أهلاً بيك 👋</div>
+            <h1 id="topTitle">بيتك</h1>
+            <div class="sub"><span class="dot"></span><span id="topSub">متصل محلياً • 192.168.1.1</span></div>
+          </div>
+        </div>
+        <div class="head-btns">
+          <div class="icon-btn" title="التنبيهات"><span class="mi">notifications</span><span class="badge-dot"></span></div>
+          <div class="icon-btn" id="phoneThemeBtn" role="button" tabindex="0" aria-label="تبديل الوضع الداكن" title="الوضع الداكن"><span class="mi" id="phoneThemeIcon">dark_mode</span></div>
+          <div class="icon-btn lang-btn" id="langBtn" role="button" tabindex="0" aria-label="تبديل اللغة" title="تبديل اللغة">EN</div>
+          <div class="icon-btn" title="تحديث"><span class="mi">refresh</span></div>
+        </div>
+      </div>
+
+      <!-- Scrollable screens -->
+      <div class="screen-scroll" id="screenScroll">
+
+        <!-- ============ HOME ============ -->
+        <section class="tab-screen active" data-screen="home">
+          <div class="hero">
+            <div class="hero-top">
+              <div class="hero-ic"><span class="mi">wifi</span></div>
+              <div class="hero-text">
+                <h2 data-en="Internet is running great">الإنترنت شغال كويس</h2>
+                <p data-en="Speed is excellent and everything is stable">السرعة ممتازة وكل حاجة مستقرة في البيت</p>
+              </div>
+              <div class="hero-ring"><div><b>98</b><span data-en="Network health">صحة الشبكة</span></div></div>
+            </div>
+            <div class="hero-metrics">
+              <div class="metric">
+                <div class="m-lbl"><span class="mi">download</span> <span data-en="Download">التحميل</span></div>
+                <b><span class="bidi">85 <small>Mbps</small></span></b>
+              </div>
+              <div class="metric">
+                <div class="m-lbl"><span class="mi">upload</span> <span data-en="Upload">الرفع</span></div>
+                <b><span class="bidi">22 <small>Mbps</small></span></b>
+              </div>
+              <div class="metric">
+                <div class="m-lbl"><span class="mi">speed</span> <span data-en="Ping">البنج</span></div>
+                <b><span class="bidi">18 <small>ms</small></span></b>
+              </div>
+            </div>
+            <div class="hero-foot">
+              <span><span class="mi">router</span> <span class="bidi">WE HG8145V5</span></span>
+              <span><span class="mi">devices</span> <span data-en="12 devices • 3 access points">12 جهاز • 3 نقاط وصول</span></span>
+            </div>
+          </div>
+
+          <div class="actions">
+            <div class="act" data-goto="devices">
+              <div class="ic green"><span class="mi">block</span></div>
+              <b data-en="Pause device">إيقاف جهاز</b>
+              <small data-en="Temporary pause">توقيف مؤقت</small>
+            </div>
+            <div class="act" data-goto="network">
+              <div class="ic blue"><span class="mi">wifi</span></div>
+              <b data-en="Guest Wi-Fi">واي فاي ضيوف</b>
+              <small data-en="Active now">شغالة الآن</small>
+            </div>
+            <div class="act active-mode" data-goto="moods">
+              <div class="ic orange" id="homeMoodIc"><span class="mi" id="homeMoodIcon">gamepad</span></div>
+              <b data-en="Moods">الأوضاع</b>
+              <small id="homeMoodSub" style="color:var(--orange-text)" data-en="Gaming active">ألعاب شغال</small>
+            </div>
+            <div class="act">
+              <div class="ic sand"><span class="mi">restart_alt</span></div>
+              <b data-en="Restart router">ريستارت الراوتر</b>
+              <small data-en="Reboot">إعادة تشغيل</small>
+            </div>
+          </div>
+
+          <div class="quick-card warn" data-goto="moods">
+            <div class="ic orange" id="homeMoodCardIc"><span class="mi" id="homeMoodCardIcon">gamepad</span></div>
+            <div class="meta">
+              <b id="homeMoodCardTitle" data-en="Current mood: Gaming">المود الحالي: ألعاب</b>
+              <span id="homeMoodCardSub" data-en="PS5 • Ping 18ms">PS5 • Ping 18ms</span>
+            </div>
+            <span class="go mi">chevron_left</span>
+          </div>
+
+          <div class="quick-card" data-goto="devices">
+            <div class="ic green"><span class="mi">devices</span></div>
+            <div class="meta">
+              <b data-en="12 devices connected">12 جهاز متصل</b>
+              <span data-en="11 trusted • 1 new device needs review">11 موثوق • 1 جهاز جديد محتاج مراجعة</span>
+            </div>
+            <span class="go mi">chevron_left</span>
+          </div>
+        </section>
+
+        <!-- ============ MOODS (sub-screen) ============ -->
+        <section class="tab-screen" data-screen="moods">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Current mood">المود الحالي</h3>
+              <span class="link orange" id="moodOff" role="button" tabindex="0" data-en="Turn off">إيقاف</span>
+            </div>
+            <div class="mode-active">
+              <div class="ic orange" id="moodCurIc"><span class="mi" id="moodCurIcon">gamepad</span></div>
+              <div class="meta">
+                <b id="moodCurTitle" data-en="Gaming">ألعاب</b>
+                <span id="moodCurDesc" data-en="Console priority • Auto-restores when gaming ends">أولوية للكونسول • يرجع تلقائياً لما اللعب يخلص</span>
+              </div>
+              <span class="ping bidi" id="moodCurPing">Ping 18ms</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Choose a mood">اختار المود</h3>
+              <span class="small-lbl" data-en="5 moods">٥ أوضاع</span>
+            </div>
+            <div class="mood-list" id="moodList">
+              <button class="mood-card" data-mood="normal">
+                <span class="ic green"><span class="mi">home</span></span>
+                <span class="m-meta">
+                  <b data-en="Normal">عادي</b>
+                  <span data-en="Balanced speed for all devices">توزيع عادل للسرعة على كل الأجهزة</span>
+                </span>
+                <span class="mi m-check">check</span>
+              </button>
+              <button class="mood-card selected" data-mood="gaming">
+                <span class="ic orange"><span class="mi">gamepad</span></span>
+                <span class="m-meta">
+                  <b data-en="Gaming">ألعاب</b>
+                  <span data-en="Console priority • Auto-restores when gaming ends">أولوية للكونسول • يرجع تلقائياً لما اللعب يخلص</span>
+                </span>
+                <span class="mi m-check">check</span>
+              </button>
+              <button class="mood-card" data-mood="streaming">
+                <span class="ic blue"><span class="mi">tv</span></span>
+                <span class="m-meta">
+                  <b data-en="Streaming">بث</b>
+                  <span data-en="Priority for video & calls, no buffering">أولوية للفيديو والمكالمات بدون تقطيع</span>
+                </span>
+                <span class="mi m-check">check</span>
+              </button>
+              <button class="mood-card" data-mood="downloading">
+                <span class="ic purple"><span class="mi">download</span></span>
+                <span class="m-meta">
+                  <b data-en="Downloading">تحميل</b>
+                  <span data-en="Max speed for downloads & big files">أقصى سرعة للتحميل والملفات الكبيرة</span>
+                </span>
+                <span class="mi m-check">check</span>
+              </button>
+              <button class="mood-card" data-mood="browsing">
+                <span class="ic sand"><span class="mi">smartphone</span></span>
+                <span class="m-meta">
+                  <b data-en="Browsing">تصفح</b>
+                  <span data-en="Snappier pages & social apps">استجابة أسرع للصفحات والسوشيال</span>
+                </span>
+                <span class="mi m-check">check</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ DEVICES ============ -->
+        <section class="tab-screen" data-screen="devices">
+          <div class="card review-card">
+            <div class="row-card review-head">
+              <div class="ic orange"><span class="mi">smartphone</span></div>
+              <div class="meta">
+                <span class="eyebrow" data-en="Needs review">يحتاج مراجعة</span>
+                <b data-en="New device joined">جهاز جديد دخل الشبكة</b>
+                <span><span class="bidi">Unknown-Phone • 2.4 GHz</span> • <span data-en="5 min ago">منذ 5 دقائق</span></span>
+              </div>
+            </div>
+            <div class="review-actions">
+              <div class="btn soft-green"><span class="mi">check</span> <span data-en="Trust">موثوق</span></div>
+              <div class="btn soft-sand"><span class="mi">block</span> <span data-en="Pause">إيقاف</span></div>
+            </div>
+          </div>
+
+          <div class="filter-row">
+            <div class="filter-chip active" data-en="All">الكل</div>
+            <div class="filter-chip" data-en="Online">شغال</div>
+            <div class="filter-chip" data-en="Paused">متوقف</div>
+            <div class="filter-chip" data-en="New">جديد</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Connected devices (12)">الأجهزة المتصلة (12)</h3>
+              <span class="link" data-en="Show all">عرض الكل</span>
+            </div>
+            <div class="dev-list">
+              <div class="dev-row">
+                <div class="ic green"><span class="mi">smartphone</span></div>
+                <div class="meta">
+                  <b data-en="Dad's Phone">تليفون بابا</b>
+                  <span><span data-en="Online">متصل</span> • <span class="bidi" data-en="5 GHz • iPhone">5 GHz • iPhone</span></span>
+                </div>
+                <span class="status-pill green" data-en="Online">شغال</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic blue"><span class="mi">tv</span></div>
+                <div class="meta">
+                  <b data-en="Living Room TV">تلفزيون الصالة</b>
+                  <span><span data-en="Online">متصل</span> • <span data-en="Ethernet">كابل إيثرنت</span></span>
+                </div>
+                <span class="status-pill green" data-en="Online">شغال</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic orange"><span class="mi">gamepad</span></div>
+                <div class="meta">
+                  <b data-en="PlayStation 5">بلايستيشن 5</b>
+                  <span><span data-en="Game Mode">وضع الألعاب</span> • <span class="bidi" data-en="5 GHz">5 GHz</span></span>
+                </div>
+                <span class="status-pill orange" data-en="Priority">أولوية</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic sand"><span class="mi">laptop</span></div>
+                <div class="meta">
+                  <b data-en="Ahmed's Laptop">لابتوب أحمد</b>
+                  <span><span data-en="Paused">متوقف مؤقتاً</span> • <span data-en="12 min left">متبقي 12 دقيقة</span></span>
+                </div>
+                <span class="status-pill sand" data-en="Paused">متوقف</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic purple"><span class="mi">smartphone</span></div>
+                <div class="meta">
+                  <b data-en="Mariam's Tablet">تابلت مريم</b>
+                  <span><span data-en="Online">متصل</span> • <span class="bidi" data-en="2.4 GHz">2.4 GHz</span></span>
+                </div>
+                <span class="status-pill green" data-en="Online">شغال</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic blue"><span class="mi">tv</span></div>
+                <div class="meta">
+                  <b data-en="Bedroom Receiver">ريسيفر غرفة النوم</b>
+                  <span><span data-en="Online">متصل</span> • <span data-en="Ethernet">كابل إيثرنت</span></span>
+                </div>
+                <span class="status-pill green" data-en="Online">شغال</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ NETWORK ============ -->
+        <section class="tab-screen" data-screen="network">
+          <div class="card guest-card">
+            <div class="row-card">
+              <div class="ic blue"><span class="mi">wifi</span></div>
+              <div class="meta">
+                <b data-en="Guest Wi-Fi is on">شبكة الضيوف شغالة</b>
+                <span data-en="Guests are isolated from your private devices">الضيوف معزولين عن أجهزتك الخاصة</span>
+              </div>
+              <span class="countdown" data-en="25m">25 د</span>
+            </div>
+            <div class="guest-actions">
+              <div class="btn soft-blue"><span class="mi">schedule</span> <span data-en="Extend +30 min">تمديد +30 دقيقة</span></div>
+              <div class="btn outline"><span class="mi">qr_code</span> <span data-en="QR code">كود QR</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3><span data-en="Access points">نقاط الوصول</span><span class="count-badge">3</span></h3>
+              <span class="link" data-en="Manage">إدارة</span>
+            </div>
+            <div class="dev-list">
+              <div class="dev-row">
+                <div class="ic green"><span class="mi">router</span></div>
+                <div class="meta">
+                  <b data-en="Main Router">الراوتر الرئيسي</b>
+                  <span><span data-en="Online">متصل</span> • <span class="bidi">WE HG8145V5</span></span>
+                </div>
+                <span class="status-pill green" data-en="Main">رئيسي</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic blue"><span class="mi">wifi</span></div>
+                <div class="meta">
+                  <b data-en="Living Room AP">AP الصالة</b>
+                  <span data-en="Excellent signal • -52 dBm">إشارة ممتازة • -52 dBm</span>
+                </div>
+                <span class="status-pill green" data-en="Great">ممتاز</span>
+              </div>
+              <div class="dev-row">
+                <div class="ic sand"><span class="mi">wifi</span></div>
+                <div class="meta">
+                  <b data-en="Bedroom AP">AP الأوض</b>
+                  <span data-en="Good signal • -63 dBm">إشارة جيدة • -63 dBm</span>
+                </div>
+                <span class="status-pill sand" data-en="Good">جيد</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ PROTECTION ============ -->
+        <section class="tab-screen" data-screen="protection">
+          <div class="card health-full">
+            <div class="row-card">
+              <div class="health-ring"><div><b>98</b><span data-en="out of 100">من 100</span></div></div>
+              <div class="meta health-meta">
+                <div class="lbl" data-en="Network health">صحة الشبكة</div>
+                <div class="val" data-en="Excellent">ممتازة</div>
+                <div class="sub2" data-en="Last scan: today">آخر فحص: النهارده</div>
+              </div>
+            </div>
+            <div class="check-list">
+              <div class="check-row">
+                <span class="ck"><span class="mi">check</span></span>
+                <span class="txt" data-en="Router password is strong">كلمة سر الراوتر قوية</span>
+                <span class="ok" data-en="OK">سليم</span>
+              </div>
+              <div class="check-row">
+                <span class="ck"><span class="mi">check</span></span>
+                <span class="txt" data-en="No risky open ports">لا توجد فتحات خطرة مفتوحة</span>
+                <span class="ok" data-en="OK">سليم</span>
+              </div>
+              <div class="check-row">
+                <span class="ck"><span class="mi">check</span></span>
+                <span class="txt" data-en="Secure filtered DNS">DNS آمن ومفلتر</span>
+                <span class="ok" data-en="OK">سليم</span>
+              </div>
+            </div>
+            <div class="btn soft-green full-btn"><span class="mi">speed</span> <span data-en="Run new scan">ابدأ فحص جديد</span></div>
+          </div>
+
+          <div class="card">
+            <div class="row-card">
+              <div class="ic green"><span class="mi">shield</span></div>
+              <div class="meta">
+                <b data-en="Family Protection">حماية العائلة</b>
+                <span data-en="Blocking inappropriate sites on all home devices">حجب المواقع غير المناسبة شغال على كل أجهزة البيت</span>
+              </div>
+              <div class="toggle"></div>
+            </div>
+            <div class="chip-row">
+              <span class="soft-chip green"><span class="mi">check</span> <span data-en="Safe search on">البحث الآمن مفعّل</span></span>
+              <span class="soft-chip"><span class="mi">shield</span> <span class="bidi">DNS 1.1.1.3</span></span>
+              <span class="soft-chip bidi">Cloudflare Family</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Recent activity">آخر الأخبار</h3>
+              <span class="link" data-en="Full history">السجل الكامل</span>
+            </div>
+            <div style="margin-top:6px">
+              <div class="news-row">
+                <span class="n-dot amber"></span>
+                <div class="n-meta">
+                  <b><span data-en="New device joined:">جهاز جديد دخل الشبكة:</span> <span class="bidi">Unknown-Phone</span></b>
+                  <span><span data-en="5 min ago">منذ 5 دقائق</span> • <span class="bidi">2.4 GHz</span></span>
+                </div>
+                <span class="n-act" data-en="Review">راجع</span>
+              </div>
+              <div class="news-row">
+                <span class="n-dot green"></span>
+                <div class="n-meta">
+                  <b data-en="Game Mode activated on PS5">تم تفعيل وضع الألعاب على PS5</b>
+                  <span><span data-en="20 min ago">منذ 20 دقيقة</span> • <span data-en="Automatic">تلقائي</span></span>
+                </div>
+              </div>
+              <div class="news-row">
+                <span class="n-dot green"></span>
+                <div class="n-meta">
+                  <b data-en="Family Protection DNS updated">تم تحديث DNS حماية العائلة</b>
+                  <span data-en="2 hours ago">منذ ساعتين</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ MORE ============ -->
+        <section class="tab-screen" data-screen="more">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Monthly plan">الباقة الشهرية</h3>
+              <span class="quota-val bidi">180 / 250 GB</span>
+            </div>
+            <div class="bar"><i style="width:72%"></i></div>
+            <div class="quota-meta">
+              <span><span data-en="70 GB left">فاضل 70 GB</span></span>
+              <span><span data-en="Est. 11 days left">متوقع تكفي 11 يوم</span></span>
+            </div>
+            <div class="quota-sub" data-en="Daily avg 6.2 GB • Renews on day 1">المعدل اليومي 6.2 GB • التجديد يوم 1 من الشهر</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Quick tools">أدوات سريعة</h3>
+            </div>
+            <div class="more-grid">
+              <div class="tool-tile">
+                <div class="ic blue"><span class="mi">schedule</span></div>
+                <span class="t" data-en="Schedules">الجدولة</span>
+              </div>
+              <div class="tool-tile">
+                <div class="ic purple"><span class="mi">smart_toy</span></div>
+                <span class="t" data-en="Smart Home">المنزل الذكي</span>
+              </div>
+              <div class="tool-tile">
+                <div class="ic orange"><span class="mi">build</span></div>
+                <span class="t" data-en="Toolkit">أدوات</span>
+              </div>
+              <div class="tool-tile">
+                <div class="ic green"><span class="mi">history</span></div>
+                <span class="t" data-en="Timeline">السجل</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 data-en="Settings">الإعدادات</h3>
+            </div>
+            <div class="setting-list">
+              <div class="setting-row">
+                <div class="ic green"><span class="mi">router</span></div>
+                <div class="meta">
+                  <b data-en="Router & profile">الراوتر والبروفايل</b>
+                  <span><span class="bidi">WE HG8145V5</span> • <span data-en="Connected">متصل</span></span>
+                </div>
+                <span class="go mi">chevron_left</span>
+              </div>
+              <div class="setting-row">
+                <div class="ic blue"><span class="mi">system_update</span></div>
+                <div class="meta">
+                  <b data-en="App updates">تحديث التطبيق</b>
+                  <span data-en="Up to date">آخر إصدار مثبت</span>
+                </div>
+                <span class="go mi">chevron_left</span>
+              </div>
+              <div class="setting-row">
+                <div class="ic sand"><span class="mi">settings</span></div>
+                <div class="meta">
+                  <b data-en="General settings">الإعدادات العامة</b>
+                  <span data-en="Theme, language, security">المظهر، اللغة، الأمان</span>
+                </div>
+                <span class="go mi">chevron_left</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Bottom navigation -->
+      <div class="bottom-nav">
+        <button class="nav-item active" data-tab="home"><span class="mi">home</span><span data-en="Home">الرئيسية</span></button>
+        <button class="nav-item" data-tab="devices"><span class="mi">devices</span><span data-en="Devices">الأجهزة</span></button>
+        <button class="nav-item" data-tab="network"><span class="mi">router</span><span data-en="Network">الشبكة</span></button>
+        <button class="nav-item" data-tab="protection"><span class="mi">shield</span><span data-en="Protection">الحماية</span></button>
+        <button class="nav-item" data-tab="more"><span class="mi">more_horiz</span><span data-en="More">المزيد</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= NOTES ================= -->
+  <aside class="notes">
+    <h2>إيه اللي اتنقل فين؟</h2>
+    <p>الرئيسية بقت بسيطة ومختصرة (حالة الإنترنت + 4 إجراءات سريعة + اختصارين). باقي الأقسام اتوزعت على الشريط السفلي وبتفتح بشاشة مستقلة، وزرار <b>الأوضاع (Moods)</b> في الرئيسية بيفتح شاشة خاصة تختار منها المود.</p>
+    <div class="note-list">
+      <div class="note-item"><span class="note-num">١</span><div><b>الرئيسية</b><span>بطاقة حالة الإنترنت (السرعة + صحة الشبكة) + الإجراءات السريعة: إيقاف جهاز، واي فاي ضيوف، الأوضاع (Moods)، ريستارت الراوتر + اختصارين سريعين للمود الحالي والأجهزة.</span></div></div>
+      <div class="note-item"><span class="note-num">٢</span><div><b>الأوضاع (Moods)</b><span>شاشة مستقلة بتفتح من زرار "الأوضاع" في الرئيسية: بتعرض المود الحالي (ألعاب على PS5 مع الـ Ping) + تختار من ٥ أوضاع (عادي / ألعاب / بث / تحميل / تصفح) بوصف بسيط لكل واحد، والاختيار يتطبق فوراً على الرئيسية. وفيها سهم رجوع للرئيسية.</span></div></div>
+      <div class="note-item"><span class="note-num">٣</span><div><b>الأجهزة</b><span>قائمة الأجهزة الكاملة + تنبيه "جهاز جديد يحتاج مراجعة" بأزرار موثوق/إيقاف + فلتر (الكل / شغال / متوقف / جديد).</span></div></div>
+      <div class="note-item"><span class="note-num">٤</span><div><b>الشبكة</b><span>شبكة الضيوف المؤقتة (العداد، تمديد، QR) + نقاط الوصول وحالة إشارتها.</span></div></div>
+      <div class="note-item"><span class="note-num">٥</span><div><b>الحماية</b><span>درجة صحة الشبكة والفحوصات + حماية العائلة + آخر الأخبار (السجل الزمني).</span></div></div>
+      <div class="note-item"><span class="note-num">٦</span><div><b>المزيد</b><span>الباقة الشهرية + الأدوات السريعة (الجدولة / المنزل الذكي / أدوات / السجل) + الإعدادات.</span></div></div>
+      <div class="note-item"><span class="note-num">٧</span><div><b>الهيدر الثابت</b><span>الإشعارات + تبديل الوضع الداكن/الفاتح + تبديل اللغة (EN / ع) + تحديث، مع عنوان يتغير حسب التاب وسهم رجوع في الشاشات الفرعية زي Moods.</span></div></div>
+    </div>
+    <h3>التفاعل</h3>
+    <div class="rules">
+      <span class="rule">اضغط أي تاب تحت</span>
+      <span class="rule">الأوضاع = شاشة Moods</span>
+      <span class="rule">اختار مود يتغير فوراً</span>
+      <span class="rule">سهم الرجوع للرئيسية</span>
+      <span class="rule">الهلال/الشمس = الثيم</span>
+      <span class="rule">EN / ع = اللغة</span>
+      <span class="rule">سكرول داخلي للشاشة</span>
+      <span class="rule">فاتح + داكن</span>
+      <span class="rule">عربي + English</span>
+      <span class="rule">RTL / LTR</span>
+    </div>
+  </aside>
+
+</div>
+
+<script>
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    devices: '<rect x="2.5" y="4.5" width="12.5" height="10" rx="2"/><path d="M6 19h5"/><path d="M8.5 14.5V19"/><rect x="16.5" y="8.5" width="5" height="11.5" rx="1.6"/><path d="M18.8 17.5h.8"/>',
+    wifi: '<path d="M2.5 9.3a15 15 0 0 1 19 0"/><path d="M5.6 12.7a10.4 10.4 0 0 1 12.8 0"/><path d="M8.6 16a5.8 5.8 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1.25" fill="currentColor" stroke="none"/>',
+    shield: '<path d="M12 2.5 20 5.5v6c0 5-3.5 8.2-8 10-4.5-1.8-8-5-8-10v-6z"/><path d="m8.7 12 2.2 2.2 4.4-4.6"/>',
+    settings: '<path d="M4 7h9M17.5 7H20M4 17h3M11 17h9"/><circle cx="15.2" cy="7" r="2.1"/><circle cx="8.8" cy="17" r="2.1"/>',
+    router: '<rect x="3" y="13" width="18" height="7.5" rx="2.5"/><circle cx="7" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="10.2" cy="16.8" r="1" fill="currentColor" stroke="none"/><path d="M8.5 13V9M15.5 13V9"/><path d="M6.6 8.8a7.3 7.3 0 0 1 10.8 0"/>',
+    speed: '<path d="M3.8 17a9.2 9.2 0 1 1 16.4 0"/><path d="m12 14 4.2-5.2"/><circle cx="12" cy="14" r="1.5" fill="currentColor" stroke="none"/>',
+    gamepad: '<path d="M7.2 8h9.6a4.6 4.6 0 0 1 4.4 5.9l-.8 2.6a2.5 2.5 0 0 1-4.5.8L14.8 15H9.2l-1.1 2.3a2.5 2.5 0 0 1-4.5-.8l-.8-2.6A4.6 4.6 0 0 1 7.2 8z"/><path d="M7 11.2v3M5.5 12.7h3"/><circle cx="15.7" cy="11.6" r=".95" fill="currentColor" stroke="none"/><circle cx="17.6" cy="13.4" r=".95" fill="currentColor" stroke="none"/>',
+    smartphone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.4 18.5h3.2"/>',
+    tv: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 21h8M12 16.5V21"/>',
+    laptop: '<rect x="4.5" y="5" width="15" height="10" rx="1.6"/><path d="M2 18.5h20"/>',
+    download: '<path d="M12 3.5v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
+    upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 19.5h15"/>',
+    block: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+    restart_alt: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5V9h-4.5"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5V9h-4.5"/>',
+    check: '<path d="m5 12.5 4.6 4.6L19 7.5"/>',
+    signal_cellular_alt: '<path d="M5 19v-3M10 19v-7M15 19v-11M20 19V5" stroke-width="2.4"/>',
+    battery_full: '<rect x="2.5" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/><rect x="4.6" y="9.6" width="12.8" height="4.8" rx="1" fill="currentColor" stroke="none"/>',
+    auto_awesome: '<path d="m11 3 1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z"/><path d="m18.5 15.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+    notifications: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+    schedule: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>',
+    qr_code: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M13.5 13.5h3v3h-3zM20.5 13.5v3M17.5 20.5h3M13.5 20.5h1"/>',
+    history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8"/><path d="M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/>',
+    chevron_left: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
+    light_mode: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>',
+    dark_mode: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+    smart_toy: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4.5"/><circle cx="12" cy="3.4" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="13.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="13.5" r="1" fill="currentColor" stroke="none"/><path d="M9.5 16.5h5"/>',
+    build: '<path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-2.4z"/>',
+    system_update: '<path d="M12 3.5v10M8 9.5l4 4 4-4"/><path d="M4 19.5h16"/>',
+    more_horiz: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+    arrow_back: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>'
+  };
+
+  function svgFor(name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+  }
+
+  function hydrateIcons(root) {
+    root.querySelectorAll('.mi').forEach(el => {
+      const raw = el.textContent.trim();
+      if (ICONS[raw] && !el.querySelector('svg')) el.innerHTML = svgFor(raw);
+    });
+  }
+  hydrateIcons(document);
+
+  const phone = document.getElementById('phone');
+  const stage = document.getElementById('stage');
+  const screenScroll = document.getElementById('screenScroll');
+  const phoneThemeBtn = document.getElementById('phoneThemeBtn');
+  const phoneThemeIcon = document.getElementById('phoneThemeIcon');
+  const langBtn = document.getElementById('langBtn');
+  const topHi = document.getElementById('topHi');
+  const topTitle = document.getElementById('topTitle');
+  const topSub = document.getElementById('topSub');
+  const topbar = document.getElementById('topbar');
+  const backBtn = document.getElementById('backBtn');
+
+  const tabMeta = {
+    home: {
+      ar: { hi: 'أهلاً بيك 👋', title: 'بيتك', sub: 'متصل محلياً • 192.168.1.1' },
+      en: { hi: 'Welcome back 👋', title: 'Your Home', sub: 'Connected locally • 192.168.1.1' }
+    },
+    moods: {
+      ar: { hi: 'أوضاع الشبكة', title: 'الأوضاع', sub: 'اختار المود اللي يناسبك' },
+      en: { hi: 'Network moods', title: 'Moods', sub: 'Pick the mood that fits you' }
+    },
+    devices: {
+      ar: { hi: 'إدارة الأجهزة', title: 'الأجهزة', sub: '12 جهاز متصل • 1 جديد' },
+      en: { hi: 'Device management', title: 'Devices', sub: '12 connected • 1 new' }
+    },
+    network: {
+      ar: { hi: 'الضيوف ونقاط الوصول', title: 'الشبكة', sub: '3 نقاط وصول • WIFI-HOME' },
+      en: { hi: 'Guests & access points', title: 'Network', sub: '3 access points • WIFI-HOME' }
+    },
+    protection: {
+      ar: { hi: 'أمان البيت', title: 'الحماية', sub: 'كل حاجة آمنة' },
+      en: { hi: 'Home security', title: 'Protection', sub: 'Everything is secure' }
+    },
+    more: {
+      ar: { hi: 'الباقة والأدوات', title: 'المزيد', sub: 'الباقة والإعدادات' },
+      en: { hi: 'Plan & tools', title: 'More', sub: 'Plan & settings' }
+    }
+  };
+
+  let currentTab = 'home';
+  let currentLang = 'ar';
+  let currentMood = 'gaming';
+
+  document.querySelectorAll('[data-en]').forEach(el => {
+    if (el.dataset.ar === undefined) el.dataset.ar = el.textContent;
+  });
+
+  function updateTopbar() {
+    const meta = tabMeta[currentTab][currentLang];
+    topHi.textContent = meta.hi;
+    topTitle.textContent = meta.title;
+    topSub.textContent = meta.sub;
+    const isSub = currentTab === 'moods';
+    topbar.classList.toggle('show-back', isSub);
+    backBtn.title = currentLang === 'en' ? 'Back' : 'رجوع';
+    backBtn.setAttribute('aria-label', backBtn.title);
+    phone.classList.toggle('in-moods', isSub);
+  }
+
+  function setLang(lang) {
+    currentLang = lang;
+    phone.dir = lang === 'en' ? 'ltr' : 'rtl';
+    phone.lang = lang;
+    phone.querySelectorAll('[data-en]').forEach(el => {
+      el.textContent = lang === 'en' ? el.dataset.en : el.dataset.ar;
+    });
+    langBtn.textContent = lang === 'en' ? 'ع' : 'EN';
+    langBtn.title = lang === 'en' ? 'Switch to Arabic' : 'تبديل اللغة';
+    langBtn.setAttribute('aria-label', lang === 'en' ? 'Switch to Arabic' : 'تبديل اللغة');
+    applyMood(currentMood);
+    updateTopbar();
+  }
+
+  function switchTab(name) {
+    currentTab = name;
+    document.querySelectorAll('.tab-screen').forEach(s => s.classList.toggle('active', s.dataset.screen === name));
+    const navActive = name === 'moods' ? 'home' : name;
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === navActive));
+    screenScroll.scrollTop = 0;
+    updateTopbar();
+  }
+
+  // ===== Moods =====
+  const MOODS = {
+    normal: {
+      icon: 'home', color: 'green', ping: 'Ping 24ms',
+      name: { ar: 'عادي', en: 'Normal' },
+      desc: { ar: 'توزيع عادل للسرعة على كل الأجهزة', en: 'Balanced speed for all devices' },
+      tileSub: { ar: 'عادي شغال', en: 'Normal active' },
+      cardSub: { ar: 'Ping 24ms', en: 'Ping 24ms' }
+    },
+    gaming: {
+      icon: 'gamepad', color: 'orange', ping: 'Ping 18ms',
+      name: { ar: 'ألعاب', en: 'Gaming' },
+      desc: { ar: 'أولوية للكونسول • يرجع تلقائياً لما اللعب يخلص', en: 'Console priority • Auto-restores when gaming ends' },
+      tileSub: { ar: 'PS5 شغال', en: 'PS5 active' },
+      cardSub: { ar: 'PS5 • Ping 18ms', en: 'PS5 • Ping 18ms' }
+    },
+    streaming: {
+      icon: 'tv', color: 'blue', ping: 'Ping 22ms',
+      name: { ar: 'بث', en: 'Streaming' },
+      desc: { ar: 'أولوية للفيديو والمكالمات بدون تقطيع', en: 'Priority for video & calls, no buffering' },
+      tileSub: { ar: 'بث شغال', en: 'Streaming active' },
+      cardSub: { ar: 'Ping 22ms', en: 'Ping 22ms' }
+    },
+    downloading: {
+      icon: 'download', color: 'purple', ping: 'Ping 26ms',
+      name: { ar: 'تحميل', en: 'Downloading' },
+      desc: { ar: 'أقصى سرعة للتحميل والملفات الكبيرة', en: 'Max speed for downloads & big files' },
+      tileSub: { ar: 'تحميل شغال', en: 'Downloading active' },
+      cardSub: { ar: 'Ping 26ms', en: 'Ping 26ms' }
+    },
+    browsing: {
+      icon: 'smartphone', color: 'sand', ping: 'Ping 20ms',
+      name: { ar: 'تصفح', en: 'Browsing' },
+      desc: { ar: 'استجابة أسرع للصفحات والسوشيال', en: 'Snappier pages & social apps' },
+      tileSub: { ar: 'تصفح شغال', en: 'Browsing active' },
+      cardSub: { ar: 'Ping 20ms', en: 'Ping 20ms' }
+    }
+  };
+
+  function setText(el, ar, en) {
+    el.dataset.ar = ar;
+    el.dataset.en = en;
+    el.textContent = currentLang === 'en' ? en : ar;
+  }
+
+  function applyMood(key) {
+    const m = MOODS[key];
+    if (!m) return;
+    currentMood = key;
+    document.querySelectorAll('.mood-card').forEach(c => c.classList.toggle('selected', c.dataset.mood === key));
+
+    // current mood card
+    const curIc = document.getElementById('moodCurIc');
+    curIc.className = 'ic ' + m.color;
+    const curIcon = document.getElementById('moodCurIcon');
+    curIcon.innerHTML = svgFor(m.icon);
+    setText(document.getElementById('moodCurTitle'), m.name.ar, m.name.en);
+    setText(document.getElementById('moodCurDesc'), m.desc.ar, m.desc.en);
+    document.getElementById('moodCurPing').textContent = m.ping;
+
+    // home quick tile
+    document.getElementById('homeMoodIc').className = 'ic ' + m.color;
+    document.getElementById('homeMoodIcon').innerHTML = svgFor(m.icon);
+    setText(document.getElementById('homeMoodSub'), m.tileSub.ar, m.tileSub.en);
+
+    // home quick card
+    document.getElementById('homeMoodCardIc').className = 'ic ' + m.color;
+    document.getElementById('homeMoodCardIcon').innerHTML = svgFor(m.icon);
+    setText(document.getElementById('homeMoodCardTitle'),
+      'المود الحالي: ' + m.name.ar, 'Current mood: ' + m.name.en);
+    setText(document.getElementById('homeMoodCardSub'),
+      m.cardSub.ar, m.cardSub.en);
+  }
+
+  document.querySelectorAll('.mood-card').forEach(card => {
+    card.addEventListener('click', () => applyMood(card.dataset.mood));
+  });
+  const moodOff = document.getElementById('moodOff');
+  function turnOffMood() { applyMood('normal'); }
+  moodOff.addEventListener('click', turnOffMood);
+  moodOff.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); turnOffMood(); }
+  });
+
+  function goBack() {
+    if (currentTab === 'moods') switchTab('home');
+  }
+  backBtn.addEventListener('click', goBack);
+  backBtn.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goBack(); }
+  });
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  document.querySelectorAll('[data-goto]').forEach(el => {
+    el.addEventListener('click', () => switchTab(el.dataset.goto));
+  });
+
+  function applyTheme(dark) {
+    stage.classList.toggle('calm-dark', dark);
+    stage.classList.toggle('calm-light', !dark);
+    document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('active', (b.dataset.theme === 'dark') === dark));
+    phoneThemeIcon.innerHTML = svgFor(dark ? 'light_mode' : 'dark_mode');
+    const label = dark ? 'الوضع الفاتح' : 'الوضع الداكن';
+    phoneThemeBtn.title = label;
+    phoneThemeBtn.setAttribute('aria-label', 'تبديل الوضع: ' + label);
+  }
+  phoneThemeBtn.addEventListener('click', () => applyTheme(!stage.classList.contains('calm-dark')));
+  phoneThemeBtn.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyTheme(!stage.classList.contains('calm-dark')); }
+  });
+  document.querySelectorAll('.theme-btn').forEach(btn => btn.addEventListener('click', () => applyTheme(btn.dataset.theme === 'dark')));
+
+  langBtn.addEventListener('click', () => setLang(currentLang === 'ar' ? 'en' : 'ar'));
+  langBtn.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLang(currentLang === 'ar' ? 'en' : 'ar'); }
+  });
+
+  // initial state
+  applyTheme(false);
+  setLang('ar');
+  switchTab('home');
+</script>
+</body>
+</html>

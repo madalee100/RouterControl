@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Router Control — قوالب التصميم الجديد</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+    background:
+      radial-gradient(900px 500px at 10% -5%, rgba(0,102,255,.18), transparent 60%),
+      radial-gradient(900px 500px at 90% 0%, rgba(139,92,246,.12), transparent 60%),
+      #0B0F17;
+    color: #E2E8F0;
+    min-height: 100vh;
+    padding: 36px 24px 72px;
+  }
+  .mi { font-family: 'Segoe UI', Tahoma, sans-serif; font-weight: normal; font-style: normal; font-size: 22px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr; }
+  .mi svg { width: 1em; height: 1em; display: block; flex: 0 0 auto; }
+
+  .page-head { max-width: 1500px; margin: 0 auto 34px; text-align: center; }
+  .brand-pill { display: inline-flex; align-items: center; gap: 8px; background: rgba(24,184,255,.1); border: 1px solid rgba(24,184,255,.28); color: #7DD3FC; font-size: 12px; font-weight: 700; padding: 7px 14px; border-radius: 999px; letter-spacing: .3px; }
+  .page-head h1 { font-size: clamp(26px, 3vw, 38px); font-weight: 900; margin: 14px 0 8px; color: #F8FAFC; }
+  .page-head p { color: #94A3B8; font-size: 15px; max-width: 720px; margin: 0 auto; line-height: 1.9; }
+  .hint { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 12.5px; color: #7C8BA1; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); padding: 7px 14px; border-radius: 999px; }
+
+  .gallery { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 34px 28px; max-width: 2200px; margin: 0 auto; }
+  .tpl { width: 390px; flex: 0 0 390px; }
+  .phone-wrap { position: relative; padding: 12px; border-radius: 56px; background: linear-gradient(160deg, #2A3342, #10141C 45%, #232B38); box-shadow: 0 30px 70px rgba(0,0,0,.55), inset 0 1px 1px rgba(255,255,255,.14); }
+  .phone { width: 100%; height: 820px; border-radius: 44px; overflow: hidden; position: relative; direction: rtl; display: flex; flex-direction: column; font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; isolation: isolate; }
+  .statusbar { height: 44px; padding: 14px 24px 0; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; flex: 0 0 auto; position: relative; z-index: 5; }
+  .statusbar .sb-icons { display: flex; align-items: center; gap: 5px; font-size: 11px; letter-spacing: .5px; }
+  .sb-icons .mi { font-size: 15px; }
+  .screen { flex: 1; min-height: 0; padding: 6px 18px 0; display: flex; flex-direction: column; gap: 12px; position: relative; z-index: 2; }
+  .bottom-nav { flex: 0 0 auto; height: 76px; display: flex; align-items: center; justify-content: space-around; padding: 0 14px 10px; position: relative; z-index: 6; }
+  .nav-item { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; opacity: .55; }
+  .nav-item.active { opacity: 1; }
+  .nav-item .mi { font-size: 23px; }
+  .sec-title { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 800; }
+  .sec-title span.more { font-size: 11px; font-weight: 600; opacity: .6; }
+
+  .caption { margin-top: 18px; padding: 0 6px; }
+  .caption .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .caption h2 { font-size: 18px; font-weight: 800; color: #F1F5F9; }
+  .badge-num { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: rgba(24,184,255,.14); color: #7DD3FC; border: 1px solid rgba(24,184,255,.3); }
+  .caption p { margin-top: 8px; font-size: 13px; line-height: 1.85; color: #94A3B8; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { font-size: 10.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); color: #CBD5E1; }
+
+  /* ============ 1) AURORA GLASS 2027 ============ */
+  .t-aurora .phone {
+    color: #F1F5F9;
+    background:
+      radial-gradient(190px 190px at 12% 8%, rgba(24,184,255,.38), transparent 70%),
+      radial-gradient(240px 240px at 92% 24%, rgba(139,92,246,.36), transparent 72%),
+      radial-gradient(280px 280px at 25% 88%, rgba(0,102,255,.34), transparent 74%),
+      radial-gradient(220px 220px at 88% 82%, rgba(0,229,176,.16), transparent 72%),
+      #070B14;
+  }
+  .t-aurora .statusbar { color: #DDE7F5; }
+  .t-aurora .aur-head { display: flex; align-items: center; justify-content: space-between; }
+  .t-aurora .aur-head .hi { font-size: 11.5px; color: #93A4BC; font-weight: 600; }
+  .t-aurora .aur-head h1 { font-size: 23px; font-weight: 900; letter-spacing: -.4px; margin-top: 1px; background: linear-gradient(90deg, #FFFFFF, #8ED8FF); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .t-aurora .aur-avatar { width: 42px; height: 42px; border-radius: 15px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); display: grid; place-items: center; color: #7DD3FC; backdrop-filter: blur(12px); }
+  .t-aurora .glass { background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.11); border-radius: 26px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 12px 30px rgba(0,0,0,.25); }
+  .t-aurora .hero { padding: 16px 18px; display: flex; align-items: center; gap: 16px; position: relative; overflow: hidden; }
+  .t-aurora .hero::after { content: ''; position: absolute; inset: auto -30px -50px auto; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, rgba(0,229,176,.24), transparent 70%); }
+  .t-aurora .gauge { width: 106px; height: 106px; border-radius: 50%; flex: 0 0 auto; background: conic-gradient(from 210deg, #18B8FF 0deg, #00E5B0 262deg, rgba(255,255,255,.09) 262deg 360deg); display: grid; place-items: center; position: relative; box-shadow: 0 0 32px rgba(24,184,255,.28); }
+  .t-aurora .gauge::before { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #0B1322; box-shadow: inset 0 0 18px rgba(0,0,0,.6); }
+  .t-aurora .gauge .val { position: relative; text-align: center; line-height: 1; }
+  .t-aurora .gauge .val b { font-size: 25px; font-weight: 900; color: #F8FAFC; }
+  .t-aurora .gauge .val small { display: block; font-size: 9px; color: #7DD3FC; margin-top: 4px; font-weight: 700; }
+  .t-aurora .hero-info { flex: 1; min-width: 0; }
+  .t-aurora .hero-info .label { font-size: 10.5px; color: #8FA3BC; font-weight: 700; }
+  .t-aurora .hero-info .state { display: flex; align-items: center; gap: 7px; font-size: 19px; font-weight: 800; margin-top: 2px; }
+  .t-aurora .dot-emerald { width: 9px; height: 9px; border-radius: 50%; background: #00E5B0; box-shadow: 0 0 12px #00E5B0; flex: 0 0 auto; }
+  .t-aurora .hero-info .sub { font-size: 11px; color: #93A4BC; margin-top: 3px; }
+  .t-aurora .hero-pills { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+  .t-aurora .mini-pill { font-size: 9.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: rgba(24,184,255,.14); border: 1px solid rgba(24,184,255,.28); color: #9BD8FF; }
+  .t-aurora .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  .t-aurora .card { padding: 14px; border-radius: 24px; display: flex; flex-direction: column; gap: 8px; min-height: 118px; position: relative; overflow: hidden; }
+  .t-aurora .card .ic { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: rgba(24,184,255,.14); color: #4CC9FF; border: 1px solid rgba(24,184,255,.22); }
+  .t-aurora .card .k { font-size: 10.5px; color: #8FA3BC; font-weight: 700; }
+  .t-aurora .card .v { font-size: 21px; font-weight: 900; letter-spacing: -.4px; }
+  .t-aurora .card .v small { font-size: 9.5px; font-weight: 600; color: #8FA3BC; margin-inline-start: 3px; }
+  .t-aurora .card.violet .ic { background: rgba(139,92,246,.18); color: #C4B5FD; border-color: rgba(139,92,246,.35); }
+  .t-aurora .card.violet::after { content: ''; position: absolute; inset: auto -30px -40px auto; width: 110px; height: 110px; border-radius: 50%; background: radial-gradient(circle, rgba(139,92,246,.35), transparent 70%); }
+  .t-aurora .card.emerald .ic { background: rgba(0,229,176,.14); color: #5EEAD4; border-color: rgba(0,229,176,.28); }
+  .t-aurora .speed-line { display: flex; align-items: flex-end; gap: 3px; height: 18px; margin-top: auto; }
+  .t-aurora .speed-line i { width: 5px; border-radius: 3px; background: linear-gradient(180deg, #18B8FF, rgba(24,184,255,.25)); display: block; }
+  .t-aurora .devices-mini { padding: 14px; border-radius: 24px; }
+  .t-aurora .dev-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+  .t-aurora .dev-row + .dev-row { border-top: 1px solid rgba(255,255,255,.06); }
+  .t-aurora .dev-ic { width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); color: #7DD3FC; }
+  .t-aurora .dev-ic .mi { font-size: 17px; }
+  .t-aurora .dev-meta { flex: 1; min-width: 0; }
+  .t-aurora .dev-meta b { display: block; font-size: 12px; font-weight: 700; color: #E2E8F0; }
+  .t-aurora .dev-meta span { font-size: 10px; color: #8296B0; }
+  .t-aurora .on { width: 8px; height: 8px; border-radius: 50%; background: #00E5B0; box-shadow: 0 0 8px #00E5B0; }
+  .t-aurora .bottom-nav { margin: 0 12px 10px; height: 64px; padding: 0 8px; border-radius: 26px; background: rgba(13,20,36,.72); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(22px); }
+  .t-aurora .nav-item { color: #8FA3BC; padding: 8px 13px; border-radius: 18px; }
+  .t-aurora .nav-item .mi { font-size: 21px; }
+  .t-aurora .nav-item.active { color: #04141F; background: linear-gradient(135deg, #18B8FF, #00E5B0); box-shadow: 0 6px 20px rgba(24,184,255,.42); }
+
+  /* ============ 2) SOFT BENTO LIGHT ============ */
+  .t-bento .phone { background: #F4F7FC; color: #0F172A; }
+  .t-bento .statusbar { color: #0F172A; }
+  .t-bento .b-head { display: flex; align-items: center; justify-content: space-between; }
+  .t-bento .b-head .hi { font-size: 11.5px; color: #64748B; font-weight: 600; }
+  .t-bento .b-head h1 { font-size: 23px; font-weight: 800; letter-spacing: -.4px; color: #0F172A; margin-top: 1px; }
+  .t-bento .b-avatar { width: 42px; height: 42px; border-radius: 15px; background: #FFFFFF; box-shadow: 0 6px 16px rgba(15,23,42,.08); display: grid; place-items: center; color: #0066FF; }
+  .t-bento .card-w { background: #FFFFFF; border-radius: 28px; box-shadow: 0 10px 28px rgba(15,23,42,.06); border: 1px solid rgba(0,56,216,.05); }
+  .t-bento .hero { padding: 18px; display: flex; align-items: center; gap: 16px; }
+  .t-bento .check-badge { width: 64px; height: 64px; border-radius: 22px; background: linear-gradient(135deg, #10B981, #34D399); display: grid; place-items: center; color: #fff; box-shadow: 0 10px 22px rgba(16,185,129,.32); flex: 0 0 auto; }
+  .t-bento .check-badge .mi { font-size: 32px; }
+  .t-bento .hero-info { flex: 1; min-width: 0; }
+  .t-bento .hero-info .label { font-size: 10.5px; color: #64748B; font-weight: 700; }
+  .t-bento .hero-info .state { font-size: 20px; font-weight: 800; color: #0F172A; margin-top: 1px; }
+  .t-bento .hero-info .sub { font-size: 11px; color: #64748B; margin-top: 3px; }
+  .t-bento .bars { display: flex; align-items: flex-end; gap: 3px; }
+  .t-bento .bars i { width: 4px; border-radius: 3px; background: #10B981; display: block; }
+  .t-bento .bento { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .t-bento .card { padding: 15px; display: flex; flex-direction: column; gap: 9px; min-height: 122px; }
+  .t-bento .tile { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; }
+  .t-bento .tile.blue { background: #E0EEFF; color: #0066FF; }
+  .t-bento .tile.mint { background: #D9F8EE; color: #059669; }
+  .t-bento .tile.violet { background: #EDE9FE; color: #7C3AED; }
+  .t-bento .tile.peach { background: #FFE7DD; color: #F97316; }
+  .t-bento .tile .mi { font-size: 20px; }
+  .t-bento .card .k { font-size: 11px; color: #64748B; font-weight: 700; }
+  .t-bento .card .v { font-size: 22px; font-weight: 800; color: #0F172A; letter-spacing: -.4px; margin-top: auto; }
+  .t-bento .card .v small { font-size: 10px; font-weight: 600; color: #94A3B8; margin-inline-start: 3px; }
+  .t-bento .devices-mini { padding: 16px; }
+  .t-bento .dev-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .t-bento .dev-row + .dev-row { border-top: 1px solid #F1F5F9; }
+  .t-bento .dev-ic { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; background: #F1F5FD; color: #0066FF; }
+  .t-bento .dev-ic .mi { font-size: 18px; }
+  .t-bento .dev-meta { flex: 1; }
+  .t-bento .dev-meta b { display: block; font-size: 12.5px; font-weight: 700; color: #0F172A; }
+  .t-bento .dev-meta span { font-size: 10px; color: #94A3B8; }
+  .t-bento .on { width: 8px; height: 8px; border-radius: 50%; background: #10B981; }
+  .t-bento .bottom-nav { margin: 0 14px 12px; height: 64px; border-radius: 26px; background: #FFFFFF; box-shadow: 0 12px 30px rgba(15,23,42,.1); border: 1px solid rgba(0,56,216,.05); }
+  .t-bento .nav-item { color: #94A3B8; padding: 8px 13px; border-radius: 18px; }
+  .t-bento .nav-item .mi { font-size: 21px; }
+  .t-bento .nav-item.active { color: #0066FF; background: #EAF2FF; }
+
+  /* ============ 3) NEO OPS CONSOLE ============ */
+  .t-ops .phone { background: #05070A; color: #E6EDF5; font-family: 'JetBrains Mono', 'Cairo', Consolas, monospace; }
+  .t-ops .phone::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: linear-gradient(rgba(0,229,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(0,229,255,.045) 1px, transparent 1px); background-size: 28px 28px; }
+  .t-ops .statusbar { color: #9FB3C8; font-family: 'JetBrains Mono', monospace; }
+  .t-ops .ops-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4px; }
+  .t-ops .ops-head .eyebrow { font-size: 9px; letter-spacing: 1.8px; color: #00E5FF; font-weight: 700; }
+  .t-ops .ops-head h1 { font-family: 'Cairo', sans-serif; font-size: 20px; font-weight: 900; color: #F8FAFC; margin-top: 2px; }
+  .t-ops .ops-live { display: flex; align-items: center; gap: 6px; font-size: 9px; font-weight: 700; color: #B6FF3B; border: 1px solid rgba(182,255,59,.4); background: rgba(182,255,59,.08); padding: 5px 9px; border-radius: 4px; letter-spacing: 1px; }
+  .t-ops .ops-live i { width: 6px; height: 6px; border-radius: 50%; background: #B6FF3B; box-shadow: 0 0 10px #B6FF3B; }
+  .t-ops .panel { background: rgba(10,16,23,.92); border: 1px solid rgba(0,229,255,.28); border-radius: 6px; position: relative; }
+  .t-ops .panel::before { content: ''; position: absolute; top: -1px; right: -1px; width: 16px; height: 16px; border-top: 2px solid #00E5FF; border-right: 2px solid #00E5FF; border-radius: 0 6px 0 0; }
+  .t-ops .hero { padding: 15px; }
+  .t-ops .hero-top { display: flex; align-items: center; justify-content: space-between; }
+  .t-ops .hero-top .lbl { font-size: 9px; letter-spacing: 1.6px; color: #7C8DA3; font-weight: 700; }
+  .t-ops .hero-top .ok { font-size: 9px; color: #B6FF3B; font-weight: 700; letter-spacing: 1px; }
+  .t-ops .hero-mid { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 10px; }
+  .t-ops .score { font-size: 42px; font-weight: 700; color: #00E5FF; line-height: 1; text-shadow: 0 0 24px rgba(0,229,255,.45); }
+  .t-ops .score small { font-size: 11px; color: #7C8DA3; font-weight: 500; }
+  .t-ops .state { font-family: 'Cairo', sans-serif; font-size: 16px; font-weight: 800; color: #F1F5F9; text-align: left; }
+  .t-ops .state span { display: block; font-family: 'JetBrains Mono', monospace; font-size: 9px; color: #B6FF3B; letter-spacing: 1px; margin-top: 3px; }
+  .t-ops .spark { margin-top: 12px; height: 46px; width: 100%; display: block; }
+  .t-ops .ops-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .t-ops .stat { padding: 12px; }
+  .t-ops .stat .lbl { font-size: 8.5px; letter-spacing: 1.4px; color: #7C8DA3; font-weight: 700; }
+  .t-ops .stat .num { font-size: 23px; font-weight: 700; color: #F8FAFC; margin-top: 6px; }
+  .t-ops .stat .num.cyan { color: #00E5FF; }
+  .t-ops .stat .num.lime { color: #B6FF3B; }
+  .t-ops .stat .num small { font-size: 9px; color: #7C8DA3; }
+  .t-ops .stat .bar { height: 3px; background: rgba(255,255,255,.08); margin-top: 8px; border-radius: 2px; overflow: hidden; }
+  .t-ops .stat .bar i { display: block; height: 100%; background: #00E5FF; }
+  .t-ops .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; }
+  .t-ops .toggle-row .t-label { display: flex; align-items: center; gap: 9px; font-family: 'Cairo', sans-serif; font-size: 12px; font-weight: 700; color: #E2E8F0; }
+  .t-ops .toggle-row .t-label .mi { font-size: 18px; color: #00E5FF; }
+  .t-ops .switch { width: 40px; height: 22px; border-radius: 4px; background: rgba(0,229,255,.14); border: 1px solid rgba(0,229,255,.45); position: relative; }
+  .t-ops .switch::after { content: ''; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 3px; background: #00E5FF; box-shadow: 0 0 12px rgba(0,229,255,.75); }
+  .t-ops .switch.off { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.15); }
+  .t-ops .switch.off::after { right: auto; left: 2px; background: #64748B; box-shadow: none; }
+  .t-ops .device-list { padding: 4px 13px; }
+  .t-ops .ops-dev { display: flex; align-items: center; gap: 9px; padding: 8px 0; font-size: 11px; }
+  .t-ops .ops-dev + .ops-dev { border-top: 1px dashed rgba(255,255,255,.08); }
+  .t-ops .ops-dev .mi { font-size: 17px; color: #00E5FF; }
+  .t-ops .ops-dev b { font-family: 'Cairo', sans-serif; font-weight: 600; color: #E2E8F0; flex: 1; }
+  .t-ops .ops-dev span { font-size: 9px; color: #7C8DA3; }
+  .t-ops .ops-dev .st { color: #B6FF3B; font-size: 8px; letter-spacing: 1px; }
+  .t-ops .bottom-nav { background: #070B10; border-top: 1px solid rgba(0,229,255,.22); height: 70px; padding: 0 12px 8px; margin-top: auto; }
+  .t-ops .nav-item { color: #5A6B80; border-radius: 4px; padding: 6px 12px; font-family: 'Cairo', sans-serif; }
+  .t-ops .nav-item .mi { font-size: 20px; }
+  .t-ops .nav-item.active { color: #00E5FF; background: rgba(0,229,255,.08); box-shadow: 0 2px 0 #00E5FF inset; text-shadow: 0 0 12px rgba(0,229,255,.5); }
+
+  /* ============ 4) MATERIAL EXPRESSIVE ============ */
+  .t-m3 .phone { background: #FAF6F0; color: #1C1917; }
+  .t-m3 .statusbar { color: #FFFFFF; }
+  .t-m3 .m3-hero { margin: -44px -18px 0; padding: 58px 22px 30px; background: #0038D8; border-radius: 0 0 52px 52px; color: #fff; position: relative; overflow: hidden; }
+  .t-m3 .m3-hero::before { content: ''; position: absolute; width: 150px; height: 150px; border-radius: 50%; background: #14B8A6; opacity: .9; top: -60px; left: -40px; }
+  .t-m3 .m3-hero::after { content: ''; position: absolute; width: 90px; height: 90px; border-radius: 50%; background: #FFD166; top: 26px; left: 128px; opacity: .95; }
+  .t-m3 .m3-hero .blob3 { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: #FF7A59; bottom: -14px; left: 42px; }
+  .t-m3 .m3-top { display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 2; }
+  .t-m3 .m3-top .hi { font-size: 12px; font-weight: 600; opacity: .85; }
+  .t-m3 .m3-top .av { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; color: #fff; }
+  .t-m3 .m3-hero h1 { position: relative; z-index: 2; font-size: 34px; font-weight: 900; line-height: 1.25; letter-spacing: -.8px; margin-top: 16px; }
+  .t-m3 .m3-hero p { position: relative; z-index: 2; font-size: 12.5px; opacity: .88; margin-top: 5px; line-height: 1.7; }
+  .t-m3 .m3-body { display: flex; flex-direction: column; gap: 13px; margin-top: 14px; }
+  .t-m3 .status-card { background: #FFFFFF; border-radius: 34px; padding: 17px 18px; display: flex; align-items: center; gap: 15px; box-shadow: 0 12px 32px rgba(28,25,23,.08); }
+  .t-m3 .wavy { width: 70px; height: 70px; border-radius: 50%; background: conic-gradient(#14B8A6 0deg, #14B8A6 310deg, #ECE7DE 310deg 360deg); display: grid; place-items: center; flex: 0 0 auto; }
+  .t-m3 .wavy div { width: 56px; height: 56px; border-radius: 50%; background: #FFFFFF; display: grid; place-items: center; color: #0F766E; }
+  .t-m3 .wavy .mi { font-size: 28px; }
+  .t-m3 .status-card .info { flex: 1; }
+  .t-m3 .status-card .info .k { font-size: 10.5px; color: #78716C; font-weight: 700; }
+  .t-m3 .status-card .info .v { font-size: 19px; font-weight: 900; color: #1C1917; margin-top: 1px; }
+  .t-m3 .status-card .info .s { font-size: 11px; color: #78716C; margin-top: 2px; }
+  .t-m3 .m3-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; }
+  .t-m3 .m3-card { border-radius: 30px; padding: 16px; min-height: 112px; display: flex; flex-direction: column; justify-content: space-between; }
+  .t-m3 .m3-card.coral { background: #FFE4DB; color: #9A3412; }
+  .t-m3 .m3-card.teal { background: #D7F3EE; color: #0F766E; }
+  .t-m3 .m3-card.sun { background: #FFEDBF; color: #92400E; }
+  .t-m3 .m3-card .ic { width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,.65); display: grid; place-items: center; }
+  .t-m3 .m3-card .ic .mi { font-size: 20px; }
+  .t-m3 .m3-card .v { font-size: 25px; font-weight: 900; letter-spacing: -.5px; line-height: 1; }
+  .t-m3 .m3-card .k { font-size: 11px; font-weight: 700; margin-top: 4px; opacity: .85; }
+  .t-m3 .m3-wide { border-radius: 30px; background: #1C1917; color: #FAF6F0; padding: 15px 18px; display: flex; align-items: center; justify-content: space-between; }
+  .t-m3 .m3-wide .l { display: flex; align-items: center; gap: 11px; }
+  .t-m3 .m3-wide .l .ic { width: 40px; height: 40px; border-radius: 50%; background: #FF7A59; display: grid; place-items: center; color: #fff; }
+  .t-m3 .m3-wide b { display: block; font-size: 13.5px; font-weight: 800; }
+  .t-m3 .m3-wide small { font-size: 10px; opacity: .65; }
+  .t-m3 .m3-pill-btn { background: #FFD166; color: #1C1917; border: none; font-family: 'Cairo', sans-serif; font-weight: 800; font-size: 11.5px; padding: 9px 16px; border-radius: 999px; }
+  .t-m3 .bottom-nav { margin: 0 16px 12px; height: 66px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 12px 30px rgba(28,25,23,.12); }
+  .t-m3 .nav-item { color: #A8A29E; padding: 8px 12px; border-radius: 999px; }
+  .t-m3 .nav-item .mi { font-size: 21px; }
+  .t-m3 .nav-item.active { color: #0038D8; background: #DCE7FF; }
+
+  /* ============ 5) CALM HOME ============ */
+  .t-calm .phone { background: #F3F1E8; color: #2F3A35; }
+  .t-calm .statusbar { color: #2F3A35; }
+  .t-calm .c-head { display: flex; align-items: center; justify-content: space-between; }
+  .t-calm .c-head .hi { font-size: 11.5px; color: #6B7A72; font-weight: 600; }
+  .t-calm .c-head h1 { font-size: 22px; font-weight: 800; color: #2F3A35; margin-top: 1px; }
+  .t-calm .c-avatar { width: 42px; height: 42px; border-radius: 50%; background: #E3EADF; display: grid; place-items: center; color: #4F7A65; }
+  .t-calm .calm-hero { background: linear-gradient(150deg, #6BA292, #4F8A78); border-radius: 30px; padding: 19px; color: #fff; position: relative; overflow: hidden; box-shadow: 0 14px 30px rgba(79,138,120,.3); }
+  .t-calm .calm-hero::after { content: ''; position: absolute; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.12); top: -50px; left: -30px; }
+  .t-calm .calm-hero .wifi-bubble { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.2); display: grid; place-items: center; margin-bottom: 12px; position: relative; z-index: 2; }
+  .t-calm .calm-hero .wifi-bubble .mi { font-size: 28px; color: #fff; }
+  .t-calm .calm-hero h2 { position: relative; z-index: 2; font-size: 20px; font-weight: 800; }
+  .t-calm .calm-hero p { position: relative; z-index: 2; font-size: 11.5px; opacity: .88; margin-top: 3px; }
+  .t-calm .calm-chips { display: flex; gap: 7px; margin-top: 13px; position: relative; z-index: 2; }
+  .t-calm .calm-chips span { background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.22); border-radius: 999px; font-size: 10px; font-weight: 700; padding: 5px 10px; }
+  .t-calm .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  .t-calm .action-btn { background: #FFFFFF; border-radius: 24px; padding: 14px; display: flex; align-items: center; gap: 11px; box-shadow: 0 6px 18px rgba(47,58,53,.06); border: 1px solid rgba(47,58,53,.04); }
+  .t-calm .action-btn .ic { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex: 0 0 auto; }
+  .t-calm .action-btn .ic.green { background: #E1F0E8; color: #3F7D66; }
+  .t-calm .action-btn .ic.orange { background: #FCEADB; color: #D97706; }
+  .t-calm .action-btn .ic.blue { background: #E3EDF7; color: #3B7BB8; }
+  .t-calm .action-btn .ic.sand { background: #F1EBDD; color: #8A6D3B; }
+  .t-calm .action-btn .ic .mi { font-size: 21px; }
+  .t-calm .action-btn b { display: block; font-size: 12px; font-weight: 800; color: #2F3A35; line-height: 1.3; }
+  .t-calm .action-btn small { font-size: 9.5px; color: #7A8881; }
+  .t-calm .calm-list { background: #FFFFFF; border-radius: 26px; padding: 8px 15px; box-shadow: 0 6px 18px rgba(47,58,53,.05); }
+  .t-calm .calm-dev { display: flex; align-items: center; gap: 11px; padding: 10px 0; }
+  .t-calm .calm-dev + .calm-dev { border-top: 1px solid #F0F1EC; }
+  .t-calm .calm-dev .ic { width: 36px; height: 36px; border-radius: 50%; background: #EFF4EF; display: grid; place-items: center; color: #4F7A65; }
+  .t-calm .calm-dev .ic .mi { font-size: 19px; }
+  .t-calm .calm-dev .meta { flex: 1; }
+  .t-calm .calm-dev b { display: block; font-size: 12.5px; font-weight: 700; color: #2F3A35; }
+  .t-calm .calm-dev span { font-size: 10px; color: #83918A; }
+  .t-calm .calm-dev .status { font-size: 10px; font-weight: 700; color: #3F7D66; background: #E5F3EC; padding: 4px 9px; border-radius: 999px; }
+  .t-calm .calm-dev .status.paused { color: #B45309; background: #FCEADB; }
+  .t-calm .bottom-nav { background: #FFFFFF; border-radius: 28px 28px 0 0; margin: 0 12px; height: 64px; box-shadow: 0 -6px 22px rgba(47,58,53,.06); }
+  .t-calm .nav-item { color: #9AA7A1; padding: 8px 13px; border-radius: 18px; }
+  .t-calm .nav-item .mi { font-size: 21px; }
+  .t-calm .nav-item.active { color: #3F7D66; background: #E7F1EB; }
+
+  @media (max-width: 480px) {
+    body { padding: 22px 10px 48px; }
+    .tpl, .phone-wrap { width: 100%; flex: 0 0 auto; }
+    .phone { height: 760px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div class="brand-pill"><span class="mi" style="font-size:15px">auto_awesome</span> Router Control • UI/UX Redesign Concepts</div>
+  <h1>٥ اتجاهات تصميم جديدة — اختر اللي يعجبك</h1>
+  <p>كل تصميم معمول كمعاينة حقيقية لشاشة الرئيسية بالعربي (RTL) وبنفس بيانات التطبيق: حالة الشبكة، الأجهزة المتصلة، السرعة، ووضع الألعاب. قولّي رقم القالب اللي تفضله أو لو تحب تخلط بين اتنين.</p>
+  <div class="hint"><span class="mi" style="font-size:15px">touch_app</span> اسحب لتحت / لليمين لمشاهدة الخمسة قوالب</div>
+</header>
+
+<main class="gallery">
+
+  <!-- 1) AURORA GLASS -->
+  <section class="tpl t-aurora">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span></div>
+        <div class="screen">
+          <div class="aur-head">
+            <div>
+              <div class="hi">أهلاً بك 👋</div>
+              <h1>Router Control</h1>
+            </div>
+            <div class="aur-avatar"><span class="mi">router</span></div>
+          </div>
+
+          <div class="glass hero">
+            <div class="gauge"><div class="val"><b>98</b><small>صحة الشبكة</small></div></div>
+            <div class="hero-info">
+              <div class="label">حالة الشبكة</div>
+              <div class="state"><span class="dot-emerald"></span> الإنترنت مستقر</div>
+              <div class="sub">WIFI-HOME • 5 GHz • 3 أجهزة نشطة</div>
+              <div class="hero-pills"><span class="mini-pill">74 ms</span><span class="mini-pill">DNS آمن</span></div>
+            </div>
+          </div>
+
+          <div class="bento">
+            <div class="glass card emerald">
+              <div class="ic"><span class="mi">devices</span></div>
+              <div class="k">الأجهزة المتصلة</div>
+              <div class="v">12 <small>جهاز</small></div>
+            </div>
+            <div class="glass card">
+              <div class="ic"><span class="mi">speed</span></div>
+              <div class="k">سرعة التحميل</div>
+              <div class="v">85 <small>Mbps</small></div>
+              <div class="speed-line"><i style="height:7px"></i><i style="height:11px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:17px"></i><i style="height:13px"></i><i style="height:18px"></i><i style="height:15px"></i></div>
+            </div>
+            <div class="glass card violet">
+              <div class="ic"><span class="mi">gamepad</span></div>
+              <div class="k">وضع الألعاب</div>
+              <div class="v">PS5 <small>نشط</small></div>
+            </div>
+            <div class="glass card">
+              <div class="ic"><span class="mi">wifi</span></div>
+              <div class="k">ضيوف الواي فاي</div>
+              <div class="v">مفعل <small>25د</small></div>
+            </div>
+          </div>
+
+          <div class="glass devices-mini">
+            <div class="sec-title"><span>الأجهزة المتصلة</span><span class="more">عرض الكل</span></div>
+            <div class="dev-row">
+              <div class="dev-ic"><span class="mi">smartphone</span></div>
+              <div class="dev-meta"><b>iPhone 15 Pro</b><span>5 GHz • 192.168.1.24</span></div>
+              <div class="on"></div>
+            </div>
+            <div class="dev-row">
+              <div class="dev-ic"><span class="mi">tv</span></div>
+              <div class="dev-meta"><b>Smart TV</b><span>Ethernet • 192.168.1.31</span></div>
+              <div class="on"></div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom-nav">
+          <div class="nav-item active"><span class="mi">home</span>الرئيسية</div>
+          <div class="nav-item"><span class="mi">devices</span>الأجهزة</div>
+          <div class="nav-item"><span class="mi">wifi</span>الشبكة</div>
+          <div class="nav-item"><span class="mi">shield</span>الأمان</div>
+          <div class="nav-item"><span class="mi">settings</span>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">
+      <div class="row"><h2>Aurora Glass 2027</h2><span class="badge-num">١</span></div>
+      <p>هوية داكنة OLED مع توهجات سماوي/أزرق/بنفسجي وكروت زجاجية شفافة وحلقة صحة الشبكة. فاخر وتقني، وقريب من هوية التطبيق الحالية لكن أنضف وأكثر حيوية.</p>
+      <div class="chips"><span class="chip">Obsidian Dark</span><span class="chip">Glassmorphism</span><span class="chip">أزرق + سماوي</span><span class="chip">Pill Nav عائم</span></div>
+    </div>
+  </section>
+
+  <!-- 2) SOFT BENTO LIGHT -->
+  <section class="tpl t-bento">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span></div>
+        <div class="screen">
+          <div class="b-head">
+            <div>
+              <div class="hi">أهلاً بك 👋</div>
+              <h1>الرئيسية</h1>
+            </div>
+            <div class="b-avatar"><span class="mi">router</span></div>
+          </div>
+
+          <div class="card-w hero">
+            <div class="check-badge"><span class="mi">check_rounded</span></div>
+            <div class="hero-info">
+              <div class="label">حالة الشبكة</div>
+              <div class="state">الإنترنت مستقر</div>
+              <div class="sub">WIFI-HOME • متصل منذ 3 ساعات</div>
+            </div>
+            <div class="bars"><i style="height:6px"></i><i style="height:10px"></i><i style="height:14px"></i><i style="height:19px"></i></div>
+          </div>
+
+          <div class="bento">
+            <div class="card-w card">
+              <div class="tile blue"><span class="mi">devices</span></div>
+              <div class="k">الأجهزة المتصلة</div>
+              <div class="v">12 <small>جهاز</small></div>
+            </div>
+            <div class="card-w card">
+              <div class="tile mint"><span class="mi">download</span></div>
+              <div class="k">سرعة التحميل</div>
+              <div class="v">85 <small>Mbps</small></div>
+            </div>
+            <div class="card-w card">
+              <div class="tile violet"><span class="mi">gamepad</span></div>
+              <div class="k">وضع الألعاب</div>
+              <div class="v">PS5 <small>نشط</small></div>
+            </div>
+            <div class="card-w card">
+              <div class="tile peach"><span class="mi">wifi</span></div>
+              <div class="k">ضيوف الواي فاي</div>
+              <div class="v">مفعل <small>25د</small></div>
+            </div>
+          </div>
+
+          <div class="card-w devices-mini">
+            <div class="sec-title"><span>الأجهزة المتصلة</span><span class="more">عرض الكل</span></div>
+            <div class="dev-row">
+              <div class="dev-ic"><span class="mi">smartphone</span></div>
+              <div class="dev-meta"><b>iPhone 15 Pro</b><span>5 GHz • 192.168.1.24</span></div>
+              <div class="on"></div>
+            </div>
+            <div class="dev-row">
+              <div class="dev-ic"><span class="mi">tv</span></div>
+              <div class="dev-meta"><b>Smart TV</b><span>Ethernet • 192.168.1.31</span></div>
+              <div class="on"></div>
+            </div>
+            <div class="dev-row">
+              <div class="dev-ic"><span class="mi">laptop</span></div>
+              <div class="dev-meta"><b>MacBook Air</b><span>5 GHz • 192.168.1.42</span></div>
+              <div class="on"></div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom-nav">
+          <div class="nav-item active"><span class="mi">home</span>الرئيسية</div>
+          <div class="nav-item"><span class="mi">devices</span>الأجهزة</div>
+          <div class="nav-item"><span class="mi">wifi</span>الشبكة</div>
+          <div class="nav-item"><span class="mi">shield</span>الأمان</div>
+          <div class="nav-item"><span class="mi">settings</span>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">
+      <div class="row"><h2>Soft Bento Light</h2><span class="badge-num">٢</span></div>
+      <p>فاتح ومريح: خلفية بورسلين، كروت Bento بيضاء بحواف كبيرة وظلال ناعمة، ولمسات ألوان باستيل مع أزرق كهربائي. مناسب للاستخدام النهاري وواضح جداً للمستخدم العادي.</p>
+      <div class="chips"><span class="chip">وضع فاتح</span><span class="chip">Bento Cards</span><span class="chip">One UI / iOS</span><span class="chip">Spacious</span></div>
+    </div>
+  </section>
+
+  <!-- 3) NEO OPS CONSOLE -->
+  <section class="tpl t-ops">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="statusbar"><span>09:41</span><span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span></div>
+        <div class="screen">
+          <div class="ops-head">
+            <div>
+              <div class="eyebrow">SYS // HOME</div>
+              <h1>لوحة التحكم</h1>
+            </div>
+            <div class="ops-live"><i></i>LIVE</div>
+          </div>
+
+          <div class="panel hero">
+            <div class="hero-top"><span class="lbl">NETWORK HEALTH</span><span class="ok">● STABLE</span></div>
+            <div class="hero-mid">
+              <div class="score">98<small>/100</small></div>
+              <div class="state">الإنترنت مستقر<span>WIFI-HOME · 5GHZ</span></div>
+            </div>
+            <svg class="spark" viewBox="0 0 320 46" preserveAspectRatio="none">
+              <polyline fill="none" stroke="#00E5FF" stroke-width="2" points="0,34 22,30 44,32 66,22 88,26 110,16 132,20 154,12 176,18 198,9 220,14 242,7 264,12 286,6 320,10" />
+              <polyline fill="none" stroke="#B6FF3B" stroke-width="1.2" stroke-dasharray="4 4" opacity=".7" points="0,40 40,38 80,35 120,36 160,28 200,25 240,22 280,20 320,16" />
+            </svg>
+          </div>
+
+          <div class="ops-grid">
+            <div class="panel stat">
+              <div class="lbl">DEVICES</div>
+              <div class="num cyan">12<small> online</small></div>
+              <div class="bar"><i style="width:72%"></i></div>
+            </div>
+            <div class="panel stat">
+              <div class="lbl">DOWNLINK</div>
+              <div class="num lime">85<small> Mbps</small></div>
+              <div class="bar"><i style="width:60%; background:#B6FF3B"></i></div>
+            </div>
+          </div>
+
+          <div class="panel toggle-row">
+            <div class="t-label"><span class="mi">gamepad</span>GAME MODE · PS5</div>
+            <div class="switch"></div>
+          </div>
+
+          <div class="panel device-list">
+            <div class="ops-dev"><span class="mi">smartphone</span><b>iPhone 15 Pro</b><span>192.168.1.24</span><span class="st">ON</span></div>
+            <div class="ops-dev"><span class="mi">tv</span><b>Smart TV</b><span>192.168.1.31</span><span class="st">ON</span></div>
+          </div>
+        </div>
+        <div class="bottom-nav">
+          <div class="nav-item active"><span class="mi">home</span>الرئيسية</div>
+          <div class="nav-item"><span class="mi">devices</span>الأجهزة</div>
+          <div class="nav-item"><span class="mi">wifi</span>الشبكة</div>
+          <div class="nav-item"><span class="mi">shield</span>الأمان</div>
+          <div class="nav-item"><span class="mi">settings</span>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">
+      <div class="row"><h2>Neo Ops Console</h2><span class="badge-num">٣</span></div>
+      <p>طابع Mission Control: أسود عميق، شبكة خلفية، خطوط نيون سماوي/ليموني، أرقام Mono ورسوم بيانية حية. موجّه لمحبي التحكم التقني والبيانات الكثيفة.</p>
+      <div class="chips"><span class="chip">Ultra Dark</span><span class="chip">Cyber / HUD</span><span class="chip">Mono Numbers</span><span class="chip">Data-dense</span></div>
+    </div>
+  </section>
+
+  <!-- 4) MATERIAL EXPRESSIVE -->
+  <section class="tpl t-m3">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span></div>
+        <div class="screen" style="padding-top:0">
+          <div class="m3-hero">
+            <span class="blob3"></span>
+            <div class="m3-top">
+              <div>
+                <div class="hi">أهلاً بك 👋</div>
+              </div>
+              <div class="av"><span class="mi">router</span></div>
+            </div>
+            <h1>كل شيء<br>تمام!</h1>
+            <p>شبكتك شغالة بكفاءة 98% وكل الأجهزة متصلة.</p>
+          </div>
+
+          <div class="m3-body">
+            <div class="status-card">
+              <div class="wavy"><div><span class="mi">wifi</span></div></div>
+              <div class="info">
+                <div class="k">حالة الشبكة</div>
+                <div class="v">الإنترنت مستقر</div>
+                <div class="s">85 Mbps تحميل • 74 ms</div>
+              </div>
+            </div>
+
+            <div class="m3-grid">
+              <div class="m3-card coral">
+                <div class="ic"><span class="mi">devices</span></div>
+                <div><div class="v">12</div><div class="k">جهاز متصل</div></div>
+              </div>
+              <div class="m3-card teal">
+                <div class="ic"><span class="mi">speed</span></div>
+                <div><div class="v">85</div><div class="k">Mbps</div></div>
+              </div>
+            </div>
+
+            <div class="m3-wide">
+              <div class="l">
+                <div class="ic"><span class="mi">gamepad</span></div>
+                <div><b>وضع الألعاب</b><small>PS5 نشط الآن</small></div>
+              </div>
+              <button class="m3-pill-btn">مفعل</button>
+            </div>
+
+            <div class="m3-grid">
+              <div class="m3-card sun">
+                <div class="ic"><span class="mi">wifi</span></div>
+                <div><div class="v">25د</div><div class="k">واي فاي الضيوف</div></div>
+              </div>
+              <div class="m3-card coral" style="background:#E7E0FF;color:#4C1D95">
+                <div class="ic"><span class="mi">shield</span></div>
+                <div><div class="v">آمن</div><div class="k">حماية العائلة</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bottom-nav">
+          <div class="nav-item active"><span class="mi">home</span>الرئيسية</div>
+          <div class="nav-item"><span class="mi">devices</span>الأجهزة</div>
+          <div class="nav-item"><span class="mi">wifi</span>الشبكة</div>
+          <div class="nav-item"><span class="mi">shield</span>الأمان</div>
+          <div class="nav-item"><span class="mi">settings</span>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">
+      <div class="row"><h2>Material Expressive</h2><span class="badge-num">٤</span></div>
+      <p>Material 3 Expressive: ألوان دافئة (كريمي + كوبالت + كورال + تيل)، عناوين ضخمة، كروت عضوية بحواف كبيرة وأزرار Pill. مرح وعصري ورسمي.</p>
+      <div class="chips"><span class="chip">Material You</span><span class="chip">Expressive Type</span><span class="chip">Warm Palette</span><span class="chip">Organic Shapes</span></div>
+    </div>
+  </section>
+
+  <!-- 5) CALM HOME -->
+  <section class="tpl t-calm">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="sb-icons"><span class="mi">signal_cellular_alt</span><span class="mi">wifi</span><span class="mi">battery_full</span></span></div>
+        <div class="screen">
+          <div class="c-head">
+            <div>
+              <div class="hi">أهلاً بك 👋</div>
+              <h1>بيتك</h1>
+            </div>
+            <div class="c-avatar"><span class="mi">router</span></div>
+          </div>
+
+          <div class="calm-hero">
+            <div class="wifi-bubble"><span class="mi">wifi</span></div>
+            <h2>الإنترنت شغال كويس</h2>
+            <p>12 جهاز متصل • السرعة ممتازة</p>
+            <div class="calm-chips"><span>85 Mbps</span><span>5 GHz</span><span>74 ms</span></div>
+          </div>
+
+          <div class="actions">
+            <div class="action-btn">
+              <div class="ic green"><span class="mi">block</span></div>
+              <div><b>إيقاف جهاز</b><small>Pause</small></div>
+            </div>
+            <div class="action-btn">
+              <div class="ic blue"><span class="mi">wifi</span></div>
+              <div><b>واي فاي ضيوف</b><small>25 دقيقة</small></div>
+            </div>
+            <div class="action-btn">
+              <div class="ic orange"><span class="mi">gamepad</span></div>
+              <div><b>وضع الألعاب</b><small>PS5 نشط</small></div>
+            </div>
+            <div class="action-btn">
+              <div class="ic sand"><span class="mi">restart_alt</span></div>
+              <div><b>إعادة تشغيل</b><small>الراوتر</small></div>
+            </div>
+          </div>
+
+          <div class="calm-list">
+            <div class="calm-dev">
+              <div class="ic"><span class="mi">smartphone</span></div>
+              <div class="meta"><b>تليفون بابا</b><span>متصل • 5 GHz</span></div>
+              <span class="status">شغال</span>
+            </div>
+            <div class="calm-dev">
+              <div class="ic"><span class="mi">tv</span></div>
+              <div class="meta"><b>تلفزيون الصالة</b><span>متصل • كابل</span></div>
+              <span class="status">شغال</span>
+            </div>
+            <div class="calm-dev">
+              <div class="ic"><span class="mi">laptop</span></div>
+              <div class="meta"><b>لابتوب أحمد</b><span>متوقف مؤقتاً • 12د</span></div>
+              <span class="status paused">متوقف</span>
+            </div>
+          </div>
+        </div>
+        <div class="bottom-nav">
+          <div class="nav-item active"><span class="mi">home</span>الرئيسية</div>
+          <div class="nav-item"><span class="mi">devices</span>الأجهزة</div>
+          <div class="nav-item"><span class="mi">wifi</span>الشبكة</div>
+          <div class="nav-item"><span class="mi">shield</span>الأمان</div>
+          <div class="nav-item"><span class="mi">settings</span>الإعدادات</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption">
+      <div class="row"><h2>Calm Home</h2><span class="badge-num">٥</span></div>
+      <p>ودود وبسيط وغير تقني: ألوان Sage دافئة وكريمي، كروت ناعمة، رسائل واضحة وأزرار كبيرة. مثالي لو الهدف تبسيط التطبيق لاستخدام العائلة في البيت.</p>
+      <div class="chips"><span class="chip">Friendly</span><span class="chip">Sage + Cream</span><span class="chip">Non-technical</span><span class="chip">Family-first</span></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    devices: '<rect x="2.5" y="4.5" width="12.5" height="10" rx="2"/><path d="M6 19h5"/><path d="M8.5 14.5V19"/><rect x="16.5" y="8.5" width="5" height="11.5" rx="1.6"/><path d="M18.8 17.5h.8"/>',
+    wifi: '<path d="M2.5 9.3a15 15 0 0 1 19 0"/><path d="M5.6 12.7a10.4 10.4 0 0 1 12.8 0"/><path d="M8.6 16a5.8 5.8 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1.25" fill="currentColor" stroke="none"/>',
+    shield: '<path d="M12 2.5 20 5.5v6c0 5-3.5 8.2-8 10-4.5-1.8-8-5-8-10v-6z"/><path d="m8.7 12 2.2 2.2 4.4-4.6"/>',
+    settings: '<path d="M4 7h9M17.5 7H20M4 17h3M11 17h9"/><circle cx="15.2" cy="7" r="2.1"/><circle cx="8.8" cy="17" r="2.1"/>',
+    router: '<rect x="3" y="13" width="18" height="7.5" rx="2.5"/><circle cx="7" cy="16.8" r="1" fill="currentColor" stroke="none"/><circle cx="10.2" cy="16.8" r="1" fill="currentColor" stroke="none"/><path d="M8.5 13V9M15.5 13V9"/><path d="M6.6 8.8a7.3 7.3 0 0 1 10.8 0"/>',
+    speed: '<path d="M3.8 17a9.2 9.2 0 1 1 16.4 0"/><path d="m12 14 4.2-5.2"/><circle cx="12" cy="14" r="1.5" fill="currentColor" stroke="none"/>',
+    gamepad: '<path d="M7.2 8h9.6a4.6 4.6 0 0 1 4.4 5.9l-.8 2.6a2.5 2.5 0 0 1-4.5.8L14.8 15H9.2l-1.1 2.3a2.5 2.5 0 0 1-4.5-.8l-.8-2.6A4.6 4.6 0 0 1 7.2 8z"/><path d="M7 11.2v3M5.5 12.7h3"/><circle cx="15.7" cy="11.6" r=".95" fill="currentColor" stroke="none"/><circle cx="17.6" cy="13.4" r=".95" fill="currentColor" stroke="none"/>',
+    smartphone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.4 18.5h3.2"/>',
+    tv: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 21h8M12 16.5V21"/>',
+    laptop: '<rect x="4.5" y="5" width="15" height="10" rx="1.6"/><path d="M2 18.5h20"/>',
+    download: '<path d="M12 3.5v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
+    block: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+    restart_alt: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5V9h-4.5"/>',
+    check_rounded: '<path d="m5 12.5 4.6 4.6L19 7.5"/>',
+    signal_cellular_alt: '<path d="M5 19v-3M10 19v-7M15 19v-11M20 19V5" stroke-width="2.4"/>',
+    battery_full: '<rect x="2.5" y="7.5" width="17" height="9" rx="2"/><path d="M21.5 10.5v3"/><rect x="4.6" y="9.6" width="12.8" height="4.8" rx="1" fill="currentColor" stroke="none"/>',
+    auto_awesome: '<path d="m11 3 1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z"/><path d="m18.5 15.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+    touch_app: '<path d="M9 11V5.5a1.8 1.8 0 0 1 3.6 0V11"/><path d="M12.6 11V9.5a1.7 1.7 0 0 1 3.4 0V11"/><path d="M16 11v-1a1.7 1.7 0 0 1 3.4 0v5.5a5 5 0 0 1-5 5h-2.3a5 5 0 0 1-4-2l-2.7-4a1.7 1.7 0 0 1 2.6-2.1L9 13.5"/>'
+  };
+  document.querySelectorAll('.mi').forEach(el => {
+    const name = el.textContent.trim();
+    if (ICONS[name]) {
+      el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+    }
+  });
+</script>
+</body>
+</html>

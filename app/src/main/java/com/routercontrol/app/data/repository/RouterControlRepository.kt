@@ -213,8 +213,8 @@ class RouterControlRepository(
     }
 
     val themeMode: Flow<AppThemeMode> = context.appPrefs.data.map { prefs ->
-        val raw = prefs[KEY_THEME] ?: AppThemeMode.DARK.name
-        runCatching { AppThemeMode.valueOf(raw) }.getOrDefault(AppThemeMode.DARK)
+        val raw = prefs[KEY_THEME] ?: AppThemeMode.LIGHT.name
+        runCatching { AppThemeMode.valueOf(raw) }.getOrDefault(AppThemeMode.LIGHT)
     }
 
     val biometricLockEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_BIOMETRIC] ?: false }

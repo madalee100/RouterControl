@@ -1,0 +1,383 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.ui.moods
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.routercontrol.app.R
+import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.SmartModeState
+import com.routercontrol.app.domain.model.SmartModeType
+import com.routercontrol.app.ui.components.CalmCard
+import com.routercontrol.app.ui.components.CalmIconBox
+import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.calm
+import java.util.Locale
+
+@Composable
+fun MoodsScreen(
+    smartMode: SmartModeState,
+    devices: List<ClientDevice>,
+    onSelectSmartMode: (SmartModeType) -> Unit,
+    onSelectConsoleForGameMode: (String) -> Unit
+) {
+    val p = calm()
+    val isArabic = Locale.getDefault().language.startsWith("ar")
+    var showConsolePicker by remember { mutableStateOf(false) }
+
+    val activeSpec = moodSpecFor(smartMode.activeMode)
+    val activeTone = p.toneFor(activeSpec.colorKind)
+    val activePing = moodPingMs(smartMode)
+    val consoleName = consoleNameFor(smartMode, devices)
+    val noteText = if (isArabic) smartMode.statusNoteAr else smartMode.statusNoteEn
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        // 1. Current mood card
+        CalmCard(borderColor = if (smartMode.activeMode != SmartModeType.NORMAL) activeTone.border else p.border) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.moods_current_title),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = p.text
+                )
+                if (smartMode.activeMode != SmartModeType.NORMAL) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable { onSelectSmartMode(SmartModeType.NORMAL) }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.moods_turn_off),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.orange.text
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(p.cardSoft)
+                    .border(1.dp, activeTone.border, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CalmIconBox(
+                    icon = activeSpec.icon,
+                    tone = activeTone,
+                    size = 38.dp,
+                    corner = 13.dp,
+                    iconSize = 19.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(activeSpec.nameRes),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        text = stringResource(activeSpec.descRes),
+                        fontSize = 10.5.sp,
+                        color = p.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                CalmPill(text = stringResource(R.string.mood_ping_pill, activePing), tone = activeTone)
+            }
+            if (smartMode.activeMode == SmartModeType.GAME && !consoleName.isNullOrBlank() && !smartMode.activationError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                CalmPill(
+                    text = stringResource(R.string.mood_active_on, consoleName),
+                    tone = activeTone
+                )
+            }
+        }
+
+        // 2. Mood picker
+        CalmCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.moods_choose),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = p.text
+                )
+                Text(
+                    text = stringResource(R.string.moods_count, moodSpecs.size),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.muted
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                moodSpecs.forEach { spec ->
+                    val selected = smartMode.activeMode == spec.type && !smartMode.activationError
+                    val tone = p.toneFor(spec.colorKind)
+                    MoodOptionRow(
+                        spec = spec,
+                        tone = tone,
+                        selected = selected,
+                        onClick = { onSelectSmartMode(spec.type) }
+                    )
+                }
+            }
+        }
+
+        // 3. Runtime note / console picker when activation needs attention
+        if (smartMode.activationError && noteText.isNotBlank()) {
+            CalmCard(borderColor = p.orange.border) {
+                val badgeLabel = when {
+                    smartMode.isTargetOffline && !smartMode.targetDeviceName.isNullOrBlank() ->
+                        stringResource(R.string.mood_console_offline, smartMode.targetDeviceName)
+                    !smartMode.targetDeviceName.isNullOrBlank() ->
+                        stringResource(R.string.mood_console_paused, smartMode.targetDeviceName)
+                    else -> stringResource(R.string.mood_no_console)
+                }
+                CalmPill(text = badgeLabel, tone = p.orange)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = noteText,
+                    fontSize = 12.sp,
+                    color = p.orange.text,
+                    lineHeight = 18.sp
+                )
+                if (smartMode.targetDeviceName.isNullOrBlank() && devices.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CalmSoftButton(
+                        text = stringResource(R.string.mood_select_console),
+                        tone = p.orange,
+                        icon = Icons.Rounded.SportsEsports,
+                        onClick = { showConsolePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        } else if (smartMode.activeMode != SmartModeType.NORMAL && noteText.isNotBlank()) {
+            CalmCard {
+                Text(
+                    text = noteText,
+                    fontSize = 12.sp,
+                    color = p.muted,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showConsolePicker) {
+        val sortedDevices = remember(devices) {
+            devices.sortedWith(compareByDescending<ClientDevice> { it.isOnline }.thenBy { it.displayLabel.lowercase() })
+        }
+        AlertDialog(
+            onDismissRequest = { showConsolePicker = false },
+            title = { Text(stringResource(R.string.mood_select_console_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.mood_select_console_hint),
+                        fontSize = 12.sp,
+                        color = p.muted,
+                        lineHeight = 18.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    sortedDevices.forEachIndexed { idx, dev ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = p.border)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable {
+                                    showConsolePicker = false
+                                    onSelectConsoleForGameMode(dev.mac)
+                                }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dev.displayLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                CalmLtrText(
+                                    text = "${dev.ip} • ${dev.band}",
+                                    style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                                    color = p.muted,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            when {
+                                dev.isBlocked -> CalmPill(stringResource(R.string.mood_device_paused), p.orange)
+                                dev.isOnline -> CalmPill(stringResource(R.string.mood_device_online), p.green)
+                                else -> CalmPill(stringResource(R.string.mood_device_offline), p.sand)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { showConsolePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MoodOptionRow(
+    spec: MoodSpec,
+    tone: com.routercontrol.app.ui.theme.CalmTone,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val p = calm()
+    val shape = RoundedCornerShape(18.dp)
+    val bgBrush = if (selected) {
+        Brush.verticalGradient(listOf(p.card, tone.soft))
+    } else {
+        Brush.verticalGradient(listOf(p.cardSoft, p.cardSoft))
+    }
+    val borderColor = if (selected) tone.border else p.border
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 58.dp)
+            .clip(shape)
+            .background(bgBrush)
+            .border(1.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CalmIconBox(
+            icon = spec.icon,
+            tone = tone,
+            size = 38.dp,
+            corner = 13.dp,
+            iconSize = 19.dp
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(spec.nameRes),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Text(
+                text = stringResource(spec.descRes),
+                fontSize = 10.5.sp,
+                color = p.muted,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (selected) tone.text else p.card)
+                .border(1.5.dp, if (selected) tone.text else p.border, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}

@@ -80,17 +80,9 @@ fun AuditAndToolsScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.audit_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onRunAudit,
                     shape = RoundedCornerShape(16.dp),
@@ -301,6 +293,5 @@ fun AuditAndToolsScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 }

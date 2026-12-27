@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -104,11 +103,6 @@ fun GuestWifiScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-            Text(stringResource(R.string.guest_wifi_title), style = MaterialTheme.typography.headlineMedium)
-        }
-
         if (guestState.isEnabled) {
             BentoGlassCard(accentGlow = AuraEmeraldSafe) {
                 Row(
@@ -117,14 +111,17 @@ fun GuestWifiScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(guestState.ssid, style = MaterialTheme.typography.titleLarge)
-                    SignalBadgePill("${guestState.remainingMinutes()} min left", AuraEmeraldSafe)
+                    SignalBadgePill(
+                        stringResource(R.string.guest_minutes_left, guestState.remainingMinutes()),
+                        AuraEmeraldSafe
+                    )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 qrBitmap?.let { bmp ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Guest Wi-Fi QR Code",
+                            contentDescription = stringResource(R.string.guest_qr_cd),
                             modifier = Modifier
                                 .size(220.dp)
                                 .clip(RoundedCornerShape(18.dp))
@@ -157,7 +154,7 @@ fun GuestWifiScreen(
             OutlinedTextField(
                 value = ssid,
                 onValueChange = { ssid = it },
-                label = { Text("Guest SSID") },
+                label = { Text(stringResource(R.string.guest_ssid_label)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -170,7 +167,7 @@ fun GuestWifiScreen(
                 singleLine = true
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Text(if (isArabic) "مدة التشغيل التلقائي (تايمر):" else "Auto-Off Timer Duration:")
+            Text(stringResource(R.string.guest_duration_label))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(30, 60, 120, 240).forEach { mins ->
                     FilterChip(
@@ -194,7 +191,6 @@ fun GuestWifiScreen(
                 Text(stringResource(R.string.guest_enable))
             }
         }
-        Spacer(modifier = Modifier.height(80.dp))
     }
 }
 
@@ -217,13 +213,6 @@ fun SchedulesScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text(stringResource(R.string.schedules_title), style = MaterialTheme.typography.headlineMedium)
-            }
-        }
-
         item {
             BentoGlassCard(accentGlow = BrandCyanGlow) {
                 Text(
@@ -310,8 +299,6 @@ fun SchedulesScreen(
                 }
             }
         }
-
-        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
@@ -335,11 +322,6 @@ fun SmartHomeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-            Text(stringResource(R.string.smarthome_title), style = MaterialTheme.typography.headlineMedium)
-        }
-
         // 1. Amazon Alexa Local Discovery Bridge (100% Offline LAN with MulticastLock)
         BentoGlassCard(accentGlow = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow) {
             Row(
@@ -492,8 +474,6 @@ fun SmartHomeScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(96.dp))
     }
 }
 
@@ -511,13 +491,6 @@ fun TimelineScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text(stringResource(R.string.timeline_title), style = MaterialTheme.typography.headlineMedium)
-            }
-        }
-
         items(events, key = { it.id }) { ev ->
             val color = when (ev.severity) {
                 AuditSeverity.CRITICAL -> AuraCoralDanger
@@ -549,7 +522,5 @@ fun TimelineScreen(
                 )
             }
         }
-
-        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }

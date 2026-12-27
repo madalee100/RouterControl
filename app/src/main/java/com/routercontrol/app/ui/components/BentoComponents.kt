@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -64,9 +63,10 @@ fun BentoGlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val borderColor = accentGlow?.copy(alpha = 0.42f) ?: MaterialTheme.colorScheme.outlineVariant
+    val shape = RoundedCornerShape(26.dp)
+    val palette = com.routercontrol.app.ui.theme.LocalCalmPalette.current
+    val surfaceColor = palette.card
+    val borderColor = accentGlow?.copy(alpha = 0.38f) ?: palette.border
 
     Surface(
         modifier = modifier
@@ -74,8 +74,8 @@ fun BentoGlassCard(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = surfaceColor,
-        tonalElevation = 2.dp,
-        shadowElevation = 3.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 2.dp,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Box(
@@ -84,9 +84,9 @@ fun BentoGlassCard(
                 .then(
                     if (accentGlow != null) {
                         Modifier.background(
-                            Brush.linearGradient(
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    accentGlow.copy(alpha = 0.13f),
+                                    accentGlow.copy(alpha = 0.07f),
                                     Color.Transparent
                                 )
                             )
@@ -149,10 +149,11 @@ fun BentoQuickTile(
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
@@ -356,11 +357,10 @@ fun FloatingPillNavBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        shadowElevation = 10.dp,
+        shadowElevation = 8.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
@@ -372,16 +372,14 @@ fun FloatingPillNavBar(
         ) {
             items.forEach { item ->
                 val selected = item.route == selectedRoute
-                val pillBg = if (selected) {
-                    Brush.horizontalGradient(listOf(BrandElectricBlue, BrandCyanGlow))
-                } else {
-                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(pillBg)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else Color.Transparent
+                        )
                         .clickable { onSelect(item.route) }
                         .padding(horizontal = 4.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -390,14 +388,16 @@ fun FloatingPillNavBar(
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.label,
-                        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
                     )
                     Text(
                         text = item.label,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
