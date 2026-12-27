@@ -115,7 +115,7 @@ class NotificationHelper(private val context: Context) {
             .addAction(0, context.getString(R.string.notif_action_trust), trustIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(2000 + (mac.hashCode() and 0x0FFF), notification)
+        safeNotify(2000 + (mac.hashCode() and 0x0FFF), notification)
     }
 
     fun notifyAbnormalSpeed(deviceName: String, mac: String, speedMbps: Double, thresholdMbps: Double) {
@@ -141,7 +141,7 @@ class NotificationHelper(private val context: Context) {
             .addAction(0, context.getString(R.string.notif_action_block), blockIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(3000 + (mac.hashCode() and 0x0FFF), notification)
+        safeNotify(3000 + (mac.hashCode() and 0x0FFF), notification)
     }
 
     fun notifyGuestWifiExpiring(remainingMinutes: Int) {
@@ -165,7 +165,7 @@ class NotificationHelper(private val context: Context) {
             .addAction(0, context.getString(R.string.notif_action_extend_30m), extendIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(4001, notification)
+        safeNotify(4001, notification)
     }
 
     fun notifySystemInfo(id: Int, title: String, message: String) {
@@ -177,7 +177,16 @@ class NotificationHelper(private val context: Context) {
             .setContentText(message)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(id, notification)
+        safeNotify(id, notification)
+    }
+
+    private fun safeNotify(id: Int, notification: Notification) {
+        if (!hasNotificationPermission()) return
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+            // Ignored when POST_NOTIFICATIONS is revoked at runtime
+        }
     }
 
     private fun hasNotificationPermission(): Boolean {
