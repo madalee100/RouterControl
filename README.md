@@ -23,12 +23,23 @@
 
 <p align="center">
   <a href="#download--install"><strong>Download &amp; Install</strong></a> •
+  <a href="https://github.com/madalee100/RouterControl/wiki"><strong>Wiki</strong></a> •
   <a href="#key-features"><strong>Features</strong></a> •
   <a href="#supported-routers"><strong>Supported Routers</strong></a> •
   <a href="#live-in-app-updates"><strong>Live Updates</strong></a> •
   <a href="#build-from-source"><strong>Build</strong></a> •
   <a href="#license"><strong>License</strong></a>
 </p>
+
+<!-- AUTO-SYNC:START -->
+> **Current Version:** `v1.0.1` (Build `2` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `7`
+>
+> **What's New in `v1.0.1`:**
+> - **1-Tap Adult Content Blocker (Family Shield)** on the main Dashboard with instant toggle & 4 trusted zero-account Family DNS providers:
+> - **AdGuard Family (`94.140.14.15` / `94.140.15.16`)** — Adult block + Ad block + SafeSearch enforcement.
+> - **Cloudflare Family (`1.1.1.3` / `1.0.0.3`)** — Fastest global Adult + Malware block.
+> - **CleanBrowsing Family (`185.228.168.168` / `185.228.169.168`)** — Strict Adult + SafeSearch filter.
+<!-- AUTO-SYNC:END -->
 
 ---
 
@@ -150,6 +161,7 @@ Router Control supports **in-place live APK updates** directly from **GitHub Rel
 
 ## Project Links
 
+- [Project Wiki](https://github.com/madalee100/RouterControl/wiki) — Full user guides, Placement Radar, Smart Modes, Family Shield & Voice setup (auto-synced)
 - [CHANGELOG.md](CHANGELOG.md) — Version history and release notes
 - [SECURITY.md](SECURITY.md) — Security architecture and vulnerability reporting
 - [Releases](https://github.com/madalee100/RouterControl/releases) — Official APK downloads & SHA-256 checksums

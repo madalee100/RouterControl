@@ -1,0 +1,42 @@
+<!-- Auto-synced from CHANGELOG.md -->
+
+# Changelog
+
+All notable changes to **Router Control** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.1] - 2026-12-27
+
+### Added
+- **1-Tap Adult Content Blocker (Family Shield)** on the main Dashboard with instant toggle & 4 trusted zero-account Family DNS providers:
+  - **AdGuard Family (`94.140.14.15` / `94.140.15.16`)** — Adult block + Ad block + SafeSearch enforcement.
+  - **Cloudflare Family (`1.1.1.3` / `1.0.0.3`)** — Fastest global Adult + Malware block.
+  - **CleanBrowsing Family (`185.228.168.168` / `185.228.169.168`)** — Strict Adult + SafeSearch filter.
+  - **OpenDNS FamilyShield (`208.67.222.123` / `208.67.220.123`)**.
+- Added `setDnsServers()` support across `RouterDriver` implementations (WE Huawei, WE ZTE, OpenWrt, MikroTik, Demo) with graceful manual DNS guidance fallback.
+- Exposed **"Family Shield"** switch inside the offline **Alexa Local Smart Bridge**.
+
+## [1.0.0] - 2026-12-27
+
+### Added
+- **2027 Spatial Tactile Glass & Expressive Bento UI** (`Kotlin 2.0` + `Jetpack Compose` + `Material 3`), brand palette derived from `assets/brand/logo.png`, with **System / Light (Porcelain) / True OLED Obsidian Dark** themes and instant **Arabic (RTL) & English (LTR)** switching.
+- **Multi-Vendor `RouterDriver` Suite:** WE Huawei (`HG630/HG633/DG8045/DN8245V`), WE ZTE (`H168N/H188A/H108N`), TP-Link/Mercusys, OpenWrt (LuCI JSON-RPC), MikroTik (RouterOS v7 REST), Universal Offline LAN Scanner (`GenericRouterDriver`), and full-featured Offline Demo Simulation (`DemoRouterDriver`).
+- **Auto Gateway Discovery & Hardware-Backed Encryption:** Automatic Gateway IP detection (`ConnectivityManager`), Android Keystore (`AES-256-GCM`) encrypted credentials, and optional Biometric Lock (`BiometricPrompt`).
+- **Device Control, Intruder Alerts & Speed Anomalies:** One-tap disconnect/reconnect, offline OUI vendor & device-type lookup, instant high-priority intruder notifications with `[Block]` / `[Trust]` actions, and EMA + threshold abnormal speed detection.
+- **Multi-Access Point Auto-Discovery, Independent Encrypted Login & Placement Radar:** Auto-discovers Access Points/Repeaters/Mesh nodes, prompts and stores separate encrypted credentials per AP (or shares main router creds), supports independent AP reboot, evaluates backhaul signal (`-55` to `-67 dBm` Sweet Spot), and provides an interactive live Placement Radar.
+- **4 Smart Network Modes (`Game`, `Streaming`, `Downloading`, `Browsing`):** Auto-detects consoles (PS5/PS4/Xbox/Switch/Steam Deck) & Smart TVs, prioritizes QoS/bandwidth, tracks Ping/Jitter, and auto-exits Downloading Mode when finished.
+- **Timed Guest Wi-Fi & Instant QR Code:** Configurable auto-off timer (30m–4h), client isolation, instant offline ZXing QR code, and `+30m` extend action.
+- **Router Auditor (Health Score 0–100):** Evaluates Wi-Fi encryption, WPS, default credentials, open gateway ports, 2.4 GHz channel congestion graph, DNS & Family Safe DNS latency, and VDSL line health (SNR/Attenuation).
+- **Monthly Quota Tracker, Parental Groups, Pro Network Toolkit (WoL/Ping/Ports), Smart Schedules, Security Timeline & Encrypted AES-256-GCM Backup/Restore.**
+- **100% Offline Alexa & Google Home Support:** Google Assistant App Actions (`shortcuts.xml`) + embedded offline Alexa Local Smart Bridge (SSDP/UPnP Hue v1 emulator) covering the main router, every Access Point, Guest Wi-Fi, and all 4 Smart Modes.
+- **Opt-In Remote Control (From Work / 4G-5G):** Disabled by default; supports Auto Local ↔ Remote switching via WireGuard/Tailscale VPN, HTTPS-only DDNS, or Home Hub Relay.
+- **Jetpack Glance 2027 Bento Home Screen Widget & Quick Settings Tiles** (`Game Mode`, `Guest Wi-Fi`, `Reboot Router`).
+- **Live In-Place APK Updates via GitHub Releases (`madalee100/RouterControl`)** with SHA-256 verification and automated GitHub Actions CI + Release workflows.
+- **GNU GPLv3 (`LICENSE`)** & `NOTICE` (`Copyright (C) 2026 Mohamed Mahfouz`).
+
+### Verified
+- All JVM unit tests (`testDebugUnitTest`) passed.
+- Android Release Lint (`lintVitalRelease`) passed.
+- Produced minified Release APK (`app-release.apk`, 3.46 MB) and Debug APK (`app-debug.apk`, 22.39 MB).

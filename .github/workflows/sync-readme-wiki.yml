@@ -1,0 +1,67 @@
+name: Auto-Sync README & GitHub Wiki
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '.github/ISSUE_TEMPLATE/**'
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-docs:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Auto-Sync Script (README.md & docs/wiki/)
+        run: node scripts/sync-docs.mjs
+
+      - name: Commit & Push Updated README / Wiki Source (if changed)
+        run: |
+          if [ -n "$(git status --porcelain README.md docs/wiki)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md docs/wiki
+            git commit -m "docs: auto-sync README and Wiki [skip ci]"
+            git push origin main
+          else
+            echo "README.md and docs/wiki are already up to date."
+          fi
+
+      - name: Publish docs/wiki to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          WIKI_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          if git clone "$WIKI_URL" wiki_repo 2>/dev/null; then
+            find wiki_repo -maxdepth 1 -name '*.md' -delete
+            cp docs/wiki/*.md wiki_repo/
+            cd wiki_repo
+            if [ -n "$(git status --porcelain)" ]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -A
+              git commit -m "docs: auto-sync Wiki from main (${GITHUB_SHA::7})"
+              git push origin HEAD
+              echo "GitHub Wiki updated successfully!"
+            else
+              echo "GitHub Wiki already up to date."
+            fi
+          else
+            echo "::notice::GitHub Wiki is not initialized yet. Go to https://github.com/${GITHUB_REPOSITORY}/wiki, click 'Create the first page' once, and re-run this workflow (or push any commit) to auto-publish all Wiki pages."
+          fi

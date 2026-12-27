@@ -1,0 +1,26 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/madalee100/RouterControl/main/assets/brand/logo.png" alt="Router Control Logo" width="120" />
+</p>
+
+# Welcome to the Router Control Wiki
+
+**Router Control** is an open-source (GNU GPLv3), **100% offline-first** native Android application for managing home routers, secondary Access Points, connected devices, network modes, and family safety without cloud tracking.
+
+<!-- AUTO-SYNC:START -->
+> **Latest Release:** `v1.0.1` (Version Code `2` • `2026-12-27`) • **Android:** `8.0+ (API 26–35)` • **Built-in Drivers:** `7`
+> **Download Latest APK:** [RouterControl Releases](https://github.com/madalee100/RouterControl/releases/latest)
+<!-- AUTO-SYNC:END -->
+
+---
+
+## Quick Navigation
+
+| Guide | What You'll Learn |
+| :--- | :--- |
+| **[Installation & Live Updates](Installation-and-Live-Updates)** | Download APK via QR Code or direct link, and how GitHub in-place live updates work |
+| **[Supported Routers](Supported-Routers)** | WE Huawei, WE ZTE, TP-Link/Mercusys, OpenWrt, MikroTik, Universal Offline Mode & Demo Mode |
+| **[Access Points & Placement Radar](Access-Points-and-Placement-Radar)** | Multi-AP auto-discovery, separate encrypted AP login, and Sweet-Spot dBm Placement Radar |
+| **[Smart Modes & Family Shield](Smart-Modes-and-Family-Shield)** | Game, Streaming, Downloading & Browsing modes, 1-Tap Adult Content Blocker, and Timed Guest Wi-Fi |
+| **[Alexa, Google Home & Remote Access](Alexa-Google-Home-and-Remote-Access)** | 100% offline Alexa Local Bridge, Google Assistant App Actions, and Opt-In Remote Control from work |
+| **[FAQ & Privacy](FAQ-and-Privacy)** | Offline-first security architecture, Android Keystore AES-256-GCM encryption, and GPLv3 licensing |
+| **[Changelog](Changelog)** | Auto-synced version history and release notes |
