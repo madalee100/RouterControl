@@ -32,12 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.8` (Build `15` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.9` (Build `16` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.8`:**
-> - **Huawei ONT Pause Device "Whitelist Mode" False Warning (`WeHuaweiDriver`):**
-> - Fixed an issue on WE Huawei ONT routers (`HG8145V5` / `DN8245V-56`) where the router's MAC filter is **OFF (`enableFilter = '0'`)** while its unused default policy is `Mode = '1'` (Whitelist), causing Pause Device to open the admin WebView instead of blocking directly.
-> - Now safely switches the unused policy to **Blacklist (`0`)** *before* enabling the filter (with an automatic rollback guard so an active Whitelist is never touched or enabled by accident), and tightens `var enableFilter` / `var Mode` parsing so unrelated JS expressions never falsely trigger Whitelist mode.
+> **What's New in `v1.3.9`:**
+> - **Critical Huawei ONT Fix — Pausing a Wi-Fi Phone No Longer Disconnects Wired LAN Devices (`WeHuaweiDriver`):**
+> - Strictly isolates **Wi-Fi blocking** (`wlanmacfilter.asp`) from **Wired Ethernet LAN blocking** (`macfilter.asp`) based on the target device's actual router port (`WIFI`/`SSID` vs `ETH`/`LAN`), so pausing a Wi-Fi phone never touches the Ethernet LAN filter (preventing wired receivers/TVs from being disconnected).
+> - Enforces an ironclad **`isConfirmedBlacklist` (`modeRaw == "0"`)** guard: never enables `MacFilterRight=1` or `WlanMacFilterRight=1` unless a fresh read-back explicitly confirms Blacklist mode (`0`), eliminating any possibility of accidentally activating an unparsed/Whitelist LAN filter.
+> - Added support for Huawei ONT `enableWlanMacFilter`, `stWMacFilter` / `stWlanMacFilter`, unquoted JS values, and `SSID1`/`SSID5` fallback formats so Wi-Fi clients are genuinely blocked on `wlanmacfilter.asp`.
 <!-- AUTO-SYNC:END -->
 
 ---

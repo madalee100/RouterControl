@@ -7,6 +7,14 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.9] - 2026-12-27
+
+### Fixed
+- **Critical Huawei ONT Fix — Pausing a Wi-Fi Phone No Longer Disconnects Wired LAN Devices (`WeHuaweiDriver`):**
+  - Strictly isolates **Wi-Fi blocking** (`wlanmacfilter.asp`) from **Wired Ethernet LAN blocking** (`macfilter.asp`) based on the target device's actual router port (`WIFI`/`SSID` vs `ETH`/`LAN`), so pausing a Wi-Fi phone never touches the Ethernet LAN filter (preventing wired receivers/TVs from being disconnected).
+  - Enforces an ironclad **`isConfirmedBlacklist` (`modeRaw == "0"`)** guard: never enables `MacFilterRight=1` or `WlanMacFilterRight=1` unless a fresh read-back explicitly confirms Blacklist mode (`0`), eliminating any possibility of accidentally activating an unparsed/Whitelist LAN filter.
+  - Added support for Huawei ONT `enableWlanMacFilter`, `stWMacFilter` / `stWlanMacFilter`, unquoted JS values, and `SSID1`/`SSID5` fallback formats so Wi-Fi clients are genuinely blocked on `wlanmacfilter.asp`.
+
 ## [1.3.8] - 2026-12-27
 
 ### Fixed
