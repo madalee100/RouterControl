@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.9` (Build `16` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.4.0` (Build `17` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.9`:**
-> - **Critical Huawei ONT Fix — Pausing a Wi-Fi Phone No Longer Disconnects Wired LAN Devices (`WeHuaweiDriver`):**
-> - Strictly isolates **Wi-Fi blocking** (`wlanmacfilter.asp`) from **Wired Ethernet LAN blocking** (`macfilter.asp`) based on the target device's actual router port (`WIFI`/`SSID` vs `ETH`/`LAN`), so pausing a Wi-Fi phone never touches the Ethernet LAN filter (preventing wired receivers/TVs from being disconnected).
-> - Enforces an ironclad **`isConfirmedBlacklist` (`modeRaw == "0"`)** guard: never enables `MacFilterRight=1` or `WlanMacFilterRight=1` unless a fresh read-back explicitly confirms Blacklist mode (`0`), eliminating any possibility of accidentally activating an unparsed/Whitelist LAN filter.
-> - Added support for Huawei ONT `enableWlanMacFilter`, `stWMacFilter` / `stWlanMacFilter`, unquoted JS values, and `SSID1`/`SSID5` fallback formats so Wi-Fi clients are genuinely blocked on `wlanmacfilter.asp`.
+> **What's New in `v1.4.0`:**
+> - **Huawei ONT Wi-Fi MAC Filter Reliability & Active-SSID Targeting (`WeHuaweiDriver`, `RouterControlRepository`):**
+> - Added full JS `\xNN` / `\uNNNN` unescaping and per-SSID **`stAttachConf` (`X_HW_MacFilterPolicy`)** parsing so modern 2025–2026 WE Huawei ONT firmwares (`HG8145V5`, `HG8145X6`, `EG8145V5`, `DN8245V-56`) that declare per-SSID policies instead of a global `var Mode` are properly recognized and safely switched to Blacklist (`0`) before enabling.
+> - Queries **`/html/amp/wlaninfo/getassociateddeviceinfo.asp`** (`stAssociatedDevice`) and **`/html/amp/common/wlan_list.asp`** (`stWlanInfo`, excluding ISP hotspot SSIDs) to pinpoint the target device's exact active Wi-Fi SSID (e.g., `SSID-5` on 5 GHz vs `SSID-1` on 2.4 GHz), prioritize it first, and **verify the rule was actually saved on that active SSID** before reporting success.
+> - Hardened ONT CGI writes with `Origin` headers, post-write commit settle delay, root-level `/add.cgi` / `/set.cgi` / `/del.cgi` fallback, `x.DeviceAlias` for LAN rules, and lowercase MAC fallback.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -7,6 +7,15 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-27
+
+### Fixed
+- **Huawei ONT Wi-Fi MAC Filter Reliability & Active-SSID Targeting (`WeHuaweiDriver`, `RouterControlRepository`):**
+  - Added full JS `\xNN` / `\uNNNN` unescaping and per-SSID **`stAttachConf` (`X_HW_MacFilterPolicy`)** parsing so modern 2025–2026 WE Huawei ONT firmwares (`HG8145V5`, `HG8145X6`, `EG8145V5`, `DN8245V-56`) that declare per-SSID policies instead of a global `var Mode` are properly recognized and safely switched to Blacklist (`0`) before enabling.
+  - Queries **`/html/amp/wlaninfo/getassociateddeviceinfo.asp`** (`stAssociatedDevice`) and **`/html/amp/common/wlan_list.asp`** (`stWlanInfo`, excluding ISP hotspot SSIDs) to pinpoint the target device's exact active Wi-Fi SSID (e.g., `SSID-5` on 5 GHz vs `SSID-1` on 2.4 GHz), prioritize it first, and **verify the rule was actually saved on that active SSID** before reporting success.
+  - Hardened ONT CGI writes with `Origin` headers, post-write commit settle delay, root-level `/add.cgi` / `/set.cgi` / `/del.cgi` fallback, `x.DeviceAlias` for LAN rules, and lowercase MAC fallback.
+  - Surfaces concise router confirmation details (`port`, `en`, `mode`, `saved` SSIDs) directly in the Pause banner and Timeline log so you can immediately verify which filter and SSID enforced the block.
+
 ## [1.3.9] - 2026-12-27
 
 ### Fixed
