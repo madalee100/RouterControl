@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Smartphone
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -49,6 +51,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -94,6 +97,9 @@ fun DevicesScreen(
     devices: List<ClientDevice>,
     savedGroups: List<String> = emptyList(),
     pausedGroups: Map<String, Long> = emptyMap(),
+    isScanning: Boolean = false,
+    apNameByBssid: Map<String, String> = emptyMap(),
+    onScanDevices: () -> Unit = {},
     onPauseDevice: (String, Int?) -> Unit,
     onResumeDevice: (String) -> Unit,
     onTrustDevice: (String) -> Unit,
@@ -144,20 +150,72 @@ fun DevicesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = if (isArabic) "أجهزة البيت" else stringResource(R.string.devices_title),
-                    style = MaterialTheme.typography.headlineMedium
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isArabic) "أجهزة البيت" else stringResource(R.string.devices_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onScanDevices,
+                        enabled = !isScanning,
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isScanning) {
+                                if (isArabic) "جاري البحث..." else "Scanning..."
+                            } else {
+                                if (isArabic) "إعادة البحث" else "Scan"
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
                 Text(
                     text = if (isArabic) {
-                        "تحكم في أي جهاز أو مجموعة بضغطة واحدة — إيقاف مؤقت أو تشغيل تلقائي"
+                        "شبكة موحدة (الراوتر + الأكسس بوينت) — تحكم في أي جهاز أو مجموعة بضغطة واحدة"
                     } else {
-                        "Pause any device or group with a timer — internet turns back on automatically."
+                        "Unified network (Router + Access Points) — pause any device or group with one tap."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                AnimatedVisibility(visible = isScanning) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = BrandCyanGlow
+                        )
+                        Text(
+                            text = if (isArabic) {
+                                "جاري فحص الراوتر الرئيسي والأكسس بوينت والشبكة المحلية..."
+                            } else {
+                                "Scanning main router, access points & local subnet..."
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandCyanGlow
+                        )
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             Row(
@@ -402,7 +460,7 @@ fun DevicesScreen(
                             }
                         }
                         Text(
-                            text = friendlyDeviceSubtitle(dev, isArabic),
+                            text = friendlyDeviceSubtitle(dev, apNameByBssid, isArabic),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -819,7 +877,11 @@ private fun EditDeviceDialog(
     )
 }
 
-private fun friendlyDeviceSubtitle(dev: ClientDevice, isArabic: Boolean): String {
+private fun friendlyDeviceSubtitle(
+    dev: ClientDevice,
+    apNameByBssid: Map<String, String>,
+    isArabic: Boolean
+): String {
     val typeLabel = when (dev.category) {
         DeviceCategory.PHONE -> if (isArabic) "تليفون" else "Phone"
         DeviceCategory.LAPTOP -> if (isArabic) "كمبيوتر / لاب" else "Computer"
@@ -832,10 +894,18 @@ private fun friendlyDeviceSubtitle(dev: ClientDevice, isArabic: Boolean): String
         else -> dev.vendor.takeIf { it.isNotBlank() && !it.equals("Unknown Vendor", true) && !it.equals("Unknown", true) }
             ?: if (isArabic) "جهاز متصل" else "Connected Device"
     }
+    val apPart = dev.connectedApBssid?.takeIf { it.isNotBlank() }?.let { bssid ->
+        val apName = apNameByBssid[bssid.uppercase()]
+        if (isArabic) {
+            if (!apName.isNullOrBlank()) " • أكسس بوينت ($apName)" else " • أكسس بوينت"
+        } else {
+            if (!apName.isNullOrBlank()) " • AP ($apName)" else " • Via AP"
+        }
+    }.orEmpty()
     val groupPart = dev.parentalGroup?.takeIf { it.isNotBlank() }?.let {
         if (isArabic) " • مجموعة: $it" else " • $it"
     }.orEmpty()
-    return "$typeLabel$groupPart"
+    return "$typeLabel$apPart$groupPart"
 }
 
 private fun formatMinutesEn(minutes: Int): String = when {

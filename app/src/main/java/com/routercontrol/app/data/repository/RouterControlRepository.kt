@@ -75,6 +75,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +129,9 @@ class RouterControlRepository(
 
     private val _devices = MutableStateFlow<List<ClientDevice>>(emptyList())
     val devices: StateFlow<List<ClientDevice>> = _devices.asStateFlow()
+
+    private val _isScanningDevices = MutableStateFlow(false)
+    val isScanningDevices: StateFlow<Boolean> = _isScanningDevices.asStateFlow()
 
     private val _accessPoints = MutableStateFlow<List<AccessPointNode>>(emptyList())
     val accessPoints: StateFlow<List<AccessPointNode>> = _accessPoints.asStateFlow()
@@ -346,7 +352,100 @@ class RouterControlRepository(
         runFullAudit()
     }
 
-    suspend fun refreshAll() {
+    suspend fun scanDevicesUnified() {
+        if (_isScanningDevices.value) return
+        _isScanningDevices.value = true
+        try {
+            refreshAll(includeLanSweep = true)
+            val total = _devices.value.size
+            val online = _devices.value.count { it.isOnline && !it.isBlocked }
+            val isAr = Locale.getDefault().language.startsWith("ar")
+            postBanner(
+                if (isAr) "تم تحديث الشبكة الموحدة: $online متصل الآن (إجمالي $total جهاز)"
+                else "Unified network scan complete: $online online ($total total)"
+            )
+        } finally {
+            _isScanningDevices.value = false
+        }
+    }
+
+    private suspend fun fetchAccessPointDevices(
+        profile: RouterProfile,
+        gatewayIp: String
+    ): List<ClientDevice> = coroutineScope {
+        val aps = _accessPoints.value
+        if (aps.isEmpty()) return@coroutineScope emptyList()
+
+        val perApResults = aps.map { ap ->
+            async(Dispatchers.IO) {
+                if (ap.ipAddress.isBlank() || ap.ipAddress == gatewayIp || ap.ipAddress == profile.gatewayIp) {
+                    return@async ap.bssid to emptyList<ClientDevice>()
+                }
+                if (ap.driverType == RouterDriverType.GENERIC || ap.driverType == RouterDriverType.AUTO) {
+                    return@async ap.bssid to emptyList<ClientDevice>()
+                }
+                val user = if (ap.useMainRouterCredentials) {
+                    crypto.decrypt(profile.encryptedUsername)
+                } else {
+                    crypto.decrypt(ap.encryptedUsername)
+                }
+                val pass = if (ap.useMainRouterCredentials) {
+                    crypto.decrypt(profile.encryptedPassword)
+                } else {
+                    crypto.decrypt(ap.encryptedPassword)
+                }
+                if (pass.isBlank() && user.isBlank()) {
+                    return@async ap.bssid to emptyList<ClientDevice>()
+                }
+                val apDriver = driverRegistry.getDriver(ap.driverType)
+                val apCreds = RouterCredentials(
+                    baseUrl = "http://${ap.ipAddress}",
+                    username = user,
+                    password = pass,
+                    isLocal = true
+                )
+                val clients = runCatching {
+                    apDriver.login(apCreds)
+                    apDriver.getConnectedDevices(apCreds)
+                }.getOrDefault(emptyList())
+                    .filter { it.ip != gatewayIp && it.ip != profile.gatewayIp && it.ip != ap.ipAddress }
+                    .map { dev ->
+                        dev.copy(
+                            connectedApBssid = ap.bssid.uppercase(),
+                            band = if (dev.band.isBlank() || dev.band.equals("Ethernet", ignoreCase = true)) {
+                                ap.band.ifBlank { "Wi-Fi" }
+                            } else {
+                                dev.band
+                            }
+                        )
+                    }
+                ap.bssid to clients
+            }
+        }.awaitAll()
+
+        val countsByBssid = perApResults.associate { (bssid, list) ->
+            bssid.uppercase() to list.count { it.isOnline }
+        }
+        if (countsByBssid.values.any { it > 0 }) {
+            _accessPoints.value = _accessPoints.value.map { ap ->
+                val liveCount = countsByBssid[ap.bssid.uppercase()]
+                if (liveCount != null && liveCount > 0) ap.copy(connectedClientsCount = liveCount) else ap
+            }
+        }
+        perApResults.flatMap { it.second }
+    }
+
+    suspend fun refreshAll(includeLanSweep: Boolean = true) {
+        val startedScanHere = !_isScanningDevices.value
+        if (startedScanHere) _isScanningDevices.value = true
+        try {
+            refreshAllInternal(includeLanSweep)
+        } finally {
+            if (startedScanHere) _isScanningDevices.value = false
+        }
+    }
+
+    private suspend fun refreshAllInternal(includeLanSweep: Boolean) {
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val gw = gatewayDiscovery.discover()
         val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
@@ -359,7 +458,29 @@ class RouterControlRepository(
             DriverActionResult(false, "Router password not saved — enter credentials in Settings")
         }
 
-        val rawDevices = driver.getConnectedDevices(creds)
+        // Unified Network Discovery: query Main Router + all configured Access Points + active LAN subnet in parallel
+        // so devices that roam from Main Router <-> Access Point always appear online as one unified home network.
+        val (mainDevices, apDevices, lanSweepDevices) = coroutineScope {
+            val mainDeferred = async(Dispatchers.IO) {
+                runCatching { driver.getConnectedDevices(creds) }.getOrDefault(emptyList())
+            }
+            val apDeferred = async(Dispatchers.IO) {
+                fetchAccessPointDevices(profile, gw.gatewayIp)
+            }
+            val lanDeferred = async(Dispatchers.IO) {
+                if (gw.isOnWifi && gw.subnetPrefix.isNotBlank() && (includeLanSweep || _accessPoints.value.isNotEmpty())) {
+                    runCatching {
+                        lanScanner.scanSubnet(gw.subnetPrefix, gw.gatewayIp, maxHosts = 254)
+                            .filter { it.ip != profile.gatewayIp && it.ip != gw.gatewayIp }
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+            Triple(mainDeferred.await(), apDeferred.await(), lanDeferred.await())
+        }
+
+        val rawDevices = mainDevices + apDevices + lanSweepDevices
         val selfName = listOf(Build.MANUFACTURER, Build.MODEL)
             .filter { it.isNotBlank() }
             .joinToString(" ")
@@ -374,6 +495,13 @@ class RouterControlRepository(
 
         val knownList = db.deviceDao().getAll()
         val knownByMac = knownList.associateBy { DeviceDeduplicator.normalizeMac(it.mac) }
+        val knownByMacSuffix = knownList
+            .mapNotNull { entity ->
+                val suf = DeviceDeduplicator.macSuffix(entity.mac)
+                if (suf.isBlank()) null else suf to entity
+            }
+            .sortedByDescending { it.second.lastSeenMillis }
+            .associate { it.first to it.second }
         val knownByIp = knownList
             .filter { DeviceDeduplicator.isValidIp(it.ip) }
             .sortedByDescending { it.lastSeenMillis }
@@ -383,60 +511,109 @@ class RouterControlRepository(
             .sortedByDescending { it.lastSeenMillis }
             .associateBy { it.hostname.trim().lowercase() }
 
-        val obsoleteSyntheticMacs = mutableSetOf<String>()
+        val obsoleteMacs = mutableSetOf<String>()
+        val recognizedKnownMacs = knownByMac.keys.toMutableSet()
         val dedupedFetched = DeviceDeduplicator.deduplicate(fetchedDevices)
-        val mergedDevices = DeviceDeduplicator.deduplicate(
-            dedupedFetched.map { d ->
-                val normMac = DeviceDeduplicator.normalizeMac(d.mac)
-                val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
-                val exactMacMatch = knownByMac[normMac]
-                val ipFallback = knownByIp[d.ip]?.takeIf { saved ->
-                    // Only cross-match by IP when at least one side uses a synthetic MAC;
-                    // never copy custom names/flags across two distinct real MACs when DHCP reuses an IP.
-                    isSynthetic || OfflineLanScanner.isSyntheticMac(saved.mac)
-                }
-                val hostFallback = if (exactMacMatch == null && ipFallback == null &&
-                    DeviceDeduplicator.isSpecificHostname(d.hostname)
-                ) {
-                    knownBySpecificHostname[d.hostname.trim().lowercase()]?.takeIf { saved ->
-                        isSynthetic || OfflineLanScanner.isSyntheticMac(saved.mac)
-                    }
-                } else {
-                    null
-                }
-                val saved = exactMacMatch ?: ipFallback ?: hostFallback
-                if (saved != null &&
-                    OfflineLanScanner.isSyntheticMac(saved.mac) &&
-                    !saved.mac.equals(normMac, ignoreCase = true)
-                ) {
-                    obsoleteSyntheticMacs += saved.mac
-                }
-                if (saved != null) {
-                    val mergedCustomName = saved.customName.ifBlank { d.customName }
-                    val savedCategory = runCatching { DeviceCategory.valueOf(saved.category) }.getOrDefault(d.category)
-                    val mergedCategory = when {
-                        d.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
-                        savedCategory == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
-                        ClientDevice.matchesConsoleName(mergedCustomName) -> DeviceCategory.CONSOLE
-                        else -> d.category
-                    }
-                    d.copy(
-                        mac = normMac,
-                        customName = mergedCustomName,
-                        category = mergedCategory,
-                        isTrusted = saved.isTrusted || d.isTrusted,
-                        isBlocked = saved.isBlocked || d.isBlocked,
-                        parentalGroup = saved.parentalGroup ?: d.parentalGroup,
-                        blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null
-                    )
-                } else {
-                    d.copy(mac = normMac)
-                }
-            }
-        )
+        val activeRealMacsInScan = dedupedFetched
+            .filter { it.isOnline && !OfflineLanScanner.isSyntheticMac(it.mac) }
+            .map { DeviceDeduplicator.normalizeMac(it.mac) }
+            .toSet()
 
-        if (obsoleteSyntheticMacs.isNotEmpty()) {
-            db.deviceDao().deleteByMacs(obsoleteSyntheticMacs.toList())
+        val mergedFetched = dedupedFetched.map { d ->
+            val normMac = DeviceDeduplicator.normalizeMac(d.mac)
+            val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
+            val exactMacMatch = knownByMac[normMac]
+
+            // Repeater / AP WDS MAC-proxy match (identical last 3 MAC bytes when previous MAC isn't also online)
+            val macSuffixMatch = if (exactMacMatch == null && !isSynthetic) {
+                val suf = DeviceDeduplicator.macSuffix(normMac)
+                knownByMacSuffix[suf]?.takeIf { saved ->
+                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
+                    savedNorm !in activeRealMacsInScan &&
+                        DeviceDeduplicator.isMacProxyMatch(d, saved.toDomain())
+                }
+            } else {
+                null
+            }
+
+            // Same-IP match (when either side is synthetic, or when a roaming device kept its DHCP IP)
+            val ipFallback = if (exactMacMatch == null && macSuffixMatch == null) {
+                knownByIp[d.ip]?.takeIf { saved ->
+                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
+                    isSynthetic || OfflineLanScanner.isSyntheticMac(savedNorm) ||
+                        (savedNorm !in activeRealMacsInScan &&
+                            DeviceDeduplicator.sharesRoamingIdentity(d, saved.toDomain()))
+                }
+            } else {
+                null
+            }
+
+            // Specific-hostname match (catches phones roaming Router SSID <-> AP SSID with a Private/Randomized MAC)
+            val hostFallback = if (exactMacMatch == null && macSuffixMatch == null && ipFallback == null &&
+                DeviceDeduplicator.isSpecificHostname(d.hostname)
+            ) {
+                knownBySpecificHostname[d.hostname.trim().lowercase()]?.takeIf { saved ->
+                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
+                    isSynthetic || OfflineLanScanner.isSyntheticMac(savedNorm) ||
+                        (savedNorm !in activeRealMacsInScan && (
+                            DeviceDeduplicator.isRandomizedMac(normMac) ||
+                                DeviceDeduplicator.isRandomizedMac(savedNorm) ||
+                                !d.connectedApBssid.isNullOrBlank()
+                            ))
+                }
+            } else {
+                null
+            }
+
+            val saved = exactMacMatch ?: macSuffixMatch ?: ipFallback ?: hostFallback
+            if (saved != null) {
+                val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
+                // NEVER overwrite a real hardware MAC in Room with a synthetic LAN-scanner MAC!
+                val effectiveMac = if (isSynthetic && !OfflineLanScanner.isSyntheticMac(savedNorm)) {
+                    savedNorm
+                } else {
+                    normMac
+                }
+                if (!savedNorm.equals(effectiveMac, ignoreCase = true) && savedNorm !in activeRealMacsInScan) {
+                    obsoleteMacs += savedNorm
+                }
+                recognizedKnownMacs += effectiveMac
+
+                val mergedCustomName = saved.customName.ifBlank { d.customName }
+                val savedCategory = runCatching { DeviceCategory.valueOf(saved.category) }.getOrDefault(d.category)
+                val mergedCategory = when {
+                    d.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                    savedCategory == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                    ClientDevice.matchesConsoleName(mergedCustomName) -> DeviceCategory.CONSOLE
+                    else -> if (d.category != DeviceCategory.UNKNOWN) d.category else savedCategory
+                }
+                d.copy(
+                    mac = effectiveMac,
+                    customName = mergedCustomName,
+                    category = mergedCategory,
+                    isTrusted = saved.isTrusted || d.isTrusted,
+                    isBlocked = saved.isBlocked || d.isBlocked,
+                    parentalGroup = saved.parentalGroup ?: d.parentalGroup,
+                    blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null
+                )
+            } else {
+                d.copy(mac = normMac)
+            }
+        }
+
+        // Keep any currently-paused devices visible even if the router omitted them from its active client table
+        val mergedMacsSet = mergedFetched.map { DeviceDeduplicator.normalizeMac(it.mac) }.toSet()
+        val missingBlockedDevices = knownList
+            .filter { entity ->
+                val norm = DeviceDeduplicator.normalizeMac(entity.mac)
+                entity.isBlocked && norm !in mergedMacsSet && norm !in obsoleteMacs
+            }
+            .map { it.toDomain().copy(isOnline = false, isBlocked = true) }
+
+        val mergedDevices = DeviceDeduplicator.deduplicate(mergedFetched + missingBlockedDevices)
+
+        if (obsoleteMacs.isNotEmpty()) {
+            db.deviceDao().deleteByMacs(obsoleteMacs.toList())
         }
 
         // Sync savedGroups dropdown list with any groups currently on devices
@@ -449,7 +626,7 @@ class RouterControlRepository(
             }
         }
 
-        // Detect new unknown devices AND any device joining/switching any of the user's networks
+        // Detect new unknown devices & new connections across the unified home network (Router + APs treated as one)
         val defaultNetworkLabel = gw.ssid.ifBlank { profile.wifiSsid }.ifBlank { profile.name }.ifBlank { "Wi-Fi" }
         val apNameByBssid = _accessPoints.value.associate { it.bssid.uppercase() to it.name.ifBlank { it.ssid }.ifBlank { defaultNetworkLabel } }
         val currentOnlineMacs = mutableSetOf<String>()
@@ -482,31 +659,9 @@ class RouterControlRepository(
                     severity = if (dev.isTrusted) AuditSeverity.INFO else AuditSeverity.WARNING
                 )
             }
-
-            // Also detect a device roaming/switching from one of your networks/APs to another
-            if (hasConnectionBaseline) {
-                mergedDevices.forEach { dev ->
-                    if (!dev.isOnline || dev.isBlocked) return@forEach
-                    if (gw.localIp.isNotBlank() && dev.ip == gw.localIp) return@forEach
-                    val normMac = DeviceDeduplicator.normalizeMac(dev.mac)
-                    if (normMac in notifiedThisCycle) return@forEach
-                    val netLabel = dev.connectedApBssid?.let { apNameByBssid[it.uppercase()] } ?: defaultNetworkLabel
-                    val prevNet = previousDeviceNetworkByMac[normMac]
-                    if (prevNet != null && !prevNet.equals(netLabel, ignoreCase = true)) {
-                        notifications.notifyDeviceConnected(
-                            mac = normMac,
-                            deviceName = dev.displayLabel,
-                            ip = dev.ip,
-                            networkName = netLabel,
-                            isTrusted = dev.isTrusted
-                        )
-                        notifiedThisCycle += normMac
-                    }
-                }
-            }
         }
 
-        val newUnknowns = anomalyDetector.detectNewUnknownDevices(knownByMac.keys, mergedDevices)
+        val newUnknowns = anomalyDetector.detectNewUnknownDevices(recognizedKnownMacs, mergedDevices)
         newUnknowns.forEach { intruder ->
             val normMac = DeviceDeduplicator.normalizeMac(intruder.mac)
             if (normMac !in notifiedThisCycle) {
@@ -685,6 +840,37 @@ class RouterControlRepository(
     suspend fun toggleBlockDevice(mac: String, block: Boolean): DriverActionResult =
         if (block) pauseDevice(mac, durationMinutes = null) else resumeDevice(mac)
 
+    private suspend fun syncBlockOnAccessPoints(
+        profile: RouterProfile,
+        normMac: String,
+        block: Boolean
+    ): Boolean {
+        val targetDevice = _devices.value.firstOrNull { it.mac.equals(normMac, ignoreCase = true) }
+        val aps = _accessPoints.value.filter { ap ->
+            ap.ipAddress.isNotBlank() &&
+                ap.ipAddress != profile.gatewayIp &&
+                ap.driverType != RouterDriverType.GENERIC &&
+                ap.driverType != RouterDriverType.AUTO &&
+                (ap.useMainRouterCredentials || ap.encryptedPassword.isNotBlank()) &&
+                (!block || targetDevice?.connectedApBssid.isNullOrBlank() ||
+                    ap.bssid.equals(targetDevice?.connectedApBssid, ignoreCase = true))
+        }
+        if (aps.isEmpty()) return false
+        var anySucceeded = false
+        for (ap in aps) {
+            val user = if (ap.useMainRouterCredentials) crypto.decrypt(profile.encryptedUsername) else crypto.decrypt(ap.encryptedUsername)
+            val pass = if (ap.useMainRouterCredentials) crypto.decrypt(profile.encryptedPassword) else crypto.decrypt(ap.encryptedPassword)
+            val apDriver = driverRegistry.getDriver(ap.driverType)
+            val apCreds = RouterCredentials("http://${ap.ipAddress}", user, pass, isLocal = true)
+            val apRes = runCatching {
+                if (apDriver.type != RouterDriverType.WE_HUAWEI) apDriver.login(apCreds)
+                if (block) apDriver.blockDevice(apCreds, normMac) else apDriver.unblockDevice(apCreds, normMac)
+            }.getOrNull()
+            if (apRes?.success == true) anySucceeded = true
+        }
+        return anySucceeded
+    }
+
     suspend fun pauseDevice(mac: String, durationMinutes: Int?): DriverActionResult {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         if (OfflineLanScanner.isSyntheticMac(normMac)) {
@@ -697,7 +883,13 @@ class RouterControlRepository(
         if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
             driver.login(creds)
         }
-        val res = driver.blockDevice(creds, normMac)
+        val mainRes = driver.blockDevice(creds, normMac)
+        val apSynced = syncBlockOnAccessPoints(profile, normMac, block = true)
+        val res = if (!mainRes.success && apSynced) {
+            DriverActionResult(true, "Blocked $normMac via Access Point")
+        } else {
+            mainRes
+        }
         val blockedUntil = if (durationMinutes != null && durationMinutes > 0) {
             System.currentTimeMillis() + durationMinutes * 60_000L
         } else {
@@ -759,7 +951,13 @@ class RouterControlRepository(
         if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
             driver.login(creds)
         }
-        val res = driver.unblockDevice(creds, normMac)
+        val mainRes = driver.unblockDevice(creds, normMac)
+        val apSynced = syncBlockOnAccessPoints(profile, normMac, block = false)
+        val res = if (!mainRes.success && apSynced) {
+            DriverActionResult(true, "Reconnected $normMac via Access Point")
+        } else {
+            mainRes
+        }
         val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel
             ?: db.deviceDao().findByMac(normMac)?.let { it.customName.ifBlank { it.hostname.ifBlank { normMac } } }
             ?: normMac
@@ -2001,6 +2199,22 @@ private fun ClientDevice.toEntity() = DeviceEntity(
     customName = customName,
     vendor = vendor,
     category = category.name,
+    isTrusted = isTrusted,
+    isBlocked = isBlocked,
+    totalConsumedGb = totalConsumedGb,
+    parentalGroup = parentalGroup,
+    blockedUntilMillis = blockedUntilMillis,
+    lastSeenMillis = lastSeenMillis
+)
+
+private fun DeviceEntity.toDomain() = ClientDevice(
+    mac = DeviceDeduplicator.normalizeMac(mac),
+    ip = ip,
+    hostname = hostname,
+    customName = customName,
+    vendor = vendor,
+    category = runCatching { DeviceCategory.valueOf(category) }.getOrDefault(DeviceCategory.UNKNOWN),
+    isOnline = false,
     isTrusted = isTrusted,
     isBlocked = isBlocked,
     totalConsumedGb = totalConsumedGb,

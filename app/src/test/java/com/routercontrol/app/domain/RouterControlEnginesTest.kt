@@ -780,4 +780,81 @@ class RouterControlEnginesTest {
         assertEquals(null, noneState.targetDeviceName)
         assertTrue(noneState.statusNoteAr.contains("لم يتم العثور"))
     }
+
+    @Test
+    fun deviceDeduplicator_unifiesRouterAndAccessPointRoamingDevices() {
+        // 1. Repeater/Extender WDS MAC-proxy translation: first 3 OUI bytes rewritten, last 3 bytes identical
+        val onMainRouterOffline = ClientDevice(
+            mac = "AA:BB:CC:11:22:33",
+            ip = "192.168.100.15",
+            hostname = "Galaxy-A54",
+            customName = "موبايل أحمد",
+            isOnline = false,
+            isTrusted = true,
+            parentalGroup = "Kids",
+            connectedApBssid = null
+        )
+        val onAccessPointOnline = ClientDevice(
+            mac = "D8:07:B6:11:22:33",
+            ip = "192.168.100.42",
+            hostname = "",
+            isOnline = true,
+            isTrusted = false,
+            connectedApBssid = "C0:25:E9:AA:BB:CC"
+        )
+        val proxyMerged = DeviceDeduplicator.deduplicate(listOf(onMainRouterOffline, onAccessPointOnline))
+        assertEquals(1, proxyMerged.size)
+        assertTrue(proxyMerged[0].isOnline)
+        assertEquals("موبايل أحمد", proxyMerged[0].customName)
+        assertTrue(proxyMerged[0].isTrusted)
+        assertEquals("Kids", proxyMerged[0].parentalGroup)
+        assertEquals("C0:25:E9:AA:BB:CC", proxyMerged[0].connectedApBssid)
+
+        // 2. Phone roaming Router SSID <-> AP SSID with two different Private/Randomized MACs & same specific hostname
+        val routerRandomMac = ClientDevice(
+            mac = "E2:56:00:98:AA:BB",
+            ip = "192.168.100.20",
+            hostname = "Mohamed-S24-Ultra",
+            customName = "تليفوني",
+            isOnline = true,
+            isTrusted = true,
+            lastSeenMillis = 1000L
+        )
+        val apRandomMac = ClientDevice(
+            mac = "DA:11:22:33:44:55",
+            ip = "192.168.100.55",
+            hostname = "Mohamed-S24-Ultra",
+            isOnline = true,
+            isTrusted = false,
+            connectedApBssid = "C0:25:E9:AA:BB:CC",
+            lastSeenMillis = 2000L
+        )
+        val roamMerged = DeviceDeduplicator.deduplicate(listOf(routerRandomMac, apRandomMac))
+        assertEquals(1, roamMerged.size)
+        assertEquals("تليفوني", roamMerged[0].customName)
+        assertTrue(roamMerged[0].isTrusted)
+        assertEquals("C0:25:E9:AA:BB:CC", roamMerged[0].connectedApBssid)
+
+        // 3. Roaming back from AP (offline) to Main Router (online) clears stale AP BSSID
+        val backOnRouter = ClientDevice(
+            mac = "AA:BB:CC:11:22:33",
+            ip = "192.168.100.15",
+            hostname = "Galaxy-A54",
+            isOnline = true,
+            connectedApBssid = null
+        )
+        val staleOnAp = onAccessPointOnline.copy(isOnline = false)
+        val backMerged = DeviceDeduplicator.deduplicate(listOf(staleOnAp, backOnRouter))
+        assertEquals(1, backMerged.size)
+        assertEquals(null, backMerged[0].connectedApBssid)
+
+        // 4. Safety: two genuinely different devices with generic names or conflicting specific hostnames NEVER collapse
+        val phone1 = ClientDevice(mac = "E2:11:22:33:44:55", ip = "192.168.100.60", hostname = "iPhone", isOnline = true)
+        val phone2 = ClientDevice(mac = "E6:66:77:88:99:00", ip = "192.168.100.61", hostname = "iPhone", isOnline = true)
+        assertEquals(2, DeviceDeduplicator.deduplicate(listOf(phone1, phone2)).size)
+
+        val conflict1 = ClientDevice(mac = "AA:BB:CC:99:88:77", ip = "192.168.100.70", hostname = "Ahmed-Laptop", isOnline = true)
+        val conflict2 = ClientDevice(mac = "D8:07:B6:99:88:77", ip = "192.168.100.71", hostname = "Sara-Laptop", isOnline = true)
+        assertEquals(2, DeviceDeduplicator.deduplicate(listOf(conflict1, conflict2)).size)
+    }
 }

@@ -41,6 +41,33 @@ object DeviceDeduplicator {
     }
 
     /**
+     * Returns the lower 3 hardware octets (`XX:YY:ZZ`) of a real MAC address.
+     * Used to recognize WDS / range-extender / repeater MAC-proxy translation where the AP
+     * rewrites the first 3 OUI bytes while preserving the client's last 3 bytes.
+     */
+    fun macSuffix(rawMac: String): String {
+        val norm = normalizeMac(rawMac)
+        if (OfflineLanScanner.isSyntheticMac(norm)) return ""
+        val parts = norm.split(":")
+        if (parts.size != 6 || parts.any { it.length != 2 || it.toIntOrNull(16) == null }) return ""
+        val suffix = parts.drop(3).joinToString(":")
+        if (suffix == "00:00:00" || suffix == "FF:FF:FF") return ""
+        return suffix
+    }
+
+    /**
+     * Returns true if [rawMac] is a real (non-synthetic) locally-administered / randomized Wi-Fi MAC
+     * (IEEE 802 bit 1 of the first octet set), such as Android/iOS Private Wi-Fi Addresses generated
+     * per SSID when a phone roams between a main router and an access point.
+     */
+    fun isRandomizedMac(rawMac: String): Boolean {
+        val norm = normalizeMac(rawMac)
+        if (OfflineLanScanner.isSyntheticMac(norm)) return false
+        val firstOctet = norm.substringBefore(':').toIntOrNull(16) ?: return false
+        return (firstOctet and 0x02) != 0
+    }
+
+    /**
      * Returns true only when [name] is specific enough to identify a single device across an
      * IP change (e.g. `DESKTOP-MADA`, `Mohamed-iPhone`, `Galaxy-S24-Ultra`), excluding generic
      * vendor/category labels (`iPhone`, `Windows PC`, `Wi-Fi Device`, `android-xxxx`).
@@ -54,13 +81,13 @@ object DeviceDeduplicator {
     }
 
     /**
-     * Deduplicates [devices] in three safe passes:
+     * Deduplicates [devices] in three safe passes for a unified Router + Access Points network:
      * 1. Exact normalized MAC match (collapses same-MAC entries with old & new IPs).
-     * 2. Exact valid IP match (collapses synthetic+real MACs on the same IP, or stale Offline
-     *    leases sharing an IP with an active Online device).
-     * 3. Same specific hostname / customName across an IP change when either entry uses a
-     *    synthetic MAC or when one entry is Offline (stale lease) and the other is Online.
-     *    Never collapses two simultaneously-Online devices that have distinct real MACs and IPs.
+     * 2. Exact valid IP match (collapses synthetic+real MACs, AP MAC-proxy translations, or stale
+     *    Offline leases sharing an IP with an active Online device).
+     * 3. Roaming identity match across different IPs/MACs: collapses synthetic ghosts, stale Offline
+     *    leases, WDS/repeater MAC-proxy pairs (identical last 3 MAC octets), and Private/Randomized
+     *    Wi-Fi MAC pairs sharing the same specific device hostname when roaming between Router & AP.
      */
     fun deduplicate(devices: List<ClientDevice>): List<ClientDevice> {
         if (devices.isEmpty()) return emptyList()
@@ -101,7 +128,7 @@ object DeviceDeduplicator {
                     existing.isOnline != dev.isOnline -> {
                         val online = if (dev.isOnline) dev else existing
                         val offline = if (dev.isOnline) existing else dev
-                        val sameIdentity = sharesSpecificIdentity(online, offline)
+                        val sameIdentity = sharesRoamingIdentity(online, offline)
                         afterIpPass[existingIdx] = if (sameIdentity) {
                             mergeDevices(online, offline)
                         } else {
@@ -110,15 +137,15 @@ object DeviceDeduplicator {
                     }
                     // Both Offline on the same IP: keep the newer/richer entry
                     !existing.isOnline && !dev.isOnline -> {
-                        afterIpPass[existingIdx] = if (sharesSpecificIdentity(existing, dev)) {
+                        afterIpPass[existingIdx] = if (sharesRoamingIdentity(existing, dev)) {
                             mergeDevices(existing, dev)
                         } else {
                             pickPrimary(existing, dev)
                         }
                     }
-                    // Both Online with distinct real MACs on the same IP (rare bridge/proxy case)
+                    // Both Online with distinct real MACs on the same IP (bridge/AP proxy/roam case)
                     else -> {
-                        if (sharesSpecificIdentity(existing, dev)) {
+                        if (sharesRoamingIdentity(existing, dev)) {
                             afterIpPass[existingIdx] = mergeDevices(existing, dev)
                         } else {
                             afterIpPass.add(dev)
@@ -128,7 +155,7 @@ object DeviceDeduplicator {
             }
         }
 
-        // Pass 3: Collapse devices that changed IP (leaving a synthetic or stale Offline ghost)
+        // Pass 3: Collapse devices that roamed across Router <-> AP or changed IP
         val result = mutableListOf<ClientDevice>()
         for (dev in afterIpPass) {
             val matchIdx = result.indexOfFirst { existing ->
@@ -165,6 +192,12 @@ object DeviceDeduplicator {
             else -> primary.signalDbm ?: secondary.signalDbm
         }
 
+        val mergedApBssid = when {
+            primary.isOnline && !secondary.isOnline -> primary.connectedApBssid
+            secondary.isOnline && !primary.isOnline -> secondary.connectedApBssid
+            else -> primary.connectedApBssid ?: secondary.connectedApBssid
+        }
+
         val mergedIsBlocked = primary.isBlocked || secondary.isBlocked
         val mergedBlockedUntil = when {
             !mergedIsBlocked -> null
@@ -183,7 +216,7 @@ object DeviceDeduplicator {
             category = if (primary.category != DeviceCategory.UNKNOWN) primary.category else secondary.category,
             band = pickBestBand(primary.band, secondary.band),
             signalDbm = mergedSignal,
-            connectedApBssid = primary.connectedApBssid ?: secondary.connectedApBssid,
+            connectedApBssid = mergedApBssid,
             downloadMbps = maxOf(primary.downloadMbps, secondary.downloadMbps),
             uploadMbps = maxOf(primary.uploadMbps, secondary.uploadMbps),
             totalConsumedGb = maxOf(primary.totalConsumedGb, secondary.totalConsumedGb),
@@ -196,14 +229,45 @@ object DeviceDeduplicator {
         )
     }
 
+    fun isMacProxyMatch(a: ClientDevice, b: ClientDevice): Boolean {
+        val sufA = macSuffix(a.mac)
+        if (sufA.isBlank()) return false
+        val sufB = macSuffix(b.mac)
+        if (sufA != sufB) return false
+        return !hasConflictingSpecificIdentity(a, b)
+    }
+
+    fun sharesRoamingIdentity(a: ClientDevice, b: ClientDevice): Boolean =
+        sharesSpecificIdentity(a, b) || isMacProxyMatch(a, b)
+
+    private fun hasConflictingSpecificIdentity(a: ClientDevice, b: ClientDevice): Boolean {
+        val customA = a.customName.trim()
+        val customB = b.customName.trim()
+        if (customA.isNotBlank() && customB.isNotBlank() && !customA.equals(customB, ignoreCase = true)) {
+            return true
+        }
+        val hostA = a.hostname.trim()
+        val hostB = b.hostname.trim()
+        if (isSpecificHostname(hostA) && isSpecificHostname(hostB) && !hostA.equals(hostB, ignoreCase = true)) {
+            return true
+        }
+        return false
+    }
+
     private fun canCollapseAcrossDifferentIps(a: ClientDevice, b: ClientDevice): Boolean {
-        if (!sharesSpecificIdentity(a, b)) return false
+        if (!sharesRoamingIdentity(a, b)) return false
         val eitherSynthetic = OfflineLanScanner.isSyntheticMac(a.mac) ||
             OfflineLanScanner.isSyntheticMac(b.mac)
         if (eitherSynthetic) return true
-        // If both have distinct real MACs and different IPs, only collapse when one is a stale
-        // Offline lease left behind after the device reconnected with a new IP / randomized MAC.
-        return a.isOnline != b.isOnline
+        // Repeater / WDS MAC-proxy translation: same hardware last-3 octets
+        if (isMacProxyMatch(a, b)) return true
+        // Stale Offline lease left behind after the device roamed to another node or renewed IP
+        if (a.isOnline != b.isOnline) return true
+        // Phone using Private/Randomized Wi-Fi MACs across Router SSID <-> AP SSID with identical specific hostname
+        if (sharesSpecificIdentity(a, b) && (isRandomizedMac(a.mac) || isRandomizedMac(b.mac))) {
+            return true
+        }
+        return false
     }
 
     private fun sharesSpecificIdentity(a: ClientDevice, b: ClientDevice): Boolean {

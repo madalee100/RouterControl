@@ -196,6 +196,7 @@ private fun RouterControlRootScaffold(
     val isSpeedTesting by repo.isSpeedTesting.collectAsState()
     val speedHistory by repo.speedHistory.collectAsState()
     val devices by repo.devices.collectAsState()
+    val isScanningDevices by repo.isScanningDevices.collectAsState()
     val accessPoints by repo.accessPoints.collectAsState()
     val routerConfig by repo.routerConfig.collectAsState()
     val auditReport by repo.auditReport.collectAsState()
@@ -306,6 +307,11 @@ private fun RouterControlRootScaffold(
                     devices = devices,
                     savedGroups = savedGroups,
                     pausedGroups = pausedGroups,
+                    isScanning = isScanningDevices,
+                    apNameByBssid = remember(accessPoints) {
+                        accessPoints.associate { it.bssid.uppercase() to it.name.ifBlank { it.ssid }.ifBlank { it.ipAddress } }
+                    },
+                    onScanDevices = { scope.launch(Dispatchers.IO) { repo.scanDevicesUnified() } },
                     onPauseDevice = { mac, mins -> scope.launch { repo.pauseDevice(mac, mins) } },
                     onResumeDevice = { mac -> scope.launch { repo.resumeDevice(mac) } },
                     onTrustDevice = { mac -> scope.launch { repo.trustDevice(mac) } },

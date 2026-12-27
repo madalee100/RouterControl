@@ -87,6 +87,7 @@ class OfflineLanScanner {
                         hostname = displayHost,
                         vendor = vendor,
                         category = category,
+                        band = "Wi-Fi",
                         isOnline = true,
                         lastSeenMillis = System.currentTimeMillis()
                     )
