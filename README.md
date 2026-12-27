@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.0` (Build `7` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.1` (Build `8` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.0`:**
-> - **Upgraded Smart Home Integration Center (`SmartHomeScreen`):**
-> - Fixed Android LAN discovery for **Amazon Alexa** by acquiring `WifiManager.MulticastLock` + running `RouterMonitorService` Foreground Service when the Local Smart Bridge is enabled, plus a direct **Open Alexa App** button and live bridge IP:Port status.
-> - Added **Google Home & Google Assistant** dynamic shortcut publisher (`GoogleHomeShortcutPublisher`) with 1-tap **Sync Shortcuts** and **Open Google Home App** buttons.
-> - Added interactive **Exposed Smart Devices** live test toggles inside the Smart Home screen (Router Restart, Home Wi-Fi, Guest Wi-Fi, 4 Smart Modes, Family Shield, and every discovered Access Point).
+> **What's New in `v1.3.1`:**
+> - **Native Huawei EchoLife HG8145V5 (GPON / Fiber ONT) Support (`WeHuaweiDriver`):**
+> - Added full native Huawei ONT web protocol (`/asp/GetRandCount.asp`, `/login.cgi` with Base64 password + `x.X_HW_Token`, `/html/bbsp/common/GetLanUserDevInfo.asp` with `\xHH` JS hex unescaping for real device hostnames & MACs, `/html/ssmp/reset/set.cgi` `ResetBoard` 1-tap reboot, MAC filtering, and Family DNS).
+> - **Router Reboot & Auto-Detection (`GenericRouterDriver` fallback):**
+> - Fixed `AUTO` / `GENERIC` profiles failing reboot with a dead-end `"Open router admin WebView to reboot"` snackbar and starting a false reboot countdown.
 <!-- AUTO-SYNC:END -->
 
 ---
