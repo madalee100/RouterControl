@@ -634,7 +634,32 @@ class RouterControlEnginesTest {
         val noiseState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(jsNoiseHtml)
         assertFalse(noiseState.enabled)
         assertFalse(noiseState.isWhitelistMode)
+        assertTrue(noiseState.isConfirmedBlacklist)
         assertEquals("0", noiseState.modeRaw)
+
+        // Ensure enableWlanMacFilter, stWMacFilter, and unquoted Mode=1 are parsed cleanly,
+        // and unknown/empty modeRaw is NEVER treated as confirmed blacklist!
+        val altWlanHtml = """
+            var enableWlanMacFilter = '1';
+            var Mode = 1;
+            var MacFilter = new Array(
+                new stWMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.1","SSID1","Phone","E2:56:00:98:AA:BB"),
+                null
+            );
+        """.trimIndent()
+        val altState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(altWlanHtml)
+        assertTrue(altState.hasStateVars)
+        assertTrue(altState.enabled)
+        assertTrue(altState.isWhitelistMode)
+        assertFalse(altState.isConfirmedBlacklist)
+        assertEquals(1, altState.entries.size)
+        assertEquals("E2:56:00:98:AA:BB", altState.entries[0].mac)
+        assertEquals("SSID-1", altState.entries[0].ssid)
+
+        val unknownModeState = WeHuaweiDriver.parseHuaweiOntMacFilterPage("var enableFilter = '0';")
+        assertTrue(unknownModeState.hasStateVars)
+        assertFalse(unknownModeState.isWhitelistMode)
+        assertFalse(unknownModeState.isConfirmedBlacklist)
     }
 
     @Test

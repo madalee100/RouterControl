@@ -742,6 +742,11 @@ class WeHuaweiDriver(
         }
     }.getOrDefault(false)
 
+    private data class OntFilterAttempt(
+        val outcome: OntFilterOutcome,
+        val diag: String = ""
+    )
+
     private fun applyOntFilterBlock(
         base: String,
         page: String,
@@ -751,18 +756,25 @@ class WeHuaweiDriver(
         isWifi: Boolean,
         normalizedMac: String,
         credentials: RouterCredentials
-    ): OntFilterOutcome {
+    ): OntFilterAttempt {
         var html = fetchOntPageAuthenticated(base, page, credentials)
-        if (html.isBlank()) return OntFilterOutcome.UNAVAILABLE
+        if (html.isBlank()) return OntFilterAttempt(OntFilterOutcome.UNAVAILABLE, "page=empty")
         var state = parseHuaweiOntMacFilterPage(html)
-        if (!state.hasStateVars && state.token.isBlank()) return OntFilterOutcome.UNAVAILABLE
+        if (!state.hasStateVars && state.token.isBlank()) {
+            return OntFilterAttempt(OntFilterOutcome.UNAVAILABLE, "no_vars")
+        }
 
-        // Only refuse if Whitelist (Allow-list) is CURRENTLY ACTIVE (enabled == true).
-        // On many WE Huawei ONTs, Mode defaults to '1' while the filter is OFF (enableFilter == '0').
-        if (state.enabled && state.isWhitelistMode) return OntFilterOutcome.WHITELIST_CONFLICT
+        // IRONCLAD SAFETY: Never modify a filter that is ALREADY enabled unless it is explicitly confirmed Blacklist ("0").
+        if (state.enabled && !state.isConfirmedBlacklist) {
+            return OntFilterAttempt(
+                OntFilterOutcome.WHITELIST_CONFLICT,
+                "en=1,mode=${state.modeRaw.ifBlank { "?" }}"
+            )
+        }
 
-        // 0. If the filter is currently OFF and its unused policy is '1' (Whitelist), switch policy to Blacklist ('0') FIRST!
-        if (!state.enabled && state.isWhitelistMode) {
+        // 0. If the filter is OFF and NOT confirmed Blacklist ("0"), switch Policy to Blacklist ("0") ALONE first.
+        //    NEVER send Right=1 until a fresh read-back explicitly confirms modeRaw == "0"!
+        if (!state.enabled && !state.isConfirmedBlacklist) {
             val policyToken = state.token.ifBlank { fetchOntPageToken(base, page) }
             if (policyToken.isNotBlank()) {
                 postOntCgi(
@@ -775,36 +787,11 @@ class WeHuaweiDriver(
                 html = fetchOntPageAuthenticated(base, page, credentials)
                 state = parseHuaweiOntMacFilterPage(html)
             }
-            // Some firmwares only accept policy change together with enabling Right=1
-            if (state.isWhitelistMode) {
-                val combinedToken = state.token.ifBlank { fetchOntPageToken(base, page) }
-                if (combinedToken.isNotBlank()) {
-                    postOntCgi(
-                        base = base,
-                        page = page,
-                        cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
-                        fields = listOf("x.$policyParam" to "0", "x.$rightParam" to "1"),
-                        token = combinedToken
-                    )
-                    html = fetchOntPageAuthenticated(base, page, credentials)
-                    state = parseHuaweiOntMacFilterPage(html)
-                }
-            }
-            // Safety guard: never leave an accidentally enabled Whitelist filter turned on!
-            if (state.isWhitelistMode) {
-                if (state.enabled) {
-                    val rollbackToken = state.token.ifBlank { fetchOntPageToken(base, page) }
-                    if (rollbackToken.isNotBlank()) {
-                        postOntCgi(
-                            base = base,
-                            page = page,
-                            cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
-                            fields = listOf("x.$rightParam" to "0"),
-                            token = rollbackToken
-                        )
-                    }
-                }
-                return OntFilterOutcome.WHITELIST_CONFLICT
+            if (!state.isConfirmedBlacklist) {
+                return OntFilterAttempt(
+                    OntFilterOutcome.WHITELIST_CONFLICT,
+                    "policy_not_blacklist(en=${if (state.enabled) 1 else 0},mode=${state.modeRaw.ifBlank { "?" }})"
+                )
             }
         }
 
@@ -818,44 +805,52 @@ class WeHuaweiDriver(
                 }
                 if (alreadyOnSsid) continue
 
-                val token = state.token.ifBlank { fetchOntPageToken(base, page) }
-                if (token.isBlank()) break
-                postOntCgi(
-                    base = base,
-                    page = page,
-                    cgiAction = "add.cgi?x=$objectDomain",
-                    fields = listOf(
-                        "x.SourceMACAddress" to normalizedMac,
-                        "x.SSIDName" to ssid,
-                        "x.DeviceName" to "RouterControl",
-                        "x.Enable" to "1"
-                    ),
-                    token = token
-                )
-                html = fetchOntPageAuthenticated(base, page, credentials)
-                state = parseHuaweiOntMacFilterPage(html)
-
-                // Fallback for older ONT firmwares that reject extra DeviceName/Enable fields
-                val savedOnSsid = state.entries.any { entry ->
-                    entry.mac == normalizedMac &&
-                        (entry.ssid.equals(ssid, ignoreCase = true) || entry.ssid.isBlank())
-                }
-                if (!savedOnSsid) {
-                    val retryToken = state.token.ifBlank { fetchOntPageToken(base, page) }
-                    if (retryToken.isNotBlank()) {
-                        postOntCgi(
-                            base = base,
-                            page = page,
-                            cgiAction = "add.cgi?x=$objectDomain",
-                            fields = listOf(
-                                "x.SourceMACAddress" to normalizedMac,
-                                "x.SSIDName" to ssid
-                            ),
-                            token = retryToken
+                val altSsidNoHyphen = ssid.replace("-", "")
+                val attempts = buildList<List<Pair<String, String>>> {
+                    add(
+                        listOf(
+                            "x.SourceMACAddress" to normalizedMac,
+                            "x.SSIDName" to ssid,
+                            "x.DeviceName" to "RouterControl",
+                            "x.Enable" to "1"
                         )
-                        html = fetchOntPageAuthenticated(base, page, credentials)
-                        state = parseHuaweiOntMacFilterPage(html)
+                    )
+                    add(
+                        listOf(
+                            "x.SourceMACAddress" to normalizedMac,
+                            "x.SSIDName" to ssid
+                        )
+                    )
+                    if (altSsidNoHyphen != ssid) {
+                        add(
+                            listOf(
+                                "x.SourceMACAddress" to normalizedMac,
+                                "x.SSIDName" to altSsidNoHyphen,
+                                "x.Enable" to "1"
+                            )
+                        )
                     }
+                }
+
+                for (fields in attempts) {
+                    val token = state.token.ifBlank { fetchOntPageToken(base, page) }
+                    if (token.isBlank()) break
+                    postOntCgi(
+                        base = base,
+                        page = page,
+                        cgiAction = "add.cgi?x=$objectDomain",
+                        fields = fields,
+                        token = token
+                    )
+                    html = fetchOntPageAuthenticated(base, page, credentials)
+                    state = parseHuaweiOntMacFilterPage(html)
+                    val savedOnSsid = state.entries.any { entry ->
+                        entry.mac == normalizedMac &&
+                            (entry.ssid.equals(ssid, ignoreCase = true) ||
+                                entry.ssid.equals(altSsidNoHyphen, ignoreCase = true) ||
+                                entry.ssid.isBlank())
+                    }
+                    if (savedOnSsid) break
                 }
             }
         } else {
@@ -876,46 +871,49 @@ class WeHuaweiDriver(
             }
         }
 
-        // 2. Enable the global MAC filter switch (in Blacklist mode = 0) so the router actually enforces rules!
-        if (!state.enabled && !state.isWhitelistMode) {
+        // 2. Enable the global MAC filter switch ONLY when confirmed Blacklist ("0") AND MAC rule was saved!
+        val macSavedBeforeEnable = state.entries.any { it.mac == normalizedMac }
+        if (!state.enabled && state.isConfirmedBlacklist && macSavedBeforeEnable) {
             val enableToken = state.token.ifBlank { fetchOntPageToken(base, page) }
             if (enableToken.isNotBlank()) {
-                val enableFields = if (state.modeRaw == "0") {
-                    listOf("x.$rightParam" to "1")
-                } else {
-                    listOf("x.$rightParam" to "1", "x.$policyParam" to "0")
-                }
                 postOntCgi(
                     base = base,
                     page = page,
                     cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
-                    fields = enableFields,
+                    fields = listOf("x.$rightParam" to "1"),
                     token = enableToken
                 )
                 html = fetchOntPageAuthenticated(base, page, credentials)
                 state = parseHuaweiOntMacFilterPage(html)
-
-                // Retry with rightParam alone if combined set.cgi wasn't accepted
-                if (!state.enabled && !state.isWhitelistMode && enableFields.size > 1) {
-                    val retryToken = state.token.ifBlank { fetchOntPageToken(base, page) }
-                    if (retryToken.isNotBlank()) {
-                        postOntCgi(
-                            base = base,
-                            page = page,
-                            cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
-                            fields = listOf("x.$rightParam" to "1"),
-                            token = retryToken
-                        )
-                        html = fetchOntPageAuthenticated(base, page, credentials)
-                        state = parseHuaweiOntMacFilterPage(html)
-                    }
-                }
             }
         }
 
-        // 3. Ground-truth read-back verification: filter MUST be enabled in Blacklist mode AND MAC MUST be in the table
+        // Safety rollback: never leave the filter enabled if mode is not confirmed Blacklist ("0")
+        if (state.enabled && !state.isConfirmedBlacklist) {
+            val rollbackToken = state.token.ifBlank { fetchOntPageToken(base, page) }
+            if (rollbackToken.isNotBlank()) {
+                postOntCgi(
+                    base = base,
+                    page = page,
+                    cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
+                    fields = listOf("x.$rightParam" to "0"),
+                    token = rollbackToken
+                )
+            }
+            return OntFilterAttempt(
+                OntFilterOutcome.WHITELIST_CONFLICT,
+                "rollback(en=1,mode=${state.modeRaw.ifBlank { "?" }})"
+            )
+        }
+
+        // 3. Ground-truth read-back verification: filter MUST be enabled in Blacklist ("0") AND MAC MUST be in the table
         val macSaved = state.entries.any { it.mac == normalizedMac }
-        return if (state.enabled && !state.isWhitelistMode && macSaved) OntFilterOutcome.APPLIED else OntFilterOutcome.FAILED
+        val diag = "en=${if (state.enabled) 1 else 0},mode=${state.modeRaw.ifBlank { "?" }},saved=$macSaved,rules=${state.entries.size}"
+        return if (state.enabled && state.isConfirmedBlacklist && macSaved) {
+            OntFilterAttempt(OntFilterOutcome.APPLIED, diag)
+        } else {
+            OntFilterAttempt(OntFilterOutcome.FAILED, diag)
+        }
     }
 
     private fun applyOntFilterUnblock(
@@ -977,8 +975,8 @@ class WeHuaweiDriver(
             return OntFilterOutcome.FAILED
         }
 
-        // Cleanly disable the filter switch when the blacklist is now completely empty
-        if (state.enabled && !state.isWhitelistMode && state.entries.isEmpty()) {
+        // Cleanly disable the filter switch when no blocked MACs remain
+        if (state.enabled && state.entries.isEmpty()) {
             val offToken = state.token.ifBlank { fetchOntPageToken(base, page) }
             if (offToken.isNotBlank()) {
                 postOntCgi(
@@ -1007,50 +1005,61 @@ class WeHuaweiDriver(
         val lanDomain = "InternetGatewayDevice.X_HW_Security.MacFilter"
 
         if (block) {
-            val wifiOutcome = applyOntFilterBlock(
-                base = base,
-                page = wifiPage,
-                objectDomain = wifiDomain,
-                rightParam = "WlanMacFilterRight",
-                policyParam = "WlanMacFilterPolicy",
-                isWifi = true,
-                normalizedMac = normalizedMac,
-                credentials = credentials
-            )
-            val lanOutcome = applyOntFilterBlock(
-                base = base,
-                page = lanPage,
-                objectDomain = lanDomain,
-                rightParam = "MacFilterRight",
-                policyParam = "MacFilterPolicy",
-                isWifi = false,
-                normalizedMac = normalizedMac,
-                credentials = credentials
-            )
-
-            val appliedScopes = buildList {
-                if (wifiOutcome == OntFilterOutcome.APPLIED) add("Wi-Fi")
-                if (lanOutcome == OntFilterOutcome.APPLIED) add("LAN")
+            // Check whether the target device is connected via Wired Ethernet (LAN) or Wi-Fi (SSID).
+            // NEVER touch the LAN Ethernet filter (macfilter.asp) for a Wi-Fi client — doing so cannot block Wi-Fi
+            // and risks interrupting wired LAN devices (e.g. satellite receivers / smart TVs on LAN1-LAN4).
+            var ontDevices = fetchOntDevices(base)
+            if (ontDevices.isEmpty() && credentials.password.isNotBlank() && loginOnt(credentials).success) {
+                ontDevices = fetchOntDevices(base)
             }
-            if (appliedScopes.isNotEmpty()) {
-                return@runCatching DriverActionResult(
-                    success = true,
-                    message = "Blocked $normalizedMac on Huawei ONT (${appliedScopes.joinToString(" + ")} filter enabled)"
+            val matchedDevice = ontDevices.firstOrNull {
+                DeviceDeduplicator.normalizeMac(it.mac) == normalizedMac
+            }
+            val isWiredLanDevice = matchedDevice?.band.equals("Ethernet", ignoreCase = true)
+
+            val attempt = if (isWiredLanDevice) {
+                applyOntFilterBlock(
+                    base = base,
+                    page = lanPage,
+                    objectDomain = lanDomain,
+                    rightParam = "MacFilterRight",
+                    policyParam = "MacFilterPolicy",
+                    isWifi = false,
+                    normalizedMac = normalizedMac,
+                    credentials = credentials
+                )
+            } else {
+                applyOntFilterBlock(
+                    base = base,
+                    page = wifiPage,
+                    objectDomain = wifiDomain,
+                    rightParam = "WlanMacFilterRight",
+                    policyParam = "WlanMacFilterPolicy",
+                    isWifi = true,
+                    normalizedMac = normalizedMac,
+                    credentials = credentials
                 )
             }
-            if (wifiOutcome == OntFilterOutcome.WHITELIST_CONFLICT || lanOutcome == OntFilterOutcome.WHITELIST_CONFLICT) {
-                return@runCatching DriverActionResult(
+
+            val scopeLabel = if (isWiredLanDevice) "LAN" else "Wi-Fi"
+            when (attempt.outcome) {
+                OntFilterOutcome.APPLIED -> DriverActionResult(
+                    success = true,
+                    message = "Blocked $normalizedMac on Huawei ONT ($scopeLabel filter active)"
+                )
+                OntFilterOutcome.WHITELIST_CONFLICT -> DriverActionResult(
                     success = false,
-                    message = "Router MAC filter is in Whitelist (Allow-list) mode — switch to Blacklist in router admin WebView",
+                    message = "Router $scopeLabel MAC filter is not in Blacklist mode (${attempt.diag}) — switch to Blacklist in router admin WebView",
+                    fallbackRequired = true
+                )
+                else -> DriverActionResult(
+                    success = false,
+                    message = "Router did not confirm $scopeLabel MAC block for $normalizedMac (${attempt.diag}) — opening router admin WebView",
                     fallbackRequired = true
                 )
             }
-            DriverActionResult(
-                success = false,
-                message = "Router did not confirm MAC filter block for $normalizedMac — opening router admin WebView",
-                fallbackRequired = true
-            )
         } else {
+            // Unblock checks BOTH Wi-Fi and LAN filter tables so any previous rule is always cleanly removed
             val wifiOutcome = applyOntFilterUnblock(
                 base = base,
                 page = wifiPage,
@@ -1250,12 +1259,16 @@ class WeHuaweiDriver(
             val token: String,
             val ssids: List<String>,
             val entries: List<OntMacFilterEntry>
-        )
+        ) {
+            val isConfirmedBlacklist: Boolean
+                get() = modeRaw == "0"
+        }
 
         /**
          * Parses Huawei EchoLife ONT `wlanmacfilter.asp` or `macfilter.asp` HTML/JS into its full
-         * configuration state: global enable flag (`enableFilter`), filter policy (`Mode` 0=Blacklist, 1=Whitelist),
-         * available Wi-Fi SSIDs (`SSID-1`, `SSID-5`, ...), one-time `hwonttoken`, and active `stMacFilter` rules.
+         * configuration state: global enable flag (`enableFilter` / `enableWlanMacFilter`),
+         * filter policy (`Mode` 0=Blacklist, 1=Whitelist), available Wi-Fi SSIDs (`SSID-1`, `SSID-5`, ...),
+         * one-time `hwonttoken`, and active `stMacFilter` / `stWMacFilter` rules.
          */
         fun parseHuaweiOntMacFilterPage(rawHtml: String): OntMacFilterPageState {
             if (rawHtml.isBlank()) {
@@ -1270,22 +1283,22 @@ class WeHuaweiDriver(
                 )
             }
 
-            val enableVal = Regex("""\bvar\s+enableFilter\s*=\s*['"]([01])['"]""")
+            val enableVal = Regex("""\bvar\s+(?:enableWlanMacFilter|enableFilter)\s*=\s*['"]?([01])['"]?""")
                 .find(rawHtml)?.groupValues?.getOrNull(1)
                 ?: Regex(
-                    """\bvar\s+(?:enableFilter|(?:X_HW_)?WlanMacFilterRight|(?:X_HW_)?MacFilterRight|FilterEnable)\s*=\s*['"]([01])['"]""",
+                    """\bvar\s+(?:enableWlanMacFilter|enableFilter|(?:X_HW_)?WlanMacFilterRight|(?:X_HW_)?MacFilterRight|FilterEnable)\s*=\s*['"]?([01])['"]?""",
                     RegexOption.IGNORE_CASE
                 ).find(rawHtml)?.groupValues?.getOrNull(1)
 
-            val modeVal = Regex("""\bvar\s+Mode\s*=\s*['"]([01])['"]""")
+            val modeVal = Regex("""\bvar\s+Mode\s*=\s*['"]?([01])['"]?""")
                 .find(rawHtml)?.groupValues?.getOrNull(1)
                 ?: Regex(
-                    """\bvar\s+(?:FilterMode|(?:X_HW_)?WlanMacFilterPolicy|(?:X_HW_)?MacFilterPolicy)\s*=\s*['"]([01])['"]""",
+                    """\bvar\s+(?:FilterMode|(?:X_HW_)?WlanMacFilterPolicy|(?:X_HW_)?MacFilterPolicy|WlanMacFilterMode|MacFilterMode)\s*=\s*['"]?([01])['"]?""",
                     RegexOption.IGNORE_CASE
                 ).find(rawHtml)?.groupValues?.getOrNull(1).orEmpty()
 
             val entries = mutableListOf<OntMacFilterEntry>()
-            val calls = Regex("""new\s+stMacFilter\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawHtml)
+            val calls = Regex("""new\s+st(?:W|Wlan)?MacFilter\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawHtml)
             for (call in calls) {
                 val args = extractQuotedJsArgs(call.groupValues[1])
                 val domain = args.firstOrNull { it.startsWith("InternetGatewayDevice", ignoreCase = true) } ?: continue
@@ -1313,10 +1326,11 @@ class WeHuaweiDriver(
                     }
                 }
             }
-            Regex("""<option[^>]*value\s*=\s*["'](SSID-\d+)["']""", RegexOption.IGNORE_CASE)
+            Regex("""<option[^>]*value\s*=\s*["'](SSID-?\d+)["']""", RegexOption.IGNORE_CASE)
                 .findAll(rawHtml)
                 .forEach { m ->
-                    m.groupValues.getOrNull(1)?.uppercase()?.let { discoveredSsids += it }
+                    val raw = m.groupValues.getOrNull(1)?.uppercase() ?: return@forEach
+                    discoveredSsids += if (raw.startsWith("SSID-")) raw else "SSID-${raw.removePrefix("SSID")}"
                 }
 
             return OntMacFilterPageState(
