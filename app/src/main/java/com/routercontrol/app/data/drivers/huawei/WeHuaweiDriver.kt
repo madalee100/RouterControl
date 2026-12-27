@@ -128,12 +128,11 @@ class WeHuaweiDriver(
         val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
 
         if (useOnt) {
-            val ontDevices = fetchOntDevices(base)
-            if (ontDevices.isNotEmpty()) return@withContext ontDevices
-            if (credentials.password.isNotBlank() && loginOnt(credentials).success) {
-                val retry = fetchOntDevices(base)
-                if (retry.isNotEmpty()) return@withContext retry
+            var ontDevices = fetchOntDevices(base)
+            if (ontDevices == null && credentials.password.isNotBlank() && loginOnt(credentials).success) {
+                ontDevices = fetchOntDevices(base)
             }
+            if (ontDevices != null) return@withContext ontDevices
         } else {
             val endpoints = listOf("$base/api/system/HostInfo", "$base/api/ntwk/lanhost")
             for (url in endpoints) {
@@ -372,21 +371,48 @@ class WeHuaweiDriver(
         var rxBytes = 0L
         var txBytes = 0L
         if (useOnt) {
-            runCatching {
-                val html = fetchOntPageAuthenticated(base, "html/bbsp/waninfo/waninfo.asp", credentials)
-                val (rx, tx) = parseHuaweiOntWanBytes(html)
-                rxBytes = rx
-                txBytes = tx
-            }
-            if (rxBytes == 0L && txBytes == 0L) {
-                runCatching {
-                    val body = fetchOntPageAuthenticated(base, "html/bbsp/common/wan_list_info.asp", credentials)
-                    val (rx, tx) = parseHuaweiOntWanBytes(body)
+            val wanPages = listOf(
+                "html/bbsp/waninfo/wanstatistics.asp",
+                "html/bbsp/common/getwanstats.asp",
+                "html/bbsp/waninfo/waninfo.asp",
+                "html/bbsp/common/wan_list_info.asp",
+                "html/amp/ponstatistics/ponstatistics.asp"
+            )
+            for (page in wanPages) {
+                val (rx, tx) = runCatching {
+                    val html = fetchOntPageAuthenticated(base, page, credentials)
+                    parseHuaweiOntWanBytes(html)
+                }.getOrDefault(0L to 0L)
+                if (rx > 0L || tx > 0L) {
                     rxBytes = rx
                     txBytes = tx
+                    break
+                }
+            }
+            // Standard Huawei EchoLife ONTs (HG8145V5 / EG8145V5 / HG8145X6) expose cumulative
+            // byte counters on Eth Port Info (ethinfo.asp) + WLAN Info (wlaninfo.asp).
+            // LAN/WLAN TX (router -> clients) = internet download (WAN RX);
+            // LAN/WLAN RX (clients -> router) = internet upload (WAN TX).
+            if (rxBytes == 0L && txBytes == 0L) {
+                val ethStats = runCatching {
+                    val html = fetchOntPageAuthenticated(base, "html/amp/ethinfo/ethinfo.asp", credentials)
+                    parseHuaweiOntInterfaceStats(html)
+                }.getOrDefault(0L to 0L)
+                val wlanStats = runCatching {
+                    val html = fetchOntPageAuthenticated(base, "html/amp/wlaninfo/wlaninfo.asp", credentials)
+                    parseHuaweiOntInterfaceStats(html)
+                }.getOrDefault(0L to 0L)
+                val totalClientSideRx = ethStats.first + wlanStats.first
+                val totalClientSideTx = ethStats.second + wlanStats.second
+                if (totalClientSideRx > 0L || totalClientSideTx > 0L) {
+                    rxBytes = totalClientSideTx
+                    txBytes = totalClientSideRx
                 }
             }
         } else {
+            if (credentials.password.isNotBlank() && csrfToken.isBlank()) {
+                runCatching { loginVdslJson(credentials) }
+            }
             val urls = listOf(
                 "$base/api/monitoring/traffic-statistics",
                 "$base/api/ntwk/wanstats",
@@ -554,42 +580,318 @@ class WeHuaweiDriver(
                 return@runCatching DriverActionResult(false, "${auth.message} — opening WebView", fallbackRequired = true)
             }
         }
-        val page = "html/amp/wlanbasic/WlanBasic.asp"
-        val html = fetchOntPageAuthenticated(base, page, credentials)
-        val token = extractOntPageToken(html).ifBlank { fetchOntRandToken(base) }
-        if (token.isBlank()) {
-            return@runCatching DriverActionResult(false, "Could not read Huawei ONT token — open WebView", fallbackRequired = true)
+
+        // 1. Try dedicated Huawei ONT Guest Wi-Fi page first (HG8145V5 / EG8145V5 / HG8145X6)
+        val guestPages = listOf(
+            "html/amp/wlanbasic/WlanGuestWifi.asp",
+            "html/amp/wlanbasic/simplewificfg.asp"
+        )
+        for (guestPage in guestPages) {
+            val guestHtml = fetchOntPageAuthenticated(base, guestPage, credentials)
+            if (guestHtml.isBlank()) continue
+            val guestInfo = parseHuaweiOntGuestWifiPage(guestHtml)
+            if (!guestInfo.hasGuestSupport) continue
+            val guestToken = guestInfo.token.ifBlank { fetchOntRandToken(base) }
+            if (guestToken.isBlank()) continue
+
+            val guestDomain = guestInfo.guestDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi.1" }
+            val wlanDomain = guestInfo.wlanDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.WLANConfiguration.${guestInfo.wlanIndex}" }
+            val limitKbps = (maxSpeedMbps.coerceIn(1, 500) * 1024).toString()
+
+            val guestAttempts = if (enabled) {
+                listOf(
+                    Triple(
+                        "set.cgi?x=$guestDomain&y=$wlanDomain&z=$wlanDomain.PreSharedKey.1",
+                        listOf(
+                            "x.Enable" to "1",
+                            "x.UpRateLimit" to limitKbps,
+                            "x.DownRateLimit" to limitKbps,
+                            "y.Enable" to "1",
+                            "y.SSID" to ssid,
+                            "y.SSIDAdvertisementEnabled" to "1",
+                            "y.BeaconType" to "11i",
+                            "y.IEEE11iAuthenticationMode" to "PSKAuthentication",
+                            "y.IEEE11iEncryptionModes" to "AESEncryption",
+                            "z.PreSharedKey" to password
+                        ),
+                        false
+                    ),
+                    Triple(
+                        "set.cgi?x=$guestDomain&y=$wlanDomain&z=$wlanDomain.PreSharedKey.1",
+                        listOf(
+                            "x.Enable" to "1",
+                            "y.Enable" to "1",
+                            "y.SSID" to ssid,
+                            "y.BeaconType" to "WPAand11i",
+                            "y.X_HW_WPAand11iAuthenticationMode" to "PSKAuthentication",
+                            "y.X_HW_WPAand11iEncryptionModes" to "AESEncryption",
+                            "z.PreSharedKey" to password
+                        ),
+                        false
+                    ),
+                    Triple(
+                        "set.cgi?x=$guestDomain",
+                        listOf("x.Enable" to "1", "x.SSID" to ssid, "x.PreSharedKey" to password),
+                        false
+                    ),
+                    Triple(
+                        "add.cgi?x=InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi",
+                        listOf("x.Enable" to "1", "x.SSID" to ssid, "x.PreSharedKey" to password),
+                        false
+                    )
+                )
+            } else {
+                listOf(
+                    Triple("set.cgi?x=$guestDomain&y=$wlanDomain", listOf("x.Enable" to "0", "y.Enable" to "0"), false),
+                    Triple("set.cgi?x=$guestDomain", listOf("x.Enable" to "0"), false)
+                )
+            }
+
+            for ((cgiAction, fields, rootCgi) in guestAttempts) {
+                val freshToken = fetchOntPageToken(base, guestPage).ifBlank { guestToken }
+                if (freshToken.isBlank()) break
+                val ok = postOntCgi(
+                    base = base,
+                    page = guestPage,
+                    cgiAction = cgiAction,
+                    fields = fields,
+                    token = freshToken,
+                    useRootCgi = rootCgi
+                )
+                if (ok) {
+                    val verifyHtml = fetchOntPageAuthenticated(base, guestPage, credentials)
+                    val verified = parseHuaweiOntGuestWifiPage(verifyHtml)
+                    if (!enabled && !verified.enabled) {
+                        return@runCatching DriverActionResult(true, "Huawei ONT Guest Wi-Fi turned OFF")
+                    }
+                    if (enabled && (verified.enabled || verifyHtml.contains(ssid, ignoreCase = true))) {
+                        return@runCatching DriverActionResult(
+                            true,
+                            "Huawei ONT Guest Wi-Fi '$ssid' ON (limit $maxSpeedMbps Mbps)"
+                        )
+                    }
+                }
+            }
         }
-        // Secondary SSID (WLANConfiguration.2) is standard Guest Wi-Fi slot on HG8145V5/EG8145V5
-        val guestDomain = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.2"
-        val fields = listOf(
-            "x.Enable" to if (enabled) "1" else "0",
-            "x.SSID" to ssid,
-            "x.BeaconType" to "11i",
-            "x.IEEE11iAuthenticationMode" to "PSKAuthentication",
-            "x.IEEE11iEncryptionModes" to "AESEncryption",
-            "x.X_HW_WPAand11iAuthenticationMode" to "PSKAuthentication",
-            "x.X_HW_WPAand11iEncryptionModes" to "TKIPandAESEncryption",
-            "x.IsolationEnable" to if (clientIsolation) "1" else "0",
-            "k.PreSharedKey" to password
+
+        // 2. Standard Huawei ONT secondary SSID via WlanBasic.asp (never overwrites primary SSID-1 / SSID-5 or ISP hotspots)
+        val wlanPageCandidates = listOf(
+            "html/amp/wlanbasic/WlanBasic.asp?2G",
+            "html/amp/wlanbasic/WlanBasic.asp",
+            "html/amp/wlanbasic/wlanbasic.asp"
         )
-        val ok = postOntCgi(
-            base = base,
-            page = page,
-            cgiAction = "set.cgi?x=$guestDomain&k=$guestDomain.PreSharedKey.1",
-            fields = fields,
-            token = token
+        var activePage = "html/amp/wlanbasic/WlanBasic.asp"
+        var pageHtml = ""
+        for (candidate in wlanPageCandidates) {
+            val fetched = fetchOntPageAuthenticated(base, candidate, credentials)
+            if (fetched.isNotBlank()) {
+                activePage = candidate.substringBefore('?')
+                pageHtml = fetched
+                break
+            }
+        }
+        val wlanListHtml = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+        val existingWlans = parseHuaweiOntWlanEntries(wlanListHtml.ifBlank { pageHtml })
+        val ispIndices = parseHuaweiOntIspWlanIndices(wlanListHtml.ifBlank { pageHtml })
+
+        // Pick an existing secondary (non-primary, non-ISP) SSID slot if one already exists
+        var guestSlot = existingWlans.firstOrNull { w ->
+            w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.equals(ssid, ignoreCase = true)
+        } ?: existingWlans.firstOrNull { w ->
+            w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.contains("guest", ignoreCase = true)
+        } ?: existingWlans.firstOrNull { w ->
+            w.index in 2..4 && w.index !in ispIndices
+        }
+
+        if (!enabled) {
+            if (guestSlot == null) {
+                return@runCatching DriverActionResult(true, "Huawei ONT Guest SSID is already OFF")
+            }
+            for (useRootCgi in listOf(false, true)) {
+                val token = fetchOntPageToken(base, activePage).ifBlank { extractOntPageToken(pageHtml) }
+                    .ifBlank { fetchOntRandToken(base) }
+                if (token.isBlank()) break
+                val ok = postOntCgi(
+                    base = base,
+                    page = activePage,
+                    cgiAction = "set.cgi?x=${guestSlot.domain}",
+                    fields = listOf("x.Enable" to "0"),
+                    token = token,
+                    useRootCgi = useRootCgi
+                )
+                if (ok) {
+                    val after = parseHuaweiOntWlanEntries(fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials))
+                    val updated = after.firstOrNull { it.index == guestSlot.index }
+                    if (updated == null || !updated.enabled) {
+                        return@runCatching DriverActionResult(true, "Huawei ONT Guest SSID '${guestSlot.ssid}' turned OFF")
+                    }
+                }
+            }
+            return@runCatching DriverActionResult(
+                success = false,
+                message = "Could not disable Huawei ONT Guest SSID automatically — opening router admin WebView",
+                fallbackRequired = true
+            )
+        }
+
+        // Enabling Guest Wi-Fi: if no secondary SSID exists yet on this ONT, create one with add.cgi first!
+        if (guestSlot == null) {
+            val addAttempts = listOf(
+                Triple(
+                    "add.cgi?x=InternetGatewayDevice.LANDevice.1.WLANConfiguration",
+                    listOf(
+                        "x.Enable" to "1",
+                        "x.SSID" to ssid,
+                        "x.SSIDAdvertisementEnabled" to "1",
+                        "x.BeaconType" to "11i",
+                        "x.IEEE11iAuthenticationMode" to "PSKAuthentication",
+                        "x.IEEE11iEncryptionModes" to "AESEncryption",
+                        "x.X_HW_ServiceEnable" to "1",
+                        "x.X_HW_RFBand" to "2.4GHz"
+                    ),
+                    false
+                ),
+                Triple(
+                    "add.cgi?x=InternetGatewayDevice.LANDevice.1.WLANConfiguration",
+                    listOf(
+                        "x.Enable" to "1",
+                        "x.SSID" to ssid,
+                        "x.SSIDAdvertisementEnabled" to "1",
+                        "x.BeaconType" to "WPAand11i",
+                        "x.X_HW_WPAand11iAuthenticationMode" to "PSKAuthentication",
+                        "x.X_HW_WPAand11iEncryptionModes" to "TKIPandAESEncryption",
+                        "x.X_HW_ServiceEnable" to "1",
+                        "x.X_HW_RFBand" to "2.4GHz"
+                    ),
+                    false
+                ),
+                Triple(
+                    "add.cgi?x=InternetGatewayDevice.LANDevice.1.WLANConfiguration",
+                    listOf(
+                        "x.Enable" to "1",
+                        "x.SSID" to ssid,
+                        "x.SSIDAdvertisementEnabled" to "1"
+                    ),
+                    true
+                )
+            )
+            for ((cgiAction, fields, rootCgi) in addAttempts) {
+                val token = fetchOntPageToken(base, activePage).ifBlank { fetchOntRandToken(base) }
+                if (token.isBlank()) break
+                postOntCgi(
+                    base = base,
+                    page = activePage,
+                    cgiAction = cgiAction,
+                    fields = fields,
+                    token = token,
+                    useRootCgi = rootCgi
+                )
+                val refreshed = parseHuaweiOntWlanEntries(
+                    fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+                        .ifBlank { fetchOntPageAuthenticated(base, activePage, credentials) }
+                )
+                guestSlot = refreshed.firstOrNull { w ->
+                    w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.equals(ssid, ignoreCase = true)
+                } ?: refreshed.firstOrNull { w ->
+                    w.index in 2..4 && w.index !in ispIndices && existingWlans.none { it.index == w.index }
+                }
+                if (guestSlot != null) break
+            }
+        }
+
+        val targetDomain = guestSlot?.domain ?: run {
+            val freeIdx = (2..4).firstOrNull { it !in ispIndices } ?: 2
+            "InternetGatewayDevice.LANDevice.1.WLANConfiguration.$freeIdx"
+        }
+
+        val setAttempts = listOf(
+            Triple(
+                "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "x.Enable" to "1",
+                    "x.SSID" to ssid,
+                    "x.SSIDAdvertisementEnabled" to "1",
+                    "x.BeaconType" to "11i",
+                    "x.IEEE11iAuthenticationMode" to "PSKAuthentication",
+                    "x.IEEE11iEncryptionModes" to "AESEncryption",
+                    "k.PreSharedKey" to password
+                ),
+                false
+            ),
+            Triple(
+                "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "x.Enable" to "1",
+                    "x.SSID" to ssid,
+                    "x.SSIDAdvertisementEnabled" to "1",
+                    "x.BeaconType" to "WPAand11i",
+                    "x.X_HW_WPAand11iAuthenticationMode" to "PSKAuthentication",
+                    "x.X_HW_WPAand11iEncryptionModes" to "AESEncryption",
+                    "k.PreSharedKey" to password
+                ),
+                false
+            ),
+            Triple(
+                "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "x.Enable" to "1",
+                    "x.SSID" to ssid,
+                    "k.KeyPassphrase" to password
+                ),
+                true
+            )
         )
-        if (ok) {
+
+        var applied = false
+        for ((cgiAction, fields, rootCgi) in setAttempts) {
+            val token = fetchOntPageToken(base, activePage).ifBlank { fetchOntRandToken(base) }
+            if (token.isBlank()) break
+            val ok = postOntCgi(
+                base = base,
+                page = activePage,
+                cgiAction = cgiAction,
+                fields = fields,
+                token = token,
+                useRootCgi = rootCgi
+            )
+            if (ok) {
+                val afterHtml = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+                    .ifBlank { fetchOntPageAuthenticated(base, activePage, credentials) }
+                val afterWlans = parseHuaweiOntWlanEntries(afterHtml)
+                val match = afterWlans.firstOrNull {
+                    it.domain.equals(targetDomain, ignoreCase = true) ||
+                        (it.index !in setOf(1, 5) && it.ssid.equals(ssid, ignoreCase = true))
+                }
+                if (match != null && match.enabled && match.ssid.equals(ssid, ignoreCase = true)) {
+                    applied = true
+                    // Best-effort client isolation (separate call so firmware lacking X_HW_IsolateEnable never aborts SSID setup)
+                    if (clientIsolation) {
+                        val isoToken = fetchOntPageToken(base, activePage).ifBlank { fetchOntRandToken(base) }
+                        if (isoToken.isNotBlank()) {
+                            postOntCgi(
+                                base = base,
+                                page = activePage,
+                                cgiAction = "set.cgi?x=${match.domain}",
+                                fields = listOf("x.X_HW_IsolateEnable" to "1"),
+                                token = isoToken
+                            )
+                        }
+                    }
+                    break
+                }
+            }
+        }
+
+        if (applied) {
             DriverActionResult(
                 success = true,
-                message = if (enabled) "Huawei ONT Guest SSID '$ssid' enabled (set ${maxSpeedMbps} Mbps speed cap in QoS if supported)"
-                else "Huawei ONT Guest SSID disabled"
+                message = "Huawei ONT Guest SSID '$ssid' enabled (set ${maxSpeedMbps} Mbps speed cap in QoS if supported)"
             )
         } else {
+            val diag = "slots=${existingWlans.size},isp=${ispIndices.joinToString("+").ifBlank { "none" }}"
             DriverActionResult(
                 success = false,
-                message = "Huawei ONT Guest Wi-Fi requires manual setup — opening router admin WebView",
+                message = "Huawei ONT Guest Wi-Fi requires manual setup ($diag) — opening router admin WebView",
                 fallbackRequired = true
             )
         }
@@ -745,17 +1047,28 @@ class WeHuaweiDriver(
             val loggedIn = client.newCall(req).execute().use { resp ->
                 lastStatus = resp.code
                 val body = resp.body?.string().orEmpty()
-                val setCookies = resp.headers("Set-Cookie").joinToString(";")
+                val allSetCookies = buildList {
+                    addAll(resp.headers("Set-Cookie"))
+                    var prior = resp.priorResponse
+                    while (prior != null) {
+                        addAll(prior.headers("Set-Cookie"))
+                        prior = prior.priorResponse
+                    }
+                }.joinToString(";")
                 val finalUrl = resp.request.url.toString().lowercase()
+                val hasSessionCookie = allSetCookies.contains("sid=", ignoreCase = true)
                 val hasError = body.contains("ErrCode", ignoreCase = true) ||
-                    body.contains("login.cgi", ignoreCase = true) && !setCookies.contains("sid=", ignoreCase = true) ||
+                    body.contains("ErrInfo", ignoreCase = true) ||
+                    body.contains("txt_Password", ignoreCase = true) ||
+                    body.contains("function GetRandCnt", ignoreCase = true) ||
+                    (body.contains("login.cgi", ignoreCase = true) && !hasSessionCookie) ||
                     finalUrl.contains("login.asp")
-                val hasSession = setCookies.contains("sid=", ignoreCase = true) ||
+                val hasSession = hasSessionCookie ||
                     finalUrl.contains("index.asp") ||
                     finalUrl.contains("mainpage.asp") ||
                     body.contains("index.asp", ignoreCase = true) ||
                     body.contains("mainpage.asp", ignoreCase = true)
-                resp.isSuccessful && (hasSession || !hasError)
+                resp.isSuccessful && hasSession && !hasError
             }
             if (loggedIn) {
                 return@runCatching DriverActionResult(true, "Logged in to Huawei ONT (HG8145V5)")
@@ -764,37 +1077,145 @@ class WeHuaweiDriver(
         DriverActionResult(false, "Huawei ONT auth rejected (HTTP $lastStatus) — check username/password")
     }.getOrElse { DriverActionResult(false, it.message ?: "Huawei ONT login failed") }
 
-    private fun fetchOntDevices(base: String): List<ClientDevice> {
-        val dhcpNamesByMac = runCatching {
+    private fun fetchOntDevices(base: String): List<ClientDevice>? {
+        val dhcpRaw = fetchOntAspRaw(base, "html/bbsp/common/GetLanUserDhcpInfo.asp")
+        val dhcpEntries = parseHuaweiOntDhcpEntries(dhcpRaw)
+        val dhcpNamesByMac = dhcpEntries
+            .filter { it.hostname.isNotBlank() }
+            .associate { it.mac to it.hostname }
+        val dhcpByMac = dhcpEntries.associateBy { it.mac }
+
+        val assocDetails = fetchOntAssociatedWifiDetails(base)
+
+        val paths = listOf(
+            "html/bbsp/common/GetLanUserDevInfo.asp",
+            "html/bbsp/common/lanuserinfo.asp",
+            "html/bbsp/userdevinfo/userdevinfo.asp",
+            "html/bbsp/userdevinfo/netapp.asp"
+        )
+        var parsedFromUserDev: List<ClientDevice>? = null
+        for (path in paths) {
+            val raw = fetchOntAspRaw(base, path)
+            if (raw.isBlank() || isOntSessionExpired(200, raw)) continue
+            if (!raw.contains("USERDevice", ignoreCase = true)) continue
+            val parsed = parseHuaweiOntUserDevices(raw, dhcpNamesByMac)
+            parsedFromUserDev = parsed
+            if (parsed.isNotEmpty()) break
+        }
+
+        if (parsedFromUserDev == null && assocDetails.isEmpty()) {
+            return null
+        }
+
+        val combined = mutableListOf<ClientDevice>()
+        val seenMacs = HashSet<String>()
+        parsedFromUserDev.orEmpty().forEach { dev ->
+            val normMac = DeviceDeduplicator.normalizeMac(dev.mac)
+            val assoc = assocDetails[normMac]
+            // Only keep devices the router reports as Online (or actively associated on Wi-Fi)
+            if (!dev.isOnline && assoc == null) return@forEach
+            val enrichedBand = when {
+                assoc != null -> bandFromOntSsid(assoc.ssid)
+                else -> dev.band
+            }
+            val enrichedIp = if (DeviceDeduplicator.isValidIp(dev.ip)) dev.ip else (dhcpByMac[normMac]?.ip ?: dev.ip)
+            combined += dev.copy(
+                mac = normMac,
+                ip = enrichedIp,
+                band = enrichedBand,
+                signalDbm = assoc?.rssiDbm ?: dev.signalDbm,
+                isOnline = true
+            )
+            seenMacs += normMac
+        }
+
+        // Also include any actively Wi-Fi-associated device (with real MAC + DHCP IP) missed by USERDevice
+        assocDetails.forEach { (mac, assoc) ->
+            if (mac in seenMacs) return@forEach
+            val dhcp = dhcpByMac[mac]
+            val ip = dhcp?.ip ?: return@forEach
+            val hostname = dhcp.hostname
+            val vendorMatch = OuiVendorDatabase.lookup(mac, hostname)
+            combined += ClientDevice(
+                mac = mac,
+                ip = ip,
+                hostname = hostname,
+                vendor = vendorMatch.vendor,
+                category = vendorMatch.defaultCategory,
+                band = bandFromOntSsid(assoc.ssid),
+                signalDbm = assoc.rssiDbm,
+                isOnline = true
+            )
+            seenMacs += mac
+        }
+
+        return DeviceDeduplicator.deduplicate(combined)
+    }
+
+    private fun fetchOntAspRaw(base: String, path: String): String {
+        val url = "$base/$path"
+        val getBody = runCatching {
             val req = Request.Builder()
-                .url("$base/html/bbsp/common/GetLanUserDhcpInfo.asp")
+                .url(url)
                 .header("Referer", "$base/index.asp")
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) emptyMap()
-                else parseHuaweiOntDhcpHostnames(resp.body?.string().orEmpty())
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
             }
-        }.getOrDefault(emptyMap())
-
-        val paths = listOf(
-            "$base/html/bbsp/common/GetLanUserDevInfo.asp",
-            "$base/html/bbsp/userdevinfo/userdevinfo.asp",
-            "$base/html/bbsp/userdevinfo/netapp.asp"
-        )
-        for (url in paths) {
-            val devices = runCatching {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Referer", "$base/index.asp")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) emptyList()
-                    else parseHuaweiOntUserDevices(resp.body?.string().orEmpty(), dhcpNamesByMac)
-                }
-            }.getOrDefault(emptyList())
-            if (devices.isNotEmpty()) return devices
+        }.getOrDefault("")
+        if (getBody.isNotBlank() && !isOntSessionExpired(200, getBody)) {
+            return getBody
         }
-        return emptyList()
+        val postBody = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", "$base/index.asp")
+                .header("Origin", base)
+                .post("".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+        return if (!isOntSessionExpired(200, postBody)) postBody else ""
+    }
+
+    private fun fetchOntAssociatedWifiDetails(base: String): Map<String, OntWifiAssocInfo> {
+        val url = "$base/html/amp/wlaninfo/getassociateddeviceinfo.asp"
+        val postBody = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", "$base/index.asp")
+                .header("Origin", base)
+                .post("".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+        val fromPost = parseHuaweiOntAssociatedDetails(postBody)
+        if (fromPost.isNotEmpty()) return fromPost
+
+        val getBody = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", "$base/index.asp")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+        return parseHuaweiOntAssociatedDetails(getBody)
+    }
+
+    private fun bandFromOntSsid(ssid: String): String {
+        val idx = ssid.substringAfter('-', "").toIntOrNull() ?: 0
+        return when {
+            idx >= 5 -> "5 GHz"
+            idx in 1..4 -> "2.4 GHz"
+            else -> "Wi-Fi"
+        }
     }
 
     private fun fetchOntPageToken(base: String, pagePath: String): String = runCatching {
@@ -1350,10 +1771,10 @@ class WeHuaweiDriver(
             // NEVER touch the LAN Ethernet filter (macfilter.asp) for a Wi-Fi client — doing so cannot block Wi-Fi
             // and risks interrupting wired LAN devices (e.g. satellite receivers / smart TVs on LAN1-LAN4).
             var assocWifiByMac = fetchOntAssociatedWifiDevices(base)
-            var ontDevices = fetchOntDevices(base)
+            var ontDevices = fetchOntDevices(base).orEmpty()
             if (assocWifiByMac.isEmpty() && ontDevices.isEmpty() && credentials.password.isNotBlank() && loginOnt(credentials).success) {
                 assocWifiByMac = fetchOntAssociatedWifiDevices(base)
-                ontDevices = fetchOntDevices(base)
+                ontDevices = fetchOntDevices(base).orEmpty()
             }
             val activeWifiSsid = assocWifiByMac[normalizedMac]
             val matchedDevice = ontDevices.firstOrNull {
@@ -1625,15 +2046,43 @@ class WeHuaweiDriver(
             return (firstOctet and 0x02) != 0
         }
 
+        data class OntWifiAssocInfo(
+            val mac: String,
+            val ssid: String,
+            val rssiDbm: Int? = null
+        )
+
+        data class OntDhcpEntry(
+            val mac: String,
+            val ip: String,
+            val hostname: String
+        )
+
+        data class OntWlanEntry(
+            val domain: String,
+            val index: Int,
+            val ssid: String,
+            val enabled: Boolean
+        )
+
+        data class OntGuestWifiPageState(
+            val hasGuestSupport: Boolean,
+            val enabled: Boolean,
+            val guestDomain: String,
+            val wlanDomain: String,
+            val wlanIndex: Int,
+            val token: String
+        )
+
         /**
          * Parses Huawei EchoLife ONT `/html/amp/wlaninfo/getassociateddeviceinfo.asp`:
-         * `new stAssociatedDevice("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.AssociatedDevice.1","AA:BB:CC:DD:EE:FF",...)`
-         * Returns a map of normalized uppercase MAC -> active SSID name (`SSID-1`, `SSID-5`, ...).
+         * `new stAssociatedDevice("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.AssociatedDevice.1","AA:BB:CC:DD:EE:FF",...,"-48")`
+         * Returns normalized MAC -> active SSID + live RSSI (dBm) when present.
          */
-        fun parseHuaweiOntAssociatedDevices(rawAsp: String): Map<String, String> {
+        fun parseHuaweiOntAssociatedDetails(rawAsp: String): Map<String, OntWifiAssocInfo> {
             if (rawAsp.isBlank()) return emptyMap()
             val html = unescapeHuaweiJsHex(rawAsp)
-            val result = LinkedHashMap<String, String>()
+            val result = LinkedHashMap<String, OntWifiAssocInfo>()
             val calls = Regex("""new\s+stAssociatedDevice\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html)
             val ssidIdxRegex = Regex("""WLANConfiguration\.(\d+)""", RegexOption.IGNORE_CASE)
             for (call in calls) {
@@ -1645,9 +2094,97 @@ class WeHuaweiDriver(
                     .map { DeviceDeduplicator.normalizeMac(it) }
                     .firstOrNull { MAC_REGEX.matches(it) }
                     ?: continue
-                result[mac] = "SSID-$idx"
+                val rssi = args.drop(2)
+                    .mapNotNull { it.toIntOrNull() }
+                    .firstOrNull { it in -105..-15 }
+                result[mac] = OntWifiAssocInfo(mac = mac, ssid = "SSID-$idx", rssiDbm = rssi)
             }
             return result
+        }
+
+        /**
+         * Parses Huawei EchoLife ONT `/html/amp/wlaninfo/getassociateddeviceinfo.asp`:
+         * Returns a map of normalized uppercase MAC -> active SSID name (`SSID-1`, `SSID-5`, ...).
+         */
+        fun parseHuaweiOntAssociatedDevices(rawAsp: String): Map<String, String> =
+            parseHuaweiOntAssociatedDetails(rawAsp).mapValues { it.value.ssid }
+
+        fun parseHuaweiOntIspWlanIndices(rawAsp: String): Set<Int> {
+            if (rawAsp.isBlank()) return emptySet()
+            val html = unescapeHuaweiJsHex(rawAsp)
+            val ispIndices = HashSet<Int>()
+            Regex("""new\s+stIspWlan\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html).forEach { m ->
+                val args = extractQuotedJsArgs(m.groupValues[1])
+                args.getOrNull(1)?.toIntOrNull()?.let { ispIndices += it }
+            }
+            return ispIndices
+        }
+
+        /**
+         * Parses Huawei EchoLife ONT `wlan_list.asp` / `WlanBasic.asp` `stWlanInfo` / `stWlan` entries.
+         */
+        fun parseHuaweiOntWlanEntries(rawAsp: String): List<OntWlanEntry> {
+            if (rawAsp.isBlank()) return emptyList()
+            val html = unescapeHuaweiJsHex(rawAsp)
+            val byIndex = LinkedHashMap<Int, OntWlanEntry>()
+            val idxRegex = Regex("""WLANConfiguration\.(\d+)""", RegexOption.IGNORE_CASE)
+            val calls = Regex("""new\s+(?:stWlanInfo|stWlan)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html)
+            for (call in calls) {
+                val args = extractQuotedJsArgs(call.groupValues[1])
+                val domain = args.firstOrNull { it.contains("WLANConfiguration.", ignoreCase = true) } ?: continue
+                val idx = idxRegex.find(domain)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: continue
+                // stWlanInfo(domain, name, ssid, enable, ...) or stWlan(domain, name, enable, ssid, ...)
+                val arg2 = args.getOrNull(2).orEmpty()
+                val arg3 = args.getOrNull(3).orEmpty()
+                val (ssid, enabled) = when {
+                    arg2 == "0" || arg2 == "1" -> arg3 to (arg2 == "1")
+                    arg3 == "0" || arg3 == "1" -> arg2 to (arg3 == "1")
+                    else -> arg2.ifBlank { arg3 } to true
+                }
+                byIndex[idx] = OntWlanEntry(
+                    domain = domain,
+                    index = idx,
+                    ssid = ssid,
+                    enabled = enabled
+                )
+            }
+            return byIndex.values.sortedBy { it.index }
+        }
+
+        /**
+         * Parses Huawei EchoLife ONT `WlanGuestWifi.asp` / `simplewificfg.asp` state.
+         */
+        fun parseHuaweiOntGuestWifiPage(rawHtml: String): OntGuestWifiPageState {
+            if (rawHtml.isBlank()) {
+                return OntGuestWifiPageState(false, false, "", "", 2, "")
+            }
+            val html = unescapeHuaweiJsHex(rawHtml)
+            val hasGuest = html.contains("GuestWifi", ignoreCase = true) ||
+                html.contains("X_HW_GuestWifi", ignoreCase = true)
+            if (!hasGuest) {
+                return OntGuestWifiPageState(false, false, "", "", 2, "")
+            }
+            val guestCall = Regex("""new\s+stGuestWifi\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).find(html)
+            val guestArgs = guestCall?.let { extractQuotedJsArgs(it.groupValues[1]) }.orEmpty()
+            val guestDomain = guestArgs.firstOrNull { it.contains("X_HW_GuestWifi", ignoreCase = true) }
+                ?: Regex("""(InternetGatewayDevice\.LANDevice\.1\.X_HW_GuestWifi\.\d+)""").find(html)?.groupValues?.getOrNull(1)
+                ?: ""
+            val wlanIdx = guestArgs.drop(1)
+                .mapNotNull { it.toIntOrNull() }
+                .firstOrNull { it in 2..8 }
+                ?: Regex("""WLANConfiguration\.([2-8])""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: 2
+            val wlanDomain = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.$wlanIdx"
+            val enabled = guestArgs.drop(1).any { it == "1" } ||
+                Regex("""\bvar\s+GuestWifiEnable\s*=\s*['"]?1['"]?""", RegexOption.IGNORE_CASE).containsMatchIn(html)
+            return OntGuestWifiPageState(
+                hasGuestSupport = true,
+                enabled = enabled,
+                guestDomain = guestDomain,
+                wlanDomain = wlanDomain,
+                wlanIndex = wlanIdx,
+                token = extractOntPageToken(html)
+            )
         }
 
         /**
@@ -1656,24 +2193,13 @@ class WeHuaweiDriver(
          */
         fun parseHuaweiOntWlanListSsids(rawAsp: String): List<String> {
             if (rawAsp.isBlank()) return emptyList()
-            val html = unescapeHuaweiJsHex(rawAsp)
-            val ispIndices = HashSet<Int>()
-            Regex("""new\s+stIspWlan\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html).forEach { m ->
-                val args = extractQuotedJsArgs(m.groupValues[1])
-                args.getOrNull(1)?.toIntOrNull()?.let { ispIndices += it }
-            }
-            val foundIndices = LinkedHashSet<Int>()
-            val patterns = listOf(
-                Regex("""new\s+stWlanInfo\s*\(\s*["'][^"']*WLANConfiguration\.(\d+)["']""", RegexOption.IGNORE_CASE),
-                Regex("""new\s+stWlan\s*\(\s*["'][^"']*WLANConfiguration\.(\d+)["']""", RegexOption.IGNORE_CASE)
-            )
-            for (p in patterns) {
-                p.findAll(html).forEach { m ->
-                    val idx = m.groupValues.getOrNull(1)?.toIntOrNull() ?: return@forEach
-                    if (idx !in ispIndices) foundIndices += idx
-                }
-            }
-            return foundIndices.sorted().map { "SSID-$it" }
+            val ispIndices = parseHuaweiOntIspWlanIndices(rawAsp)
+            return parseHuaweiOntWlanEntries(rawAsp)
+                .map { it.index }
+                .filter { it !in ispIndices }
+                .distinct()
+                .sorted()
+                .map { "SSID-$it" }
         }
 
         /**
@@ -1826,27 +2352,38 @@ class WeHuaweiDriver(
         }
 
         /**
-         * Parses Huawei EchoLife ONT `GetLanUserDhcpInfo.asp` JS output:
+         * Parses Huawei EchoLife ONT `GetLanUserDhcpInfo.asp` JS output into full MAC + IP + Hostname records:
          * `new DHCPInfo(Domain, Name, IpAddr, MacAddr, RemainTime, DevType, ...)`
-         * Returns a map of normalized uppercase MAC -> meaningful DHCP hostname.
          */
-        fun parseHuaweiOntDhcpHostnames(rawAsp: String): Map<String, String> {
-            if (rawAsp.isBlank()) return emptyMap()
-            val map = LinkedHashMap<String, String>()
+        fun parseHuaweiOntDhcpEntries(rawAsp: String): List<OntDhcpEntry> {
+            if (rawAsp.isBlank()) return emptyList()
+            val entries = mutableListOf<OntDhcpEntry>()
             val calls = Regex("""new\s+DHCPInfo\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawAsp)
             for (call in calls) {
                 val args = extractQuotedJsArgs(call.groupValues[1])
                 if (args.size < 4) continue
-                val mac = args.getOrNull(3)?.uppercase()?.takeIf { MAC_REGEX.matches(it) }
-                    ?: args.firstOrNull { MAC_REGEX.matches(it) }?.uppercase()
+                val mac = args.getOrNull(3)?.let { DeviceDeduplicator.normalizeMac(it) }?.takeIf { MAC_REGEX.matches(it) }
+                    ?: args.firstOrNull { MAC_REGEX.matches(DeviceDeduplicator.normalizeMac(it)) }?.let { DeviceDeduplicator.normalizeMac(it) }
                     ?: continue
-                val name = args.getOrNull(1)?.trim().orEmpty()
-                if (LanNameResolver.isMeaningfulHostname(name)) {
-                    map[mac] = name
-                }
+                val ip = args.getOrNull(2)?.takeIf { IPV4_REGEX.matches(it) }
+                    ?: args.firstOrNull { IPV4_REGEX.matches(it) }
+                    ?: ""
+                val rawName = args.getOrNull(1)?.trim().orEmpty()
+                val name = if (LanNameResolver.isMeaningfulHostname(rawName)) rawName else ""
+                entries += OntDhcpEntry(mac = mac, ip = ip, hostname = name)
             }
-            return map
+            return entries
         }
+
+        /**
+         * Parses Huawei EchoLife ONT `GetLanUserDhcpInfo.asp` JS output:
+         * `new DHCPInfo(Domain, Name, IpAddr, MacAddr, RemainTime, DevType, ...)`
+         * Returns a map of normalized uppercase MAC -> meaningful DHCP hostname.
+         */
+        fun parseHuaweiOntDhcpHostnames(rawAsp: String): Map<String, String> =
+            parseHuaweiOntDhcpEntries(rawAsp)
+                .filter { it.hostname.isNotBlank() }
+                .associate { it.mac to it.hostname }
 
         /**
          * Parses Huawei EchoLife HG8145V5 / EG8145V5 / EG8245H5 `GetLanUserDevInfo.asp` JS output:
@@ -1982,17 +2519,95 @@ class WeHuaweiDriver(
         fun parseHuaweiOntWanBytes(raw: String): Pair<Long, Long> {
             if (raw.isBlank()) return 0L to 0L
             val text = unescapeHuaweiJsHex(raw)
-            val rx = listOf("BytesReceived", "RxBytes", "TotalBytesReceived")
+            val rx = listOf("X_HW_TotalBytesReceived", "TotalBytesReceived", "BytesReceived", "RxBytes", "RecvBytes")
                 .firstNotNullOfOrNull { key ->
                     Regex("""$key["']?\s*[:=]\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
                         .find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
                 } ?: 0L
-            val tx = listOf("BytesSent", "TxBytes", "TotalBytesSent")
+            val tx = listOf("X_HW_TotalBytesSent", "TotalBytesSent", "BytesSent", "TxBytes", "SendBytes")
                 .firstNotNullOfOrNull { key ->
                     Regex("""$key["']?\s*[:=]\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
                         .find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
                 } ?: 0L
-            return rx to tx
+            if (rx > 0L || tx > 0L) return rx to tx
+            return parseHuaweiOntInterfaceStats(text)
+        }
+
+        /**
+         * Parses cumulative interface RX/TX byte counters from Huawei EchoLife ONT ASP pages
+         * such as `ethinfo.asp`, `wlaninfo.asp`, `wanstatistics.asp`, and `ponstatistics.asp`.
+         *
+         * Dynamically inspects JS `function <Ctor>(param0, param1, ...)` signatures inside the
+         * ASP page to locate exact byte-counter argument indices across any Huawei firmware version,
+         * and sums across all reported interfaces.
+         */
+        fun parseHuaweiOntInterfaceStats(rawAsp: String): Pair<Long, Long> {
+            if (rawAsp.isBlank()) return 0L to 0L
+            val text = unescapeHuaweiJsHex(rawAsp)
+
+            fun isRxByteParam(name: String): Boolean {
+                val p = name.trim().lowercase()
+                return p.contains("byte") && (p.contains("rx") || p.contains("recv") || p.contains("receiv") || p.contains("down"))
+            }
+
+            fun isTxByteParam(name: String): Boolean {
+                val p = name.trim().lowercase()
+                return p.contains("byte") && (p.contains("tx") || p.contains("send") || p.contains("sent") || p.contains("up"))
+            }
+
+            // 1. Dynamic constructor-signature inspection (works across all Huawei ONT firmware revisions)
+            val ctorDefs = Regex("""function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)""").findAll(text)
+            var totalRx = 0L
+            var totalTx = 0L
+            var matchedDynamic = false
+
+            for (def in ctorDefs) {
+                val ctorName = def.groupValues[1]
+                val params = def.groupValues[2].split(",").map { it.trim() }
+                val rxIdx = params.indexOfFirst { isRxByteParam(it) }
+                val txIdx = params.indexOfFirst { isTxByteParam(it) }
+                if (rxIdx < 0 && txIdx < 0) continue
+
+                val callRegex = Regex("""new\s+${Regex.escape(ctorName)}\s*\(([^)]*)\)""")
+                callRegex.findAll(text).forEach { call ->
+                    val args = extractQuotedJsArgs(call.groupValues[1])
+                    val rxVal = if (rxIdx >= 0) args.getOrNull(rxIdx)?.toLongOrNull() ?: 0L else 0L
+                    val txVal = if (txIdx >= 0) args.getOrNull(txIdx)?.toLongOrNull() ?: 0L else 0L
+                    if (rxVal > 0L || txVal > 0L) {
+                        totalRx += rxVal
+                        totalTx += txVal
+                        matchedDynamic = true
+                    }
+                }
+            }
+            if (matchedDynamic) return totalRx to totalTx
+
+            // 2. Fallback for raw ASP responses without inline `function` declarations
+            // stPacketInfo(domain, totalBytesSent, totalPacketsSent, totalBytesReceived, totalPacketsReceived)
+            Regex("""new\s+stPacketInfo\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(text).forEach { call ->
+                val args = extractQuotedJsArgs(call.groupValues[1])
+                val txVal = args.getOrNull(1)?.toLongOrNull() ?: 0L
+                val rxVal = args.getOrNull(3)?.toLongOrNull() ?: 0L
+                if (rxVal > 0L || txVal > 0L) {
+                    totalRx += rxVal
+                    totalTx += txVal
+                }
+            }
+            if (totalRx > 0L || totalTx > 0L) return totalRx to totalTx
+
+            // stStats / stEthStats / UserEthInfos(domain, rxBytes, rxPackets, ..., txBytes, txPackets)
+            Regex("""new\s+(?:stStats|stEthStats|stUserEthInfo|UserEthInfos)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE)
+                .findAll(text)
+                .forEach { call ->
+                    val args = extractQuotedJsArgs(call.groupValues[1])
+                    val rxVal = args.getOrNull(1)?.toLongOrNull() ?: 0L
+                    val txVal = args.getOrNull(3)?.toLongOrNull() ?: 0L
+                    if (rxVal > 0L || txVal > 0L) {
+                        totalRx += rxVal
+                        totalTx += txVal
+                    }
+                }
+            return totalRx to totalTx
         }
 
         private fun extractJsonString(json: String, key: String): String? =

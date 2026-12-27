@@ -43,7 +43,7 @@ class OfflineLanScanner {
                         val ip = "$subnetPrefix.$host"
                         if (ip == gatewayIp) return@async null
                         val reachable = isHostReachable(ip)
-                        if (reachable || ip in arp.reachableIps) ip else null
+                        if (reachable) ip else null
                     }
                 }.awaitAll().filterNotNull()
                 liveIps.addAll(found)
@@ -297,8 +297,8 @@ class OfflineLanScanner {
                             if (state == "FAILED" || state == "INCOMPLETE") return@forEach
                             if (mac != "00:00:00:00:00:00" && mac.length == 17) {
                                 map[ip] = mac
-                                // Only actively confirmed states count as reachable; STALE IPs must pass live probe
-                                if (state in setOf("REACHABLE", "DELAY", "PROBE")) {
+                                // Only actively REACHABLE entries are live; DELAY/PROBE/STALE must pass live probe
+                                if (state == "REACHABLE") {
                                     reachable += ip
                                 }
                             }

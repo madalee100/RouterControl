@@ -130,7 +130,8 @@ class MonthlyQuotaTracker {
 
         val prevTotal = rolled.lastRouterRxBytes.coerceAtLeast(0L) + rolled.lastRouterTxBytes.coerceAtLeast(0L)
         val deltaBytes = when {
-            prevTotal <= 0L -> 0L // First baseline snapshot — start counting forward from here
+            prevTotal <= 0L && rolled.consumedGb <= 0.0 -> totalNow // First sync with empty baseline: seed from router's current traffic counter
+            prevTotal <= 0L -> 0L // Manual baseline already set — lock watermark and accumulate deltas forward
             totalNow >= prevTotal -> totalNow - prevTotal
             else -> totalNow // Router rebooted and reset its hardware counter to 0
         }

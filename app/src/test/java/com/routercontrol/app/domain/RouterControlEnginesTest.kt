@@ -943,4 +943,138 @@ class RouterControlEnginesTest {
         assertEquals(2048L, oRx)
         assertEquals(512L, oTx)
     }
+
+    @Test
+    fun deviceDeduplicator_dropsPhantomProtectedMacsWhenRouterIsAuthoritative() {
+        val routerDevices = listOf(
+            ClientDevice(mac = "48:44:F7:11:22:33", ip = "192.168.100.10", hostname = "", isOnline = true),
+            ClientDevice(mac = "F0:18:98:AA:BB:CC", ip = "192.168.100.74", hostname = "Old-Phone", isOnline = false)
+        )
+        val lanSweep = listOf(
+            // Matches Online router IP -> kept for hostname enrichment only
+            ClientDevice(mac = "02:A1:C0:A8:64:0A", ip = "192.168.100.10", hostname = "Living-TV", isOnline = true),
+            // Matches Offline router IP -> MUST be dropped (never resurrect disconnected device)
+            ClientDevice(mac = "02:A1:C0:A8:64:4A", ip = "192.168.100.74", hostname = "", isOnline = true),
+            // Phantom IP not on router -> MUST be dropped (no "MAC: Hidden by Android" ghost!)
+            ClientDevice(mac = "02:A1:C0:A8:64:4B", ip = "192.168.100.75", hostname = "", isOnline = true),
+            // Real hardware MAC found on LAN for a live host -> kept
+            ClientDevice(mac = "AA:BB:CC:11:22:33", ip = "192.168.100.80", hostname = "Desktop-PC", isOnline = true)
+        )
+
+        val filtered = DeviceDeduplicator.filterLanSweepAgainstRouter(routerDevices, lanSweep)
+        assertEquals(2, filtered.size)
+        assertTrue(filtered.any { it.ip == "192.168.100.10" })
+        assertTrue(filtered.any { it.mac == "AA:BB:CC:11:22:33" })
+        assertFalse(filtered.any { it.ip == "192.168.100.74" })
+        assertFalse(filtered.any { it.ip == "192.168.100.75" })
+
+        val merged = DeviceDeduplicator.deduplicate(routerDevices + filtered)
+        val tv = merged.first { it.ip == "192.168.100.10" }
+        assertEquals("48:44:F7:11:22:33", tv.mac)
+        assertEquals("Living-TV", tv.hostname)
+        assertFalse(merged.any { it.mac.startsWith("02:A1:") })
+
+        // Generic offline mode (no real router MACs): keep full LAN sweep
+        val genericFiltered = DeviceDeduplicator.filterLanSweepAgainstRouter(emptyList(), lanSweep)
+        assertEquals(lanSweep.size, genericFiltered.size)
+    }
+
+    @Test
+    fun huaweiOntParsers_parseGuestWifiWlanEntriesDhcpRssiAndEthWlanTrafficCounters() {
+        // 1. Dedicated WlanGuestWifi.asp parsing
+        val guestHtml = """
+            <script>
+            var GuestWifiArr = new Array(
+                new stGuestWifi("InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi.1","2","1","60"),
+                null
+            );
+            </script>
+            <input type="hidden" name="onttoken" id="hwonttoken" value="11223344556677889900aabbccddeeff">
+        """.trimIndent()
+        val guestState = WeHuaweiDriver.parseHuaweiOntGuestWifiPage(guestHtml)
+        assertTrue(guestState.hasGuestSupport)
+        assertTrue(guestState.enabled)
+        assertEquals("InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi.1", guestState.guestDomain)
+        assertEquals(2, guestState.wlanIndex)
+        assertEquals("11223344556677889900aabbccddeeff", guestState.token)
+
+        // 2. wlan_list.asp entries + ISP hotspot exclusion
+        val wlanList = """
+            var IspWlan = new Array(new stIspWlan("InternetGatewayDevice.LANDevice.1.X_HW_ISP_WLAN.1","2"), null);
+            var WlanList = new Array(
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","Home_2.4G","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.2","ath1","WE_Hotspot","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.3","ath2","Home_Guest","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","ath4","Home_5G","1"),
+                null
+            );
+        """.trimIndent()
+        val entries = WeHuaweiDriver.parseHuaweiOntWlanEntries(wlanList)
+        assertEquals(4, entries.size)
+        assertEquals("Home_Guest", entries.first { it.index == 3 }.ssid)
+        assertTrue(entries.first { it.index == 3 }.enabled)
+        assertEquals(setOf(2), WeHuaweiDriver.parseHuaweiOntIspWlanIndices(wlanList))
+
+        // 3. ethinfo.asp + wlaninfo.asp cumulative byte counter parsing (dynamic constructor inspection)
+        val ethAsp = """
+            <script>
+            function stStats(domain, rxBytes, rxPackets, txBytes, txPackets) {
+                this.domain = domain;
+                this.rxBytes = rxBytes;
+                this.txBytes = txBytes;
+            }
+            var Stats = new Array(
+                new stStats("InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.Stats","1000000000","5000","5000000000","25000"),
+                new stStats("InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.2.Stats","250000000","1200","750000000","3800"),
+                null
+            );
+            </script>
+        """.trimIndent()
+        val (ethRx, ethTx) = WeHuaweiDriver.parseHuaweiOntInterfaceStats(ethAsp)
+        assertEquals(1_250_000_000L, ethRx)
+        assertEquals(5_750_000_000L, ethTx)
+
+        val wlanAsp = """
+            <script>
+            function stPacketInfo(domain, totalBytesSent, totalPacketsSent, totalBytesReceived, totalPacketsReceived) {
+                this.domain = domain;
+            }
+            var PacketInfo = new Array(
+                new stPacketInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.Stats","8000000000","40000","2000000000","15000"),
+                new stPacketInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.Stats","12000000000","60000","3000000000","20000"),
+                null
+            );
+            </script>
+        """.trimIndent()
+        val (wlanRx, wlanTx) = WeHuaweiDriver.parseHuaweiOntInterfaceStats(wlanAsp)
+        assertEquals(5_000_000_000L, wlanRx)
+        assertEquals(20_000_000_000L, wlanTx)
+
+        // 4. DHCP full entries + Associated Wi-Fi RSSI parsing
+        val dhcpAsp = """
+            new DHCPInfo("InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPConditionalServingPool.1","Galaxy-S24","192\x2e168\x2e100\x2e63","e2\x3a56\x3a00\x3a98\x3aaa\x3abb","3600","")
+        """.trimIndent()
+        val dhcpEntries = WeHuaweiDriver.parseHuaweiOntDhcpEntries(dhcpAsp)
+        assertEquals(1, dhcpEntries.size)
+        assertEquals("E2:56:00:98:AA:BB", dhcpEntries[0].mac)
+        assertEquals("192.168.100.63", dhcpEntries[0].ip)
+        assertEquals("Galaxy-S24", dhcpEntries[0].hostname)
+
+        val assocAsp = """
+            new stAssociatedDevice("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.AssociatedDevice.1","e2\x3a56\x3a00\x3a98\x3aaa\x3abb","3700","-","866","-48")
+        """.trimIndent()
+        val assocDetails = WeHuaweiDriver.parseHuaweiOntAssociatedDetails(assocAsp)
+        assertEquals("SSID-5", assocDetails["E2:56:00:98:AA:BB"]?.ssid)
+        assertEquals(-48, assocDetails["E2:56:00:98:AA:BB"]?.rssiDbm)
+
+        // 5. First quota sync with 0 GB baseline seeds immediately from router traffic counter
+        val tracker = MonthlyQuotaTracker()
+        val fresh = QuotaState(monthlyCapGb = 250.0, consumedGb = 0.0, renewalDayOfMonth = 1)
+        val synced = tracker.applyRouterWanReading(
+            current = fresh,
+            rxBytes = 10L * 1024 * 1024 * 1024,
+            txBytes = 2L * 1024 * 1024 * 1024
+        )
+        assertEquals(12.0, synced.consumedGb, 0.01)
+    }
 }

@@ -5,6 +5,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-27 — Huawei ONT Guest Wi-Fi, Phantom Device Elimination & Router Quota Sync Fixes
+
+### Fixed
+- **Huawei ONT Guest Wi-Fi (`WeHuaweiDriver`):**
+  - Added dedicated `WlanGuestWifi.asp` / `simplewificfg.asp` support (including `UpRateLimit` / `DownRateLimit` speed cap) plus automatic secondary SSID creation via `add.cgi` on `WlanBasic.asp` when no Guest SSID slot exists yet.
+  - Replaced invalid `x.IsolationEnable` with Huawei's native `x.X_HW_IsolateEnable` (applied separately so unsupported firmware never aborts Guest Wi-Fi creation), skipped primary (`1`, `5`) and ISP-reserved (`stIspWlan`) SSIDs, and added read-back verification.
+- **Eliminated Phantom `MAC: Hidden by Android` Devices (`DeviceDeduplicator`, `RouterControlRepository`, `OfflineLanScanner`, `WeHuaweiDriver`):**
+  - Filtered passive LAN sweep results against authoritative router/AP device tables so synthetic `02:A1:...` entries are never injected as standalone `Online` / `New` devices when the router reports real MACs, never resurrect `Offline` devices, and automatically purge stale synthetic rows from Room DB.
+  - Hardened `OfflineLanScanner` to require live reachability probes and ignore disconnecting `DELAY` / `PROBE` neighbor states.
+  - Enhanced `WeHuaweiDriver` to cross-reference `GetLanUserDevInfo.asp`, `GetLanUserDhcpInfo.asp`, and `getassociateddeviceinfo.asp` (with live RSSI and GET/POST fallback) and tightened `loginOnt()` cookie/error validation.
+- **Monthly Quota Router Sync (`WeHuaweiDriver`, `MonthlyQuotaTracker`, `RouterControlRepository`):**
+  - Added Huawei EchoLife ONT cumulative traffic byte parsing from `ethinfo.asp` (LAN ports) and `wlaninfo.asp` (Wi-Fi interfaces) via dynamic JS constructor signature inspection, plus VDSL auth before traffic queries.
+  - Fixed first-sync baseline handling in `MonthlyQuotaTracker` so a fresh `0.0 GB` plan immediately seeds from the router's live counter instead of displaying `0.0 GB`, while keeping manual baselines intact without double-counting.
+
 ## [1.6.0] - 2026-12-27 — Lucide Icons, Preferences & Dynamic Color, One-Click Fixes, Speed Test & Quota Tracking
 
 ### Added & Changed

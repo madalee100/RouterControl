@@ -513,7 +513,10 @@ class RouterControlRepository(
             Triple(mainDeferred.await(), apDeferred.await(), lanDeferred.await())
         }
 
-        val rawDevices = mainDevices + apDevices + lanSweepDevices
+        val routerDevices = mainDevices + apDevices
+        val hasAuthoritativeRouterDevices = routerDevices.any { !OfflineLanScanner.isSyntheticMac(it.mac) }
+        val filteredLanSweep = DeviceDeduplicator.filterLanSweepAgainstRouter(routerDevices, lanSweepDevices)
+        val rawDevices = routerDevices + filteredLanSweep
         val selfName = listOf(Build.MANUFACTURER, Build.MODEL)
             .filter { it.isNotBlank() }
             .joinToString(" ")
@@ -646,6 +649,11 @@ class RouterControlRepository(
 
         val mergedDevices = DeviceDeduplicator.deduplicate(mergedFetched + missingBlockedDevices)
 
+        if (hasAuthoritativeRouterDevices) {
+            knownList
+                .filter { !it.isBlocked && OfflineLanScanner.isSyntheticMac(it.mac) }
+                .forEach { obsoleteMacs += DeviceDeduplicator.normalizeMac(it.mac) }
+        }
         if (obsoleteMacs.isNotEmpty()) {
             db.deviceDao().deleteByMacs(obsoleteMacs.toList())
         }
@@ -2067,9 +2075,10 @@ class RouterControlRepository(
         persistQuotaState(updated)
         val isAr = Locale.getDefault().language.startsWith("ar")
         if (stats != null && (stats.wanRxBytesTotal > 0L || stats.wanTxBytesTotal > 0L)) {
+            val routerCounterGb = (stats.wanRxBytesTotal + stats.wanTxBytesTotal).toDouble() / (1024.0 * 1024.0 * 1024.0)
             postBanner(
-                if (isAr) "تم تحديث الاستهلاك من الراوتر: ${"%.1f".format(updated.consumedGb)} GB"
-                else "Synced from router: ${"%.1f".format(updated.consumedGb)} GB used"
+                if (isAr) "تم تحديث الاستهلاك من الراوتر: ${"%.1f".format(updated.consumedGb)} GB (عداد الراوتر: ${"%.2f".format(routerCounterGb)} GB)"
+                else "Synced from router: ${"%.1f".format(updated.consumedGb)} GB used (router counter: ${"%.2f".format(routerCounterGb)} GB)"
             )
         } else {
             postBanner(

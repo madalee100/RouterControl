@@ -81,6 +81,46 @@ object DeviceDeduplicator {
     }
 
     /**
+     * Filters passive LAN-sweep discoveries against authoritative router/AP device tables.
+     *
+     * When the main router or an AP returned real hardware MACs, synthetic-MAC (`02:A1:...`)
+     * LAN-sweep entries for IPs not reported as Online by the router are dropped so phantom
+     * or disconnected IPs never appear as "MAC: Hidden by Android" / "New" devices.
+     * Matching Online IPs are kept solely to enrich hostnames/vendors during deduplication.
+     */
+    fun filterLanSweepAgainstRouter(
+        routerDevices: List<ClientDevice>,
+        lanSweepDevices: List<ClientDevice>
+    ): List<ClientDevice> {
+        if (lanSweepDevices.isEmpty()) return emptyList()
+        val hasAuthoritativeRouter = routerDevices.any { !OfflineLanScanner.isSyntheticMac(it.mac) }
+        if (!hasAuthoritativeRouter) return lanSweepDevices
+
+        val onlineRouterIps = routerDevices
+            .filter { it.isOnline && isValidIp(it.ip) }
+            .map { it.ip.trim() }
+            .toSet()
+        val offlineRouterIps = routerDevices
+            .filter { !it.isOnline && isValidIp(it.ip) }
+            .map { it.ip.trim() }
+            .toSet()
+        val offlineRouterMacs = routerDevices
+            .filter { !it.isOnline }
+            .map { normalizeMac(it.mac) }
+            .toSet()
+
+        return lanSweepDevices.filter { dev ->
+            val ip = dev.ip.trim()
+            val normMac = normalizeMac(dev.mac)
+            if (OfflineLanScanner.isSyntheticMac(normMac)) {
+                ip in onlineRouterIps
+            } else {
+                normMac !in offlineRouterMacs && ip !in offlineRouterIps
+            }
+        }
+    }
+
+    /**
      * Deduplicates [devices] in three safe passes for a unified Router + Access Points network:
      * 1. Exact normalized MAC match (collapses same-MAC entries with old & new IPs).
      * 2. Exact valid IP match (collapses synthetic+real MACs, AP MAC-proxy translations, or stale
