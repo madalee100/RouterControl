@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Router Control</string>
+    <string name="asset_statements" translatable="false">[{
+        \"include\": \"https://madalee100.github.io/.well-known/assetlinks.json\"
+    }]</string>
 
     <!-- Navigation -->
     <string name="nav_dashboard">Home</string>
@@ -135,6 +138,8 @@
     <string name="router_ip">Router IP Address</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
+    <string name="autofill_passkey">Auto-Fill (Google / Samsung Pass)</string>
+    <string name="save_to_passkey">Auto-save to Google / Samsung Pass</string>
     <string name="router_driver">Router Brand / Driver</string>
     <string name="appearance">Appearance</string>
     <string name="theme_system">System</string>

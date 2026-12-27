@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import com.routercontrol.app.BuildConfig
 import com.routercontrol.app.R
+import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.core.updater.UpdateCheckResult
 import com.routercontrol.app.domain.model.AppThemeMode
@@ -80,11 +82,13 @@ fun SettingsScreen(
 ) {
     val isArabic = Locale.getDefault().language.startsWith("ar")
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var gatewayIp by remember(profile.gatewayIp) { mutableStateOf(profile.gatewayIp) }
     var driverType by remember(profile.driverType) { mutableStateOf(profile.driverType) }
     var username by remember { mutableStateOf("admin") }
     var password by remember { mutableStateOf("") }
+    var saveToSystemPass by remember { mutableStateOf(true) }
     var remoteMode by remember(profile.remoteMode) { mutableStateOf(profile.remoteMode) }
     var remoteEndpoint by remember(profile.remoteEndpoint) { mutableStateOf(profile.remoteEndpoint) }
     var thresholdSlider by remember(speedThresholdMbps) { mutableFloatStateOf(speedThresholdMbps.toFloat()) }
@@ -158,15 +162,53 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    onSaveProfile(profile.name, gatewayIp, driverType, username, password, remoteMode, remoteEndpoint)
-                },
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.test_and_save))
+                Text(
+                    text = stringResource(R.string.save_to_passkey),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(checked = saveToSystemPass, onCheckedChange = { saveToSystemPass = it })
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            PasskeyCredentialHelper.requestSavedPassword(context).onSuccess { cred ->
+                                username = cred.username
+                                password = cred.password
+                                if (cred.hostHint.isNotBlank()) gatewayIp = cred.hostHint
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(stringResource(R.string.autofill_passkey), maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        onSaveProfile(profile.name, gatewayIp, driverType, username, password, remoteMode, remoteEndpoint)
+                        if (saveToSystemPass && password.isNotBlank()) {
+                            scope.launch {
+                                PasskeyCredentialHelper.savePasswordToSystemVault(context, username, gatewayIp, password)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(stringResource(R.string.test_and_save), maxLines = 1)
+                }
             }
         }
 

@@ -32,13 +32,12 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.0.1` (Build `2` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `7`
+> **Current Version:** `v1.0.2` (Build `3` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `7`
 >
-> **What's New in `v1.0.1`:**
-> - **1-Tap Adult Content Blocker (Family Shield)** on the main Dashboard with instant toggle & 4 trusted zero-account Family DNS providers:
-> - **AdGuard Family (`94.140.14.15` / `94.140.15.16`)** — Adult block + Ad block + SafeSearch enforcement.
-> - **Cloudflare Family (`1.1.1.3` / `1.0.0.3`)** — Fastest global Adult + Malware block.
-> - **CleanBrowsing Family (`185.228.168.168` / `185.228.169.168`)** — Strict Adult + SafeSearch filter.
+> **What's New in `v1.0.2`:**
+> - **Google Password Manager & Samsung Pass Integration (Android Credential Manager):**
+> - Automatically prompts to save main router and individual Access Point credentials (`username@ip`) into **Google Password Manager**, **Samsung Pass**, or any installed Passkey/Credential Provider when tapping **Test & Save** (while preserving offline **Android Keystore AES-256-GCM** storage).
+> - Added 1-tap **Auto-Fill (Google / Samsung Pass)** buttons in both the Main Router Profile settings and the Access Point login dialog.
 <!-- AUTO-SYNC:END -->
 
 ---

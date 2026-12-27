@@ -37,14 +37,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.routercontrol.app.R
+import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.PlacementVerdict
@@ -57,6 +60,7 @@ import com.routercontrol.app.ui.theme.AuraEmeraldSafe
 import com.routercontrol.app.ui.theme.BrandCyanGlow
 import com.routercontrol.app.ui.theme.BrandElectricBlue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -266,12 +270,15 @@ fun AccessPointsScreen(
         item { Spacer(modifier = Modifier.height(86.dp)) }
     }
 
-    // Independent Encrypted Login Dialog per Access Point
+    // Independent Encrypted Login Dialog per Access Point (with Google / Samsung Pass autofill & save)
     apForLoginDialog?.let { ap ->
+        val context = LocalContext.current
+        val dialogScope = rememberCoroutineScope()
         var ipInput by remember(ap.bssid) { mutableStateOf(ap.ipAddress) }
         var useMain by remember(ap.bssid) { mutableStateOf(ap.useMainRouterCredentials) }
         var userInput by remember(ap.bssid) { mutableStateOf("admin") }
         var passInput by remember(ap.bssid) { mutableStateOf("") }
+        var saveToPassVault by remember(ap.bssid) { mutableStateOf(true) }
 
         AlertDialog(
             onDismissRequest = { apForLoginDialog = null },
@@ -280,9 +287,9 @@ fun AccessPointsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isArabic) {
-                            "يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM)."
+                            "يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM) مع دعم Google / Samsung Pass."
                         } else {
-                            "Each Access Point's credentials are saved independently & encrypted with Android Keystore (AES-256-GCM)."
+                            "Each Access Point's credentials are saved independently with Android Keystore (AES-256-GCM) + Google / Samsung Pass."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -298,6 +305,20 @@ fun AccessPointsScreen(
                         Text(stringResource(R.string.ap_use_main_creds))
                     }
                     if (!useMain) {
+                        OutlinedButton(
+                            onClick = {
+                                dialogScope.launch {
+                                    PasskeyCredentialHelper.requestSavedPassword(context).onSuccess { cred ->
+                                        userInput = cred.username
+                                        passInput = cred.password
+                                        if (cred.hostHint.isNotBlank()) ipInput = cred.hostHint
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.autofill_passkey))
+                        }
                         OutlinedTextField(
                             value = userInput,
                             onValueChange = { userInput = it },
@@ -311,12 +332,21 @@ fun AccessPointsScreen(
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = saveToPassVault, onCheckedChange = { saveToPassVault = it })
+                            Text(stringResource(R.string.save_to_passkey))
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     onSaveApCredentials(ap, ipInput, ap.driverType, useMain, userInput, passInput)
+                    if (!useMain && saveToPassVault && passInput.isNotBlank()) {
+                        dialogScope.launch {
+                            PasskeyCredentialHelper.savePasswordToSystemVault(context, userInput, ipInput, passInput)
+                        }
+                    }
                     apForLoginDialog = null
                 }) {
                     Text(stringResource(R.string.test_and_save))

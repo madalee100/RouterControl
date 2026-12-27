@@ -5,6 +5,7 @@ package com.routercontrol.app.domain
 
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
+import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.data.drivers.huawei.WeHuaweiDriver
 import com.routercontrol.app.data.drivers.openwrt.OpenWrtDriver
@@ -192,5 +193,14 @@ class RouterControlEnginesTest {
         val state = shield.buildState(true, FamilyShieldProvider.CLEANBROWSING_FAMILY, appliedNatively = true)
         assertTrue(state.isEnabled)
         assertEquals("185.228.168.168", state.activePrimaryDns)
+    }
+
+    @Test
+    fun passkeyCredentialHelper_formatsAndParsesRouterAccountIds() {
+        val id = PasskeyCredentialHelper.formatAccountId("admin", "192.168.1.1")
+        assertEquals("admin@192.168.1.1", id)
+        val (user, host) = PasskeyCredentialHelper.parseAccountId(id)
+        assertEquals("admin", user)
+        assertEquals("192.168.1.1", host)
     }
 }

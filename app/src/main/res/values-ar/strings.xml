@@ -135,6 +135,8 @@
     <string name="router_ip">عنوان IP الراوتر</string>
     <string name="username">اسم المستخدم</string>
     <string name="password">كلمة المرور</string>
+    <string name="autofill_passkey">ملء تلقائي (Google / Samsung Pass)</string>
+    <string name="save_to_passkey">حفظ تلقائي في Google / Samsung Pass</string>
     <string name="router_driver">نوع / شركة الراوتر</string>
     <string name="appearance">المظهر</string>
     <string name="theme_system">النظام</string>
