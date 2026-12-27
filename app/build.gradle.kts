@@ -23,8 +23,8 @@ android {
         applicationId = "com.routercontrol.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.5.0"
+        versionCode = 20
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -131,6 +131,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
+    implementation(libs.material.kolor)
+    implementation(libs.colorpicker.compose)
+    implementation(libs.jmdns)
+    implementation(libs.icons.lucide)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

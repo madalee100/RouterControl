@@ -283,9 +283,24 @@ class WeZteDriver(
     }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
-        val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
+        val base = credentials.baseUrl.trimEnd('/')
+        val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
         val ping = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1)
-        BandwidthSnapshot(pingMs = ping, jitterMs = 2)
+        val (rx, tx) = runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("$base/?_type=menuData&_tag=ethwan_status_lua.lua")
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .build()
+            ).execute().use { resp ->
+                val xml = resp.body?.string().orEmpty()
+                val r = (extractPara(xml, "BytesReceived") ?: extractPara(xml, "RxBytes"))?.toLongOrNull() ?: 0L
+                val t = (extractPara(xml, "BytesSent") ?: extractPara(xml, "TxBytes"))?.toLongOrNull() ?: 0L
+                r to t
+            }
+        }.getOrDefault(0L to 0L)
+        BandwidthSnapshot(pingMs = ping, jitterMs = 2, wanRxBytesTotal = rx, wanTxBytesTotal = tx)
     }
 
     override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot = withContext(Dispatchers.IO) {
@@ -331,21 +346,97 @@ class WeZteDriver(
     ): DriverActionResult = withContext(Dispatchers.IO) {
         runCatching {
             val base = credentials.baseUrl.trimEnd('/')
+            if (sessionToken.isBlank() && credentials.password.isNotBlank()) {
+                val auth = login(credentials)
+                if (!auth.success) {
+                    return@runCatching DriverActionResult(false, "${auth.message} — opening WebView", fallbackRequired = true)
+                }
+            }
+            refreshSessionToken(base, "wlan_guest_lua.lua")
+            val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1024
             val form = FormBody.Builder()
                 .add("IF_ACTION", "Apply")
                 .add("Enable", if (enabled) "1" else "0")
                 .add("ESSID", ssid)
                 .add("KeyPassphrase", password)
                 .add("VapIsolationEnable", if (clientIsolation) "1" else "0")
+                .add("DownRateLimit", limitKbps.toString())
+                .add("UpRateLimit", limitKbps.toString())
                 .add("_sessionTOKEN", sessionToken)
                 .build()
             client.newCall(
-                Request.Builder().url("$base/?_type=menuData&_tag=wlan_guest_lua.lua").post(form).build()
+                Request.Builder()
+                    .url("$base/?_type=menuData&_tag=wlan_guest_lua.lua")
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(form)
+                    .build()
             ).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, "ZTE Guest Wi-Fi updated")
+                val body = resp.body?.string().orEmpty()
+                val rejected = !resp.isSuccessful ||
+                    body.contains("login_entry", ignoreCase = true) ||
+                    (body.contains("IF_ERRORSTR", ignoreCase = true) && !body.contains("IF_ERRORSTR>SUCC", ignoreCase = true))
+                if (!rejected) {
+                    DriverActionResult(true, if (enabled) "ZTE Guest Wi-Fi '$ssid' ON (${maxSpeedMbps} Mbps)" else "ZTE Guest Wi-Fi OFF")
+                } else {
+                    DriverActionResult(false, "ZTE Guest Wi-Fi rejected (HTTP ${resp.code}) — opening WebView", fallbackRequired = true)
+                }
             }
         }.getOrElse { DriverActionResult(false, it.message ?: "ZTE Guest Wi-Fi error", fallbackRequired = true) }
     }
+
+    override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = credentials.baseUrl.trimEnd('/')
+                if (sessionToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+                refreshSessionToken(base, "wlan_wps_lua.lua")
+                val form = FormBody.Builder()
+                    .add("IF_ACTION", "Apply")
+                    .add("Enable", if (enabled) "1" else "0")
+                    .add("_sessionTOKEN", sessionToken)
+                    .build()
+                client.newCall(
+                    Request.Builder()
+                        .url("$base/?_type=menuData&_tag=wlan_wps_lua.lua")
+                        .header("Referer", "$base/")
+                        .post(form)
+                        .build()
+                ).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val ok = resp.isSuccessful && !body.contains("login_entry", ignoreCase = true) &&
+                        (!body.contains("IF_ERRORSTR", ignoreCase = true) || body.contains("IF_ERRORSTR>SUCC", ignoreCase = true))
+                    DriverActionResult(ok, if (ok) "WPS disabled on ZTE" else "Open ZTE WebView to disable WPS", fallbackRequired = !ok)
+                }
+            }.getOrElse { DriverActionResult(false, "Open ZTE WebView to disable WPS", fallbackRequired = true) }
+        }
+
+    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = credentials.baseUrl.trimEnd('/')
+                if (sessionToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+                refreshSessionToken(base, "wlan_basic_lua.lua")
+                val form = FormBody.Builder()
+                    .add("IF_ACTION", "Apply")
+                    .add("Channel", channel24.toString())
+                    .add("AutoChannelEnabled", "0")
+                    .add("_sessionTOKEN", sessionToken)
+                    .build()
+                client.newCall(
+                    Request.Builder()
+                        .url("$base/?_type=menuData&_tag=wlan_basic_lua.lua")
+                        .header("Referer", "$base/")
+                        .post(form)
+                        .build()
+                ).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val ok = resp.isSuccessful && !body.contains("login_entry", ignoreCase = true) &&
+                        (!body.contains("IF_ERRORSTR", ignoreCase = true) || body.contains("IF_ERRORSTR>SUCC", ignoreCase = true))
+                    DriverActionResult(ok, if (ok) "ZTE 2.4 GHz channel set to $channel24" else "Open ZTE WebView to change channel", fallbackRequired = !ok)
+                }
+            }.getOrElse { DriverActionResult(false, "Open ZTE WebView to change channel", fallbackRequired = true) }
+        }
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,

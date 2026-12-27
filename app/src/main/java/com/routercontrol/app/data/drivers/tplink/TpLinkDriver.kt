@@ -146,11 +146,20 @@ class TpLinkDriver(
         password: String,
         clientIsolation: Boolean,
         maxSpeedMbps: Int
-    ): DriverActionResult = postDs(
-        credentials,
-        """{"guest_network":{"guest_2g":{"enable":"${if (enabled) 1 else 0}","ssid":"$ssid","key":"$password","access_intranet":"${if (clientIsolation) 0 else 1}"}},"method":"set"}""",
-        "TP-Link Guest Wi-Fi updated"
-    )
+    ): DriverActionResult {
+        val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1024
+        return postDs(
+            credentials,
+            """{"guest_network":{"guest_2g":{"enable":"${if (enabled) 1 else 0}","ssid":"$ssid","key":"$password","access_intranet":"${if (clientIsolation) 0 else 1}","speed_limit_enable":"${if (maxSpeedMbps in 1..499) 1 else 0}","up_band":"$limitKbps","down_band":"$limitKbps"}},"method":"set"}""",
+            if (enabled) "TP-Link Guest Wi-Fi '$ssid' ON (${maxSpeedMbps} Mbps)" else "TP-Link Guest Wi-Fi OFF"
+        )
+    }
+
+    override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
+        postDs(credentials, """{"wireless":{"wlan_wps_2g":{"enable":"${if (enabled) 1 else 0}"}},"method":"set"}""", "WPS ${if (enabled) "enabled" else "disabled"} on TP-Link")
+
+    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
+        postDs(credentials, """{"wireless":{"wlan_host_2g":{"channel":"$channel24"}},"method":"set"}""", "TP-Link 2.4 GHz channel set to $channel24")
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,

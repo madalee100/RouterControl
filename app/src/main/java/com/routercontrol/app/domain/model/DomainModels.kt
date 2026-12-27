@@ -35,6 +35,26 @@ enum class AuditSeverity {
     CRITICAL, WARNING, INFO, PASS
 }
 
+enum class AuditFixType {
+    NONE,
+    APPLY_FASTEST_DNS,
+    DISABLE_WPS,
+    OPTIMIZE_WIFI_CHANNEL,
+    DISABLE_UPNP,
+    DISABLE_REMOTE_MGMT,
+    CLOSE_INSECURE_PORTS,
+    CHANGE_ADMIN_PASSWORD,
+    UPGRADE_WIFI_ENCRYPTION,
+    ENABLE_WEEKLY_REBOOT,
+    CHECK_VDSL_LINE
+}
+
+enum class QuotaUsageSource {
+    ROUTER_WAN,
+    ROUTER_PLUS_BASELINE,
+    MANUAL
+}
+
 enum class PlacementVerdict {
     OPTIMAL_SWEET_SPOT, TOO_FAR_MOVE_CLOSER, VERY_WEAK_USE_ETHERNET, TOO_CLOSE_CAN_EXPAND
 }
@@ -206,7 +226,10 @@ data class AuditRecommendation(
     val detailEn: String,
     val detailAr: String,
     val actionHintEn: String,
-    val actionHintAr: String
+    val actionHintAr: String,
+    val fixType: AuditFixType = AuditFixType.NONE,
+    val fixValue: String = "",
+    val isResolved: Boolean = false
 )
 
 data class AuditReport(
@@ -273,7 +296,15 @@ data class QuotaState(
     val alertAt75Enabled: Boolean = true,
     val alertAt90Enabled: Boolean = true,
     val estimatedDaysRemaining: Int = 30,
-    val dailyAverageGb: Double = 0.0
+    val dailyAverageGb: Double = 0.0,
+    val cycleStartMillis: Long = 0L,
+    val nextRenewalMillis: Long = 0L,
+    val daysUntilRenewal: Int = 30,
+    val usageSource: QuotaUsageSource = QuotaUsageSource.MANUAL,
+    val lastRouterRxBytes: Long = 0L,
+    val lastRouterTxBytes: Long = 0L,
+    val lastSyncedMillis: Long = 0L,
+    val archivedLastCycleGb: Double = 0.0
 ) {
     val usagePercent: Float
         get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)

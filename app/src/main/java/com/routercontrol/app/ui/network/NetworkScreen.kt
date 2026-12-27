@@ -22,11 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Wifi
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.QrCode
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Wifi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,7 +94,7 @@ fun NetworkScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CalmIconBox(
-                    icon = Icons.Rounded.Wifi,
+                    icon = Lucide.Wifi,
                     tone = p.blue,
                     size = 42.dp,
                     corner = 15.dp,
@@ -146,14 +146,14 @@ fun NetworkScreen(
                     CalmSoftButton(
                         text = stringResource(R.string.guest_extend_30),
                         tone = p.blue,
-                        icon = Icons.Rounded.Schedule,
+                        icon = Lucide.Clock,
                         onClick = onExtendGuestWifi,
                         modifier = Modifier.weight(1f)
                     )
                     CalmSoftButton(
                         text = stringResource(R.string.network_qr_code),
                         tone = p.blue,
-                        icon = Icons.Rounded.QrCode2,
+                        icon = Lucide.QrCode,
                         onClick = onOpenGuestWifi,
                         modifier = Modifier.weight(1f)
                     )
@@ -162,7 +162,7 @@ fun NetworkScreen(
                 CalmSoftButton(
                     text = stringResource(R.string.guest_enable),
                     tone = p.blue,
-                    icon = Icons.Rounded.Wifi,
+                    icon = Lucide.Wifi,
                     onClick = onOpenGuestWifi,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -219,7 +219,7 @@ fun NetworkScreen(
 
             // Main router row
             ApListRow(
-                icon = Icons.Rounded.Router,
+                icon = Lucide.Router,
                 iconTone = p.green,
                 title = stringResource(R.string.network_main_router),
                 subtitle = stringResource(R.string.network_main_sub, mainRouterName),
@@ -237,7 +237,7 @@ fun NetworkScreen(
                 }
                 val iconTone = if (ap.rssiDbm >= -60) p.blue else p.sand
                 ApListRow(
-                    icon = Icons.Rounded.Wifi,
+                    icon = Lucide.Wifi,
                     iconTone = iconTone,
                     title = ap.name.ifBlank { ap.ssid.ifBlank { ap.ipAddress } },
                     subtitle = stringResource(R.string.network_ap_signal_line, stringResource(signalTextRes), ap.rssiDbm),

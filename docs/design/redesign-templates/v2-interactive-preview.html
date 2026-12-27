@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Router Control v1.6 — Interactive Before &amp; After Preview</title>
+<style>
+  :root {
+    --accent: #4F8A78;
+    --accent-mid: #6FA998;
+    --accent-deep: #3F7D66;
+    --accent-soft: #E7F1EB;
+    --accent-border: rgba(79,138,120,.26);
+    --hero-grad: linear-gradient(148deg, #6FA998 0%, #558F7C 54%, #3F7D66 100%);
+    --bg: #F3F1E8;
+    --card: #FFFFFF;
+    --card-soft: #FAF9F4;
+    --text: #2F3A35;
+    --muted: #6C7B74;
+    --faint: #92A099;
+    --border: rgba(47,58,53,.09);
+    --orange-soft: #FCEADB; --orange-text: #B45309; --orange-border: rgba(180,83,9,.22);
+    --blue-soft: #E3EDF7; --blue-text: #3B7BB8; --blue-border: rgba(59,123,184,.22);
+    --purple-soft: #EEE8F8; --purple-text: #6D4BA8;
+    --sand-soft: #F1EBDD; --sand-text: #8A6D3B;
+    --danger-soft: #FBE7E3; --danger-text: #B4472F; --danger-border: rgba(180,71,47,.25);
+  }
+  .dark {
+    --bg: #171D1A;
+    --card: #222B26;
+    --card-soft: #29332D;
+    --text: #F0EEE6;
+    --muted: #9BA8A1;
+    --faint: #7A8780;
+    --border: rgba(255,255,255,.08);
+    --orange-soft: #3A2C1E; --orange-text: #F2B37C; --orange-border: rgba(242,179,124,.25);
+    --blue-soft: #1F3140; --blue-text: #8FC1EA; --blue-border: rgba(143,193,234,.25);
+    --purple-soft: #2F2942; --purple-text: #C5B1EE;
+    --sand-soft: #342F22; --sand-text: #D9C08F;
+    --danger-soft: #3B2421; --danger-text: #F4A28F; --danger-border: rgba(244,162,143,.28);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, Tahoma, Arial, sans-serif;
+    background: radial-gradient(900px 520px at 10% -5%, rgba(107,162,146,.18), transparent 60%),
+                radial-gradient(800px 500px at 92% 0%, rgba(79,143,191,.12), transparent 55%),
+                #101513;
+    color: #E7ECE9;
+    min-height: 100vh;
+    padding: 24px 18px 60px;
+  }
+  svg.li {
+    display: inline-block;
+    vertical-align: middle;
+    flex: 0 0 auto;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header.page-head { text-align: center; margin-bottom: 22px; }
+  .eyebrow { display: inline-flex; gap: 6px; align-items: center; font-size: 11.5px; font-weight: 800; color: #9FD4BE; background: rgba(107,162,146,.14); border: 1px solid rgba(107,162,146,.32); padding: 5px 13px; border-radius: 999px; }
+  header.page-head h1 { font-size: clamp(22px, 3vw, 32px); font-weight: 900; margin: 10px 0 6px; color: #F5F7F5; }
+  header.page-head p { color: #9AA8A0; font-size: 13.5px; max-width: 720px; margin: 0 auto; line-height: 1.65; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; margin: 18px auto 26px; }
+  .seg { display: inline-flex; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); padding: 4px; border-radius: 999px; gap: 3px; flex-wrap: wrap; }
+  .seg button { border: none; background: transparent; color: #AAB6B0; font-family: inherit; font-weight: 700; font-size: 12px; padding: 7px 14px; border-radius: 999px; cursor: pointer; transition: .18s; display: inline-flex; align-items: center; gap: 5px; }
+  .seg button.active { background: var(--accent-mid); color: #0F1713; }
+  .swatch-bar { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); padding: 5px 10px; border-radius: 999px; }
+  .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); cursor: pointer; transition: transform .15s; }
+  .swatch.active { transform: scale(1.18); border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+  .color-input { width: 24px; height: 24px; border: none; border-radius: 50%; background: none; cursor: pointer; padding: 0; }
+
+  .stage { display: flex; justify-content: center; gap: 34px; flex-wrap: wrap; align-items: flex-start; }
+  .col-label { text-align: center; margin-bottom: 10px; font-weight: 900; font-size: 12.5px; letter-spacing: .5px; text-transform: uppercase; display: inline-flex; align-items: center; gap: 7px; padding: 5px 14px; border-radius: 999px; }
+  .col-label.before { background: rgba(220,90,70,.16); color: #FFAEA0; border: 1px solid rgba(220,90,70,.35); }
+  .col-label.after { background: rgba(107,162,146,.18); color: #9FE2C7; border: 1px solid rgba(107,162,146,.38); }
+  .phone-col { display: flex; flex-direction: column; align-items: center; }
+  .hidden { display: none !important; }
+
+  /* Phone Frame */
+  .phone-shell { padding: 11px; border-radius: 54px; background: linear-gradient(155deg, #2E3732, #121815 48%, #222B26); box-shadow: 0 30px 70px rgba(0,0,0,.55), inset 0 1px 1px rgba(255,255,255,.14); width: 404px; }
+  .phone { width: 100%; height: 824px; border-radius: 43px; overflow: hidden; background: var(--bg); color: var(--text); display: flex; flex-direction: column; position: relative; transition: background .25s, color .25s; }
+  .phone.before-phone { filter: saturate(.88); }
+
+  /* Status + Header */
+  .sb { flex: 0 0 auto; height: 34px; padding: 10px 24px 0; display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--text); }
+  .topbar { flex: 0 0 auto; padding: 4px 16px 10px; display: flex; align-items: center; gap: 8px; }
+  .topbar-txt { flex: 1; min-width: 0; }
+  .topbar .hi { font-size: 10px; font-weight: 600; color: var(--muted); }
+  .topbar h2 { font-size: 21px; font-weight: 900; line-height: 1.2; color: var(--text); }
+  .topbar .sub { font-size: 9.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-mid); display: inline-block; flex: 0 0 auto; }
+  .head-icons { display: flex; gap: 5px; flex: 0 0 auto; }
+  .ibtn { width: 35px; height: 35px; border-radius: 50%; background: var(--card); border: 1px solid var(--border); color: var(--accent-deep); display: grid; place-items: center; cursor: pointer; font-size: 11px; font-weight: 800; position: relative; transition: transform .15s; }
+  .ibtn:hover { transform: scale(1.06); }
+  .ibtn .bd { position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: #E08B4C; border: 1.5px solid var(--card); }
+
+  /* Scroll Area — CRITICAL FIX: prevent flex children (especially .hero) from shrinking! */
+  .scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 14px 92px;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .scroll > * { flex: 0 0 auto; }
+  .scroll::-webkit-scrollbar { display: none; }
+
+  /* Shared Components */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 22px; padding: 12px 13px; box-shadow: 0 5px 16px rgba(0,0,0,.04); }
+  .card.warn { border-color: var(--orange-border); }
+  .card.ok { border-color: var(--accent-border); }
+  .card.blue { border-color: var(--blue-border); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 9.5px; font-weight: 800; white-space: nowrap; }
+  .pill.green { background: var(--accent-soft); color: var(--accent-deep); }
+  .pill.orange { background: var(--orange-soft); color: var(--orange-text); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .pill.sand { background: var(--sand-soft); color: var(--sand-text); }
+  .pill.danger { background: var(--danger-soft); color: var(--danger-text); }
+  .icbox { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; flex: 0 0 auto; }
+  .icbox.sm { width: 32px; height: 32px; border-radius: 10px; }
+  .icbox.green { background: var(--accent-soft); color: var(--accent-deep); }
+  .icbox.orange { background: var(--orange-soft); color: var(--orange-text); }
+  .icbox.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .icbox.sand { background: var(--sand-soft); color: var(--sand-text); }
+  .icbox.purple { background: var(--purple-soft); color: var(--purple-text); }
+  .icbox.danger { background: var(--danger-soft); color: var(--danger-text); }
+  .sbtn { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; font-family: inherit; font-weight: 800; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: transform .12s; }
+  .sbtn:active { transform: scale(.97); }
+  .sbtn.green { background: var(--accent-soft); color: var(--accent-deep); border-color: var(--accent-border); }
+  .sbtn.blue { background: var(--blue-soft); color: var(--blue-text); border-color: var(--blue-border); }
+  .sbtn.sand { background: var(--sand-soft); color: var(--sand-text); }
+  .sbtn.danger { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-border); }
+  .sbtn.solid { background: var(--accent); color: #fff; border-color: transparent; }
+
+  .row { display: flex; align-items: center; gap: 9px; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .col { flex: 1; min-width: 0; }
+  .t-bold { font-size: 12px; font-weight: 800; color: var(--text); }
+  .t-sub { font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .pbar { height: 7px; border-radius: 999px; background: var(--card-soft); border: 1px solid var(--border); overflow: hidden; }
+  .pbar > span { display: block; height: 100%; background: var(--hero-grad); border-radius: 999px; transition: width .35s; }
+  .diff-tag { font-size: 9px; font-weight: 800; color: #FFAEA0; background: rgba(200,70,50,.18); border: 1px dashed rgba(255,140,120,.45); padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+
+  /* Hero */
+  .hero { background: var(--hero-grad); border-radius: 28px; padding: 17px; color: #fff; position: relative; overflow: hidden; flex: 0 0 auto; box-shadow: 0 14px 30px rgba(0,0,0,.16); }
+  .hero.old { padding: 12px; border-radius: 22px; box-shadow: none; }
+  .hero::before { content: ''; position: absolute; width: 170px; height: 170px; border-radius: 50%; background: rgba(255,255,255,.09); top: -72px; left: -46px; pointer-events: none; }
+  .hero::after { content: ''; position: absolute; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.06); bottom: -56px; right: 24%; pointer-events: none; }
+  .hero > * { position: relative; z-index: 1; }
+  .hero-badge { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.22); border-radius: 999px; padding: 4px 10px; font-size: 10px; font-weight: 700; }
+  .hero-icon-tile { width: 38px; height: 38px; border-radius: 13px; background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.24); display: grid; place-items: center; flex: 0 0 auto; }
+  .hero-title { font-size: 17.5px; font-weight: 900; line-height: 1.25; }
+  .hero-metrics { display: flex; gap: 8px; margin-top: 14px; }
+  .metric { flex: 1; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); border-radius: 15px; padding: 8px 9px; }
+  .metric .ml { display: flex; align-items: center; gap: 4px; font-size: 9.5px; opacity: .9; font-weight: 600; }
+  .metric b { display: block; font-size: 15px; font-weight: 900; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .metric b small { font-size: 8.5px; font-weight: 600; opacity: .85; }
+  .hero-cta { margin-top: 12px; width: 100%; background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.32); color: #fff; border-radius: 15px; padding: 10px; font-family: inherit; font-weight: 800; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; transition: background .15s; }
+  .hero-cta:hover { background: rgba(255,255,255,.28); }
+  .hero-prog { height: 3px; border-radius: 999px; background: rgba(255,255,255,.25); overflow: hidden; margin-top: 7px; }
+  .hero-prog > i { display: block; height: 100%; background: #fff; width: 0%; transition: width .2s; }
+
+  /* Ring SVG */
+  .ring-wrap { display: flex; flex-direction: column; align-items: center; flex: 0 0 auto; }
+  .ring-lbl { font-size: 9px; font-weight: 700; opacity: .92; margin-top: 3px; }
+
+  /* Quick Actions */
+  .qa-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .qa { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 10px 4px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 5px; cursor: pointer; }
+  .qa.same { height: 104px; }
+  .qa .qt { font-size: 10px; font-weight: 800; color: var(--text); line-height: 1.25; }
+  .qa .qs { font-size: 8.5px; color: var(--faint); font-weight: 600; }
+
+  /* Bottom Nav */
+  .bnav { position: absolute; bottom: 10px; left: 10px; right: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 24px; padding: 5px; display: flex; gap: 3px; box-shadow: 0 10px 26px rgba(0,0,0,.14); z-index: 15; }
+  .bnav button { flex: 1; border: none; background: transparent; color: var(--muted); font-family: inherit; font-size: 9.5px; font-weight: 700; border-radius: 18px; padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+  .bnav button.active { background: var(--accent-soft); color: var(--accent-deep); }
+
+  /* Chips */
+  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 999px; padding: 6px 11px; font-size: 10.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .chip.active { background: var(--accent-soft); color: var(--accent-deep); border-color: var(--accent-border); }
+  .chip.grp { background: var(--blue-soft); color: var(--blue-text); border-color: var(--blue-border); font-weight: 800; }
+
+  /* Bottom Sheet inside Phone */
+  .sheet-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.46); display: flex; align-items: flex-end; z-index: 30; }
+  .sheet { width: 100%; max-height: 82%; overflow-y: auto; background: var(--card); border-radius: 26px 26px 0 0; padding: 14px 16px 22px; display: flex; flex-direction: column; gap: 11px; border-top: 1px solid var(--border); }
+  .sheet-handle { width: 38px; height: 4px; border-radius: 999px; background: var(--border); margin: 0 auto 2px; }
+  .toggle { width: 38px; height: 22px; border-radius: 999px; background: #B8C2BD; position: relative; cursor: pointer; flex: 0 0 auto; transition: .2s; }
+  .toggle.on { background: var(--accent); }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: .2s; }
+  .toggle.on::after { left: 19px; }
+
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .field { width: 100%; background: var(--card-soft); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; color: var(--text); font-family: inherit; font-size: 11.5px; font-weight: 700; }
+
+  .summary { max-width: 980px; margin: 34px auto 0; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); border-radius: 22px; padding: 18px 22px; }
+  .summary h3 { font-size: 15px; margin-bottom: 10px; color: #F2F5F3; display: flex; align-items: center; gap: 8px; }
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; font-size: 12.5px; color: #B8C4BE; }
+  .summary-item { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); border-radius: 14px; padding: 10px 12px; line-height: 1.5; }
+  .summary-item b { color: #9EE0C5; display: block; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <span class="eyebrow"><span data-ic="sparkles" data-s="13"></span> Router Control v1.6 • Lucide Icons • Interactive Preview</span>
+    <h1>Full Redesign &amp; Feature Upgrade Preview</h1>
+    <p>Compare the previous UI (Before) with the upgraded interactive app (After) using crisp <b>Lucide</b> vector icons throughout. Tap buttons inside the <b>After</b> phone to test every new flow.</p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" id="viewSeg">
+      <button data-view="both" class="active">Side-by-Side</button>
+      <button data-view="before">Before</button>
+      <button data-view="after">After</button>
+    </div>
+
+    <div class="seg" id="screenSeg">
+      <button data-screen="home" class="active">Home</button>
+      <button data-screen="devices">Devices</button>
+      <button data-screen="guest">Guest Wi-Fi</button>
+      <button data-screen="protection">Protection</button>
+      <button data-screen="more">More / Plan</button>
+    </div>
+
+    <div class="seg">
+      <button id="themeToggle"></button>
+      <button id="langToggle"></button>
+    </div>
+
+    <div class="swatch-bar" title="Live MaterialKolor Seed Color">
+      <button class="swatch active" data-color="#4F8A78" style="background:#4F8A78" title="Sage"></button>
+      <button class="swatch" data-color="#256D9F" style="background:#256D9F" title="Ocean"></button>
+      <button class="swatch" data-color="#4C5BC0" style="background:#4C5BC0" title="Indigo"></button>
+      <button class="swatch" data-color="#7955B5" style="background:#7955B5" title="Violet"></button>
+      <button class="swatch" data-color="#C45F47" style="background:#C45F47" title="Coral"></button>
+      <button class="swatch" data-color="#B87826" style="background:#B87826" title="Amber"></button>
+      <input type="color" id="customColor" class="color-input" value="#4F8A78" title="Custom color wheel" />
+    </div>
+  </div>
+
+  <div class="stage" id="stageRoot">
+    <div class="phone-col" id="beforeCol">
+      <div class="col-label before">Before (Previous)</div>
+      <div class="phone-shell">
+        <div class="phone before-phone" id="beforePhone"></div>
+      </div>
+    </div>
+
+    <div class="phone-col" id="afterCol">
+      <div class="col-label after">After (Interactive v1.6)</div>
+      <div class="phone-shell">
+        <div class="phone" id="afterPhone"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="summary">
+    <h3><span data-ic="layers" data-s="16"></span> What Changed Across Every Screen</h3>
+    <div class="summary-grid">
+      <div class="summary-item"><b>Modern Lucide Icon System</b>Replaced every emoji and legacy icon with crisp, uniform Lucide stroke icons (both in this preview and in the Android app via <code>com.composables:icons-lucide</code>).</div>
+      <div class="summary-item"><b>Fixed Home Banner Clipping</b>Fixed flex shrinking inside the scrollable phone viewport so the full hero banner, health ring, metrics, and Speed Test button display cleanly with zero clipping.</div>
+      <div class="summary-item"><b>Real Multi-Endpoint Speed Test</b>Cloudflare + OVH + Hetzner + Google CDN download fallback, real HTTP POST upload measurement, TCP 443/53/80 ping, and honest error reporting.</div>
+      <div class="summary-item"><b>Equal Quick Actions &amp; Clean Home</b>All 4 tiles share exact 108dp height. Duplicate "Current mood" row removed. Added Family Shield, Guest Wi-Fi, Quota, Smart Tip &amp; Activity cards.</div>
+      <div class="summary-item"><b>Devices + Separated Groups</b>Compact Groups pill opens a dedicated Groups bottom sheet (create, manage members, timed pause/resume). Upgraded with 59,219 IEEE OUI prefixes + JmDNS.</div>
+      <div class="summary-item"><b>Guest Wi-Fi + Speed Limit</b>Fixed login/CSRF/error checking, added Huawei ONT secondary SSID CGI, persisted timer, and added a 2–100 Mbps speed limit slider + presets.</div>
+      <div class="summary-item"><b>Protection 1-Click Fixes</b>Every scan finding shows its exact solution and a 1-Click Fix button (DNS, WPS, Channel, Weekly Reboot, WebView auto-fill) plus Fix All Safe.</div>
+      <div class="summary-item"><b>Preferences &amp; Monthly Plan</b>Top header uses a single Preferences button (Theme, Language, MaterialKolor seed color + wheel). Monthly Plan reads router WAN bytes &amp; auto-resets on renewal day.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+// Crisp inline Lucide icon paths (24x24 viewBox, MIT licensed, zero CDN dependency)
+const LUCIDE = {
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  smartphone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+  laptop: '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+  tv: '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  shieldCheck: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  gamepad: '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+  power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  pie: '<path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"/><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+  palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  router: '<rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6.01 18H6"/><path d="M10.01 18H10"/><path d="M15 10v4"/><path d="M17.84 7.17a4 4 0 0 0-5.66 0"/><path d="M20.66 4.34a8 8 0 0 0-11.31 0"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  battery: '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/>',
+  signal: '<path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/>'
+};
+
+const ic = (name, size = 18) =>
+  `<svg class="li" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${LUCIDE[name] || ''}</svg>`;
+
+function hydrateStaticIcons() {
+  document.querySelectorAll('[data-ic]').forEach(el => {
+    el.innerHTML = ic(el.dataset.ic, Number(el.dataset.s || 16));
+  });
+}
+
+const state = {
+  view: 'both',
+  screen: 'home',
+  dark: false,
+  ar: false,
+  accent: '#4F8A78',
+  sheet: null,
+  speedTesting: false,
+  spPct: 0,
+  down: 64.2, up: 18.7, ping: 19,
+  shieldOn: true,
+  guestOn: true,
+  guestSpeed: 15,
+  guestDuration: 120,
+  quotaCap: 250,
+  quotaUsed: 142.4,
+  renewalDay: 20,
+  groupsPaused: { Kids: false, TVs: false },
+  issues: [
+    { id: 'wps', titleEn: 'WPS Is Enabled', titleAr: 'ثغرة WPS مفعّلة', hintEn: 'Disable WPS in Wireless Settings.', hintAr: 'أغلق ميزة WPS فوراً.', btnEn: 'Disable WPS (1-Click)', btnAr: 'إغلاق WPS (ضغطة واحدة)', points: 15, resolved: false },
+    { id: 'ch', titleEn: 'Crowded 2.4 GHz Channel (6)', titleAr: 'قناة الواي فاي 6 مزدحمة', hintEn: 'Switch to Channel 11 for less interference.', hintAr: 'انقل إلى القناة 11 لاستقرار أفضل.', btnEn: 'Switch to Channel 11', btnAr: 'تحويل للقناة 11', points: 8, resolved: false },
+    { id: 'dns', titleEn: 'Faster DNS Available (Cloudflare)', titleAr: 'يتوفر DNS أسرع (Cloudflare)', hintEn: 'Apply 1.1.1.1 / 1.0.0.1 for faster lookup.', hintAr: 'فعّل 1.1.1.1 / 1.0.0.1 لاستجابة أسرع.', btnEn: 'Apply Fastest DNS', btnAr: 'تفعيل أسرع DNS', points: 6, resolved: false }
+  ]
+};
+
+const T = (en, ar) => state.ar ? ar : en;
+const baseScore = () => 65 + state.issues.filter(i => i.resolved).reduce((a, b) => a + b.points, 0);
+
+function adjustHex(hex, factor) {
+  const num = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.max(0, Math.round(((num >> 16) & 255) * factor)));
+  const g = Math.min(255, Math.max(0, Math.round(((num >> 8) & 255) * factor)));
+  const b = Math.min(255, Math.max(0, Math.round((num & 255) * factor)));
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function hexToSoft(hex, alpha = 0.16) {
+  const num = parseInt(hex.slice(1), 16);
+  return `rgba(${(num >> 16) & 255},${(num >> 8) & 255},${num & 255},${alpha})`;
+}
+function applyAccent(hex) {
+  state.accent = hex;
+  const r = document.documentElement.style;
+  r.setProperty('--accent', hex);
+  r.setProperty('--accent-mid', adjustHex(hex, 1.18));
+  r.setProperty('--accent-deep', state.dark ? adjustHex(hex, 1.55) : adjustHex(hex, 0.78));
+  r.setProperty('--accent-soft', hexToSoft(hex, state.dark ? 0.24 : 0.14));
+  r.setProperty('--accent-border', hexToSoft(hex, 0.34));
+  r.setProperty('--hero-grad', `linear-gradient(148deg, ${adjustHex(hex, 1.22)} 0%, ${hex} 54%, ${adjustHex(hex, 0.76)} 100%)`);
+  document.getElementById('customColor').value = hex;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.toggle('active', s.dataset.color.toLowerCase() === hex.toLowerCase()));
+}
+
+function ringSvg(score, size, stroke, color, trackColor, numColor, label) {
+  const r = (size - stroke - 6) / 2;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - Math.max(0, Math.min(100, score)) / 100);
+  const angle = (-90 + (score / 100) * 360) * (Math.PI / 180);
+  const tx = (size / 2) + r * Math.cos(angle);
+  const ty = (size / 2) + r * Math.sin(angle);
+  return `<div class="ring-wrap">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${size/2}" cy="${size/2}" r="${r - stroke*0.55}" fill="rgba(255,255,255,.1)" />
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${trackColor}" stroke-width="${stroke}" />
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
+        stroke-dasharray="${c}" stroke-dashoffset="${offset}" transform="rotate(-90 ${size/2} ${size/2})" style="transition:stroke-dashoffset .45s ease" />
+      <circle cx="${tx}" cy="${ty}" r="${stroke*0.44}" fill="${color}" />
+      <text x="50%" y="53%" text-anchor="middle" dominant-baseline="middle" fill="${numColor}" font-weight="900" font-size="${Math.round(size*0.25)}">${score}%</text>
+    </svg>
+    ${label ? `<span class="ring-lbl">${label}</span>` : ''}
+  </div>`;
+}
+
+function navBar() {
+  const items = [
+    ['home', 'home', T('Home','الرئيسية')],
+    ['devices', 'smartphone', T('Devices','الأجهزة')],
+    ['guest', 'wifi', T('Guest','الضيوف')],
+    ['protection', 'shieldCheck', T('Protect','الحماية')],
+    ['more', 'more', T('More','المزيد')]
+  ];
+  return `<div class="bnav">${items.map(([k, icon, lb]) =>
+    `<button class="${state.screen === k ? 'active' : ''}" onclick="setScreen('${k}')">${ic(icon, 18)}<span>${lb}</span></button>`
+  ).join('')}</div>`;
+}
+
+function topBar(isAfter) {
+  const titles = {
+    home: [T('Welcome back','أهلاً بيك'), T('Your Home','بيتك'), T('Connected locally • 192.168.100.1','متصل محلياً • 192.168.100.1')],
+    devices: [T('Device management','إدارة الأجهزة'), T('Devices','الأجهزة'), T('9 connected • 1 new','9 متصل • 1 جديد')],
+    guest: [T('Temporary access','دخول مؤقت'), T('Guest Wi-Fi','شبكة الضيوف'), T('Timed network + speed limit','شبكة مؤقتة + حد للسرعة')],
+    protection: [T('Home security','أمان البيت'), T('Protection','الحماية'), `${state.issues.filter(i=>!i.resolved).length} ${T('things to fix','ملاحظات للحل')}`],
+    more: [T('Plan & tools','الباقة والأدوات'), T('More','المزيد'), T('Quota & settings','الباقة والإعدادات')]
+  };
+  const [hi, ti, sub] = titles[state.screen];
+  return `<div class="sb"><span>9:41</span><span style="display:inline-flex;align-items:center;gap:5px">${ic('signal', 13)} ${ic('wifi', 13)} ${ic('battery', 14)}</span></div>
+  <div class="topbar">
+    <div class="topbar-txt">
+      <div class="hi">${hi}</div>
+      <h2>${ti}</h2>
+      <div class="sub"><span class="dot"></span>${sub}</div>
+    </div>
+    <div class="head-icons">
+      <div class="ibtn" title="Alerts">${ic('bell', 16)}<span class="bd"></span></div>
+      ${isAfter
+        ? `<div class="ibtn" title="Refresh">${ic('refresh', 16)}</div>
+           <div class="ibtn" style="background:var(--accent-soft);color:var(--accent-deep)" onclick="openSheet('prefs')" title="Preferences">${ic('sliders', 16)}</div>`
+        : `<div class="ibtn" title="Dark">${ic('moon', 16)}</div>
+           <div class="ibtn" title="Lang">${state.ar?'EN':'ع'}</div>
+           <div class="ibtn" title="Refresh">${ic('refresh', 16)}</div>`
+      }
+    </div>
+  </div>`;
+}
+
+function renderBefore() {
+  const el = document.getElementById('beforePhone');
+  el.dir = state.ar ? 'rtl' : 'ltr';
+  el.classList.toggle('dark', state.dark);
+  let body = '';
+  if (state.screen === 'home') {
+    body = `
+      <span class="diff-tag">${ic('alert', 11)} Small cramped banner &amp; tiny label inside ring</span>
+      <div class="hero old">
+        <div class="row">
+          <div style="flex:1">
+            <div style="font-size:14.5px;font-weight:800">${T('Internet is running great','الإنترنت شغال كويس')}</div>
+            <div style="font-size:9.5px;opacity:.85;margin-top:2px">${T('Speed is excellent','السرعة ممتازة')}</div>
+          </div>
+          <div style="width:56px;height:56px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center;font-size:12px;font-weight:900;text-align:center;line-height:1">85<br><span style="font-size:6px;font-weight:600">Health</span></div>
+        </div>
+        <div class="hero-metrics">
+          <div class="metric"><div class="ml">${ic('download', 10)} Down</div><b>--</b></div>
+          <div class="metric"><div class="ml">${ic('upload', 10)} Up</div><b>--</b></div>
+          <div class="metric"><div class="ml">${ic('gauge', 10)} Ping</div><b>--</b></div>
+        </div>
+        <div class="between" style="margin-top:8px;font-size:9.5px;opacity:.85"><span>HG8145V5</span><span>Speed test (failed silently)</span></div>
+      </div>
+      <span class="diff-tag">${ic('alert', 11)} Uneven tile heights</span>
+      <div class="qa-grid" style="align-items:start">
+        <div class="qa"><div class="icbox green">${ic('ban', 17)}</div><div class="qt">${T('Pause device','إيقاف جهاز')}</div><div class="qs">${T('Temp','مؤقت')}</div></div>
+        <div class="qa"><div class="icbox blue">${ic('wifi', 17)}</div><div class="qt">${T('Guest Wi-Fi','واي فاي ضيوف')}</div><div class="qs">${T('Off','مطفية')}</div></div>
+        <div class="qa"><div class="icbox orange">${ic('gamepad', 17)}</div><div class="qt">${T('Moods','الأوضاع')}</div><div class="qs">${T('Game','ألعاب')}</div></div>
+        <div class="qa"><div class="icbox sand">${ic('power', 17)}</div><div class="qt">${T('Restart router','ريستارت الراوتر')}</div><div class="qs">${T('Reboot','إعادة')}</div></div>
+      </div>
+      <span class="diff-tag">${ic('alert', 11)} Duplicate "Current mood" box</span>
+      <div class="card row"><div class="icbox orange">${ic('gamepad', 17)}</div><div class="col"><div class="t-bold">${T('Current mood: Gaming','المود الحالي: ألعاب')}</div><div class="t-sub">PS5 • Ping 19ms</div></div></div>
+      <div class="card row"><div class="icbox green">${ic('smartphone', 17)}</div><div class="col"><div class="t-bold">${T('9 devices connected','9 جهاز متصل')}</div><div class="t-sub">${T('8 trusted • 1 new','8 موثوق • 1 جديد')}</div></div></div>
+      <div style="text-align:center;color:var(--faint);font-size:10.5px;padding:28px 10px;border:1px dashed var(--border);border-radius:18px">${T('(Empty unused space below)','(مساحة فاضية غير مستغلة)')}</div>
+    `;
+  } else if (state.screen === 'devices') {
+    body = `
+      <span class="diff-tag">${ic('alert', 11)} Large inline Groups card crowds Devices</span>
+      <div class="card">
+        <div class="t-bold row" style="margin-bottom:6px">${ic('users', 15)} ${T('Device Groups','مجموعات الأجهزة')}</div>
+        <div class="between" style="padding:5px 0"><span class="t-sub"><b>Kids</b> • 3 devices</span><span class="sbtn sand">${T('Pause','إيقاف')}</span></div>
+        <div class="between" style="padding:5px 0"><span class="t-sub"><b>TVs</b> • 2 devices</span><span class="sbtn sand">${T('Pause','إيقاف')}</span></div>
+      </div>
+      <span class="diff-tag">${ic('alert', 11)} Only ~100 hardcoded OUIs</span>
+      <div class="card row"><div class="icbox purple">${ic('help', 17)}</div><div class="col"><div class="t-bold">Unknown Vendor (192.168.100.72)</div><div class="t-sub">Wi-Fi • Unknown</div></div><span class="pill green">Online</span></div>
+      <div class="card row"><div class="icbox purple">${ic('help', 17)}</div><div class="col"><div class="t-bold">02:56:00:98:AA:BB</div><div class="t-sub">Unknown Vendor</div></div><span class="pill green">Online</span></div>
+    `;
+  } else if (state.screen === 'guest') {
+    body = `
+      <span class="diff-tag">${ic('alert', 11)} Failed on ONT/ZTE + No speed limit control</span>
+      <div class="card" style="display:flex;flex-direction:column;gap:8px">
+        <div><div class="t-sub">${T('Guest SSID','اسم الشبكة')}</div><div class="field" style="margin-top:3px">Home_Guest</div></div>
+        <div><div class="t-sub">${T('Password','الباسورد')}</div><div class="field" style="margin-top:3px">Guest2027!</div></div>
+        <div class="t-sub">${T('(Missing speed limit slider)','(لا يوجد تحكم في السرعة)')}</div>
+        <div class="sbtn solid" style="width:100%">${T('Start Guest Wi-Fi','تشغيل شبكة الضيوف')}</div>
+      </div>
+    `;
+  } else if (state.screen === 'protection') {
+    body = `
+      <span class="diff-tag">${ic('alert', 11)} No solutions list &amp; no 1-click fix</span>
+      <div class="card between">
+        <div><div class="t-sub">${T('Network health','صحة الشبكة')}</div><div style="font-size:20px;font-weight:900">65%</div></div>
+        <div class="pill orange">${T('Needs review','تحتاج مراجعة')}</div>
+      </div>
+      <div class="card">
+        <div class="between" style="padding:6px 0"><span class="t-bold">WPS</span><span class="pill orange">${T('Review','راجع')}</span></div>
+        <div class="between" style="padding:6px 0"><span class="t-bold">Channel 6</span><span class="pill orange">${T('Review','راجع')}</span></div>
+        <div class="between" style="padding:6px 0"><span class="t-bold">DNS</span><span class="pill orange">${T('Review','راجع')}</span></div>
+      </div>
+    `;
+  } else {
+    body = `
+      <span class="diff-tag">${ic('alert', 11)} Read-only 0 / 250 GB — cannot edit or sync</span>
+      <div class="card">
+        <div class="between"><span class="t-bold">${T('Monthly plan','الباقة الشهرية')}</span><span class="t-bold" style="color:var(--accent-deep)">0 / 250 GB</span></div>
+        <div class="pbar" style="margin:8px 0"><span style="width:0%"></span></div>
+        <div class="t-sub">${T('250 GB left • Day 1','فاضل 250 GB • يوم 1')}</div>
+      </div>
+    `;
+  }
+  el.innerHTML = topBar(false) + `<div class="scroll">${body}</div>` + navBar();
+}
+
+function renderAfter() {
+  const el = document.getElementById('afterPhone');
+  el.dir = state.ar ? 'rtl' : 'ltr';
+  el.classList.toggle('dark', state.dark);
+  const score = baseScore();
+  const ringCol = score >= 80 ? '#C8FBE3' : score >= 60 ? '#FFE5B4' : '#FFC5BC';
+  const leftGb = Math.max(0, state.quotaCap - state.quotaUsed);
+  const pct = Math.min(100, Math.round((state.quotaUsed / state.quotaCap) * 100));
+  const openIssues = state.issues.filter(i => !i.resolved);
+
+  let body = '';
+  if (state.screen === 'home') {
+    body = `
+      <div class="hero">
+        <div class="between">
+          <span class="hero-badge"><span style="width:6px;height:6px;border-radius:50%;background:#9DF7C9;display:inline-block"></span>${T('Connected Locally','متصل محلياً')}</span>
+          <span style="font-size:10px;opacity:.9;font-weight:700;display:inline-flex;align-items:center;gap:4px">${ic('router', 13)} HG8145V5</span>
+        </div>
+        <div class="row" style="margin-top:13px">
+          <div class="col">
+            <div class="row" style="align-items:flex-start">
+              <div class="hero-icon-tile">${ic('wifi', 20)}</div>
+              <div class="col">
+                <div class="hero-title">${T('Internet is running great','الإنترنت شغال ممتاز')}</div>
+                <div style="font-size:10.5px;opacity:.88;margin-top:4px;line-height:1.45">${T('Stable fiber line • Multi-endpoint speed test ready','خط فايبر مستقر • قياس سرعة حقيقي جاهز')}</div>
+              </div>
+            </div>
+          </div>
+          ${ringSvg(score, 82, 6.5, ringCol, 'rgba(255,255,255,.22)', '#FFFFFF', T('Health','الصحة'))}
+        </div>
+        <div class="hero-metrics">
+          <div class="metric"><div class="ml">${ic('download', 12)} ${T('Download','التحميل')}</div><b>${state.down.toFixed(1)} <small>Mbps</small></b></div>
+          <div class="metric"><div class="ml">${ic('upload', 12)} ${T('Upload','الرفع')}</div><b>${state.up.toFixed(1)} <small>Mbps</small></b></div>
+          <div class="metric"><div class="ml">${ic('activity', 12)} ${T('Ping','البنج')}</div><b>${state.ping} <small>ms</small></b></div>
+        </div>
+        <button class="hero-cta" onclick="runSpeedTest()">${state.speedTesting ? `${ic('refresh', 15)} ${T('Testing…','جاري القياس…')}` : `${ic('gauge', 16)} ${T('Run Speed Test','ابدأ اختبار السرعة')}`}</button>
+        ${state.speedTesting ? `<div class="hero-prog"><i id="spProg" style="width:${state.spPct||20}%"></i></div>` : ''}
+      </div>
+
+      <div class="qa-grid">
+        <div class="qa same" onclick="setScreen('devices')"><div class="icbox green">${ic('ban', 19)}</div><div class="qt">${T('Pause device','إيقاف جهاز')}</div><div class="qs">${T('Timed','مؤقت')}</div></div>
+        <div class="qa same" onclick="setScreen('guest')" style="${state.guestOn?'border-color:var(--blue-border)':''}"><div class="icbox blue">${ic('wifi', 19)}</div><div class="qt">${T('Guest Wi-Fi','ضيوف')}</div><div class="qs">${state.guestOn ? state.guestSpeed+' Mbps' : T('Off','مطفية')}</div></div>
+        <div class="qa same"><div class="icbox orange">${ic('gamepad', 19)}</div><div class="qt">${T('Moods','الأوضاع')}</div><div class="qs">${T('Gaming','ألعاب')}</div></div>
+        <div class="qa same"><div class="icbox sand">${ic('power', 19)}</div><div class="qt">${T('Restart','ريستارت')}</div><div class="qs">${T('Reboot','إعادة')}</div></div>
+      </div>
+
+      <div class="card row" onclick="setScreen('devices')" style="cursor:pointer">
+        <div class="icbox green">${ic('smartphone', 19)}</div>
+        <div class="col"><div class="t-bold">${T('9 devices connected','9 جهاز متصل')}</div><div class="t-sub">${T('8 trusted • 1 new device to review','8 موثوق • 1 جهاز جديد')}</div></div>
+        <span style="color:var(--faint)">${ic('chevronRight', 16)}</span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="card ${state.shieldOn?'ok':''}">
+          <div class="between"><div class="icbox sm green">${ic('shield', 16)}</div><div class="toggle ${state.shieldOn?'on':''}" onclick="state.shieldOn=!state.shieldOn;renderAll()"></div></div>
+          <div class="t-bold" style="margin-top:7px">${T('Family Shield','درع العائلة')}</div>
+          <div class="t-sub" style="color:${state.shieldOn?'var(--accent-deep)':'var(--muted)'}">${state.shieldOn?T('Active','مفعّل'):T('Off','مطفّي')}</div>
+        </div>
+        <div class="card ${state.guestOn?'blue':''}" onclick="setScreen('guest')" style="cursor:pointer">
+          <div class="between"><div class="icbox sm blue">${ic('wifi', 16)}</div><span class="pill blue">${state.guestOn?'112m':T('Off','مطفية')}</span></div>
+          <div class="t-bold" style="margin-top:9px">${T('Guest Wi-Fi','شبكة الضيوف')}</div>
+          <div class="t-sub">${state.guestOn?T('Limit ','الحد ')+state.guestSpeed+' Mbps':T('Tap to start','اضغط للتشغيل')}</div>
+        </div>
+      </div>
+
+      <div class="card" onclick="setScreen('more')" style="cursor:pointer">
+        <div class="between" style="margin-bottom:7px">
+          <div class="row"><div class="icbox sm green">${ic('pie', 16)}</div><div><div class="t-bold">${T('Monthly plan','الباقة الشهرية')}</div><div class="t-sub">${leftGb.toFixed(0)} GB ${T('left','فاضل')} • ${T('Day','يوم')} ${state.renewalDay}</div></div></div>
+          <span class="t-bold" style="color:var(--accent-deep)">${pct}%</span>
+        </div>
+        <div class="pbar"><span style="width:${pct}%"></span></div>
+      </div>
+
+      <div class="card ${openIssues.length?'warn':'ok'}" onclick="setScreen('protection')" style="cursor:pointer">
+        <div class="row"><div class="icbox sm ${openIssues.length?'orange':'green'}">${ic('lightbulb', 16)}</div><div class="col"><div class="t-bold">${openIssues.length?`${openIssues.length} ${T('security fixes ready','إصلاحات أمان جاهزة')}`:T('Everything looks healthy','كل حاجة تمام')}</div><div class="t-sub">${openIssues.length?T('Tap Protection to fix with one click','افتح الحماية للإصلاح بضغطة واحدة'):T('All scanned checks passed','كل الفحوصات سليمة')}</div></div><span style="color:var(--faint)">${ic('chevronRight', 16)}</span></div>
+      </div>
+    `;
+  } else if (state.screen === 'devices') {
+    body = `
+      <div class="chips">
+        <button class="chip grp" onclick="openSheet('groups')">${ic('users', 14)} ${T('Groups','المجموعات')} (2)</button>
+        <button class="chip active">${T('All','الكل')}</button>
+        <button class="chip">${T('Online','شغال')}</button>
+        <button class="chip">${T('Paused','متوقف')}</button>
+        <button class="chip">${T('New','جديد')}</button>
+      </div>
+      <div class="card row"><div class="icbox blue">${ic('laptop', 18)}</div><div class="col"><div class="t-bold">DESKTOP-MADA</div><div class="t-sub">Dell Inc. • NetBIOS + JmDNS</div></div><span class="pill green">${T('Online','شغال')}</span></div>
+      <div class="card row"><div class="icbox green">${ic('smartphone', 18)}</div><div class="col"><div class="t-bold">Mohamed-iPhone</div><div class="t-sub">Apple • AirPlay Bonjour</div></div><span class="pill green">${T('Online','شغال')}</span></div>
+      <div class="card row"><div class="icbox purple">${ic('plug', 18)}</div><div class="col"><div class="t-bold">Tapo P100 Plug</div><div class="t-sub">TP-Link Systems (IEEE OUI)</div></div><span class="pill green">${T('Online','شغال')}</span></div>
+      <div class="card row"><div class="icbox orange">${ic('tv', 18)}</div><div class="col"><div class="t-bold">LG OLED55C3</div><div class="t-sub">LG Electronics • webOS :3000</div></div><span class="pill green">${T('Online','شغال')}</span></div>
+      <div class="card row"><div class="icbox sand">${ic('lock', 18)}</div><div class="col"><div class="t-bold">Android Phone</div><div class="t-sub">Private MAC (locally randomized)</div></div><span class="pill orange">${T('New','جديد')}</span></div>
+    `;
+  } else if (state.screen === 'guest') {
+    body = `
+      ${state.guestOn ? `<div class="card ok">
+        <div class="between">
+          <div class="row"><div class="icbox green">${ic('wifi', 19)}</div><div><div class="t-bold" style="font-size:14px">Home_Guest</div><div class="t-sub" style="color:var(--accent-deep)">${T('Limit','الحد')} ${state.guestSpeed} Mbps • ${T('Isolated','معزولة')}</div></div></div>
+          <span class="pill green">${state.guestDuration}m</span>
+        </div>
+        <div style="display:flex;justify-content:center;margin:10px 0">
+          <div style="width:94px;height:94px;border-radius:14px;background:#fff;padding:8px;border:1px solid var(--border);display:grid;grid-template-columns:repeat(5,1fr);gap:3px">
+            ${Array.from({length:25},(_,i)=>`<span style="background:${[0,1,2,4,5,6,8,10,12,14,16,18,20,21,22,24].includes(i)?'#111':'transparent'};border-radius:2px"></span>`).join('')}
+          </div>
+        </div>
+        <div class="between"><button class="sbtn blue" style="flex:1" onclick="state.guestDuration+=30;renderAll()">${ic('clock', 14)} +30m</button><button class="sbtn danger" style="flex:1" onclick="state.guestOn=false;renderAll()">${ic('power', 14)} ${T('Turn Off','إغلاق')}</button></div>
+      </div>` : ''}
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div><div class="t-sub">${T('Guest network name','اسم شبكة الضيوف')}</div><input class="field" style="margin-top:3px" value="Home_Guest" /></div>
+        <div><div class="t-sub">${T('Password','كلمة المرور')}</div><input class="field" style="margin-top:3px" value="Guest2027!" /></div>
+        <div>
+          <div class="between"><span class="t-bold row">${ic('gauge', 15)} ${T('Guest speed limit','حد سرعة الضيوف')}</span><span class="pill green">${state.guestSpeed} Mbps</span></div>
+          <input type="range" min="2" max="100" value="${state.guestSpeed}" oninput="state.guestSpeed=+this.value;renderAfter()" style="margin-top:6px" />
+          <div class="chips" style="margin-top:4px">${[5,10,15,25,50].map(v=>`<button class="chip ${state.guestSpeed===v?'active':''}" onclick="state.guestSpeed=${v};renderAll()">${v}M</button>`).join('')}</div>
+        </div>
+        <button class="sbtn solid" style="width:100%" onclick="state.guestOn=true;renderAll()">${state.guestOn?T('Update Guest Wi-Fi','تحديث شبكة الضيوف'):T('Start Guest Wi-Fi','تشغيل شبكة الضيوف')}</button>
+      </div>
+    `;
+  } else if (state.screen === 'protection') {
+    body = `
+      <div class="card row">
+        ${ringSvg(score, 82, 6.5, score>=80?'var(--accent)':score>=60?'var(--orange-text)':'var(--danger-text)', 'var(--accent-soft)', 'var(--text)', '')}
+        <div class="col">
+          <div class="t-sub">${T('Network health','صحة الشبكة')}</div>
+          <div style="font-size:19px;font-weight:900">${score>=80?T('Excellent','ممتازة'):score>=60?T('Good','جيدة'):T('Needs attention','تحتاج مراجعة')}</div>
+          <div class="t-sub">${openIssues.length?`${openIssues.length} ${T('fixable issue(s)','ملاحظات قابلة للحل')}`:T('All checks passed!','كل الفحوصات سليمة!')}</div>
+        </div>
+      </div>
+      ${openIssues.length ? `<div class="card warn" style="display:flex;flex-direction:column;gap:10px">
+        <div class="between">
+          <div class="t-bold row">${ic('sparkles', 16)} ${openIssues.length} ${T('issue(s) to fix','ملاحظات محتاجة حل')}</div>
+          ${openIssues.length>1?`<button class="sbtn green" onclick="fixAll()">${ic('check', 13)} ${T('Fix All Safe','إصلاح الكل')}</button>`:''}
+        </div>
+        ${openIssues.map(i=>`<div style="border-top:1px solid var(--border);padding-top:9px">
+          <div class="t-bold">${T(i.titleEn,i.titleAr)}</div>
+          <div class="t-sub" style="color:var(--accent-deep);margin:3px 0 6px">${T('Solution: ','الحل: ')}${T(i.hintEn,i.hintAr)}</div>
+          <button class="sbtn green" style="width:100%" onclick="fixIssue('${i.id}')">${ic('sparkles', 14)} ${T(i.btnEn,i.btnAr)}</button>
+        </div>`).join('')}
+      </div>` : `<div class="card ok row"><div class="icbox green">${ic('check', 18)}</div><div class="t-bold" style="color:var(--accent-deep)">${T('All scanned checks passed — great job!','كل الفحوصات سليمة — شغل ممتاز!')}</div></div>`}
+    `;
+  } else {
+    body = `
+      <div class="card" onclick="openSheet('quota')" style="cursor:pointer;display:flex;flex-direction:column;gap:9px">
+        <div class="between">
+          <div class="row"><div class="icbox green">${ic('pie', 18)}</div><div><div class="t-bold">${T('Monthly plan','الباقة الشهرية')}</div><div class="t-sub">${T('Auto-tracked from router WAN','قراءة تلقائية من الراوتر')}</div></div></div>
+          <span class="t-bold" style="color:var(--accent-deep)">${state.quotaUsed.toFixed(1)} / ${state.quotaCap} GB</span>
+        </div>
+        <div class="pbar"><span style="width:${pct}%"></span></div>
+        <div class="between"><span class="t-bold">${leftGb.toFixed(1)} GB ${T('left','فاضل')}</span><span class="t-sub">${T('Renews day','تتجدد يوم')} ${state.renewalDay}</span></div>
+        <div class="between">
+          <button class="sbtn green" style="flex:1" onclick="event.stopPropagation();state.quotaUsed=Math.min(state.quotaCap,state.quotaUsed+1.8);renderAll()">${ic('refresh', 13)} ${T('Sync Router','مزامنة الراوتر')}</button>
+          <button class="sbtn blue" style="flex:1" onclick="event.stopPropagation();openSheet('quota')">${ic('pencil', 13)} ${T('Edit Plan','تعديل الباقة')}</button>
+        </div>
+      </div>
+      <div class="card"><div class="t-bold" style="margin-bottom:8px">${T('Quick tools','أدوات سريعة')}</div>
+        <div class="qa-grid">
+          <div class="qa"><div class="icbox blue">${ic('clock', 18)}</div><div class="qt">${T('Schedules','الجدولة')}</div></div>
+          <div class="qa"><div class="icbox purple">${ic('home', 18)}</div><div class="qt">${T('Smart','الذكي')}</div></div>
+          <div class="qa"><div class="icbox orange">${ic('wrench', 18)}</div><div class="qt">${T('Tools','أدوات')}</div></div>
+          <div class="qa"><div class="icbox green">${ic('history', 18)}</div><div class="qt">${T('Log','السجل')}</div></div>
+        </div>
+      </div>
+    `;
+  }
+
+  let sheetHtml = '';
+  if (state.sheet === 'prefs') {
+    sheetHtml = `<div class="sheet-backdrop" onclick="if(event.target===this)openSheet(null)"><div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="between"><div class="t-bold row" style="font-size:15.5px">${ic('palette', 18)} ${T('Preferences','التفضيلات')}</div><button class="sbtn sand" onclick="openSheet(null)">${ic('x', 14)}</button></div>
+      <div class="t-sub" style="font-weight:800">${T('Appearance','المظهر')}</div>
+      <div class="between">
+        <button class="sbtn ${!state.dark?'green':'sand'}" style="flex:1" onclick="state.dark=false;applyAccent(state.accent);renderAll()">${ic('sun', 14)} ${T('Light','فاتح')}</button>
+        <button class="sbtn ${state.dark?'green':'sand'}" style="flex:1" onclick="state.dark=true;applyAccent(state.accent);renderAll()">${ic('moon', 14)} ${T('Dark','داكن')}</button>
+      </div>
+      <div class="t-sub" style="font-weight:800">${T('Language','اللغة')}</div>
+      <div class="between">
+        <button class="sbtn ${!state.ar?'green':'sand'}" style="flex:1" onclick="state.ar=false;renderAll()">${ic('languages', 15)} English ${!state.ar?ic('check', 13):''}</button>
+        <button class="sbtn ${state.ar?'green':'sand'}" style="flex:1" onclick="state.ar=true;renderAll()">${ic('globe', 15)} العربية ${state.ar?ic('check', 13):''}</button>
+      </div>
+      <div class="t-sub" style="font-weight:800">${T('App Color (MaterialKolor)','لون التطبيق (MaterialKolor)')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${['#4F8A78','#256D9F','#4C5BC0','#7955B5','#C45F47','#B87826'].map(c=>`<button class="swatch ${state.accent.toLowerCase()===c.toLowerCase()?'active':''}" style="background:${c};width:30px;height:30px" onclick="applyAccent('${c}');renderAfter()"></button>`).join('')}
+        <input type="color" value="${state.accent}" style="width:32px;height:32px;border:none;border-radius:50%;cursor:pointer" oninput="applyAccent(this.value);renderAfter()" />
+      </div>
+    </div></div>`;
+  } else if (state.sheet === 'groups') {
+    sheetHtml = `<div class="sheet-backdrop" onclick="if(event.target===this)openSheet(null)"><div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="between"><div class="t-bold row" style="font-size:15.5px">${ic('users', 18)} ${T('Device Groups','مجموعات الأجهزة')}</div><button class="sbtn sand" onclick="openSheet(null)">${ic('x', 14)}</button></div>
+      ${['Kids','TVs'].map(g=>`<div class="card between">
+        <div><div class="t-bold">${g}</div><div class="t-sub">${state.groupsPaused[g]?T('Paused until resumed','موقوفة مؤقتاً'):T('Internet is ON','الإنترنت شغال')}</div></div>
+        <button class="sbtn ${state.groupsPaused[g]?'green':'sand'}" onclick="state.groupsPaused['${g}']=!state.groupsPaused['${g}'];renderAfter()">${state.groupsPaused[g]?T('Resume','تشغيل'):T('Pause','إيقاف')}</button>
+      </div>`).join('')}
+    </div></div>`;
+  } else if (state.sheet === 'quota') {
+    sheetHtml = `<div class="sheet-backdrop" onclick="if(event.target===this)openSheet(null)"><div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="between"><div class="t-bold row" style="font-size:15.5px">${ic('calendar', 18)} ${T('Edit Monthly Plan','تعديل الباقة الشهرية')}</div><button class="sbtn sand" onclick="openSheet(null)">${ic('x', 14)}</button></div>
+      <div class="t-sub">${T('Package Quota (GB)','حجم الباقة (GB)')}</div>
+      <div class="chips">${[140,200,250,400,600].map(q=>`<button class="chip ${state.quotaCap===q?'active':''}" onclick="state.quotaCap=${q};renderAfter()">${q} GB</button>`).join('')}</div>
+      <div class="t-sub">${T('Renewal Day (1–31)','يوم التجديد (1–31)')}</div>
+      <input type="range" min="1" max="31" value="${state.renewalDay}" oninput="state.renewalDay=+this.value;renderAfter()" />
+      <div class="between"><span class="t-sub">${T('Auto-resets on day','تتصفر تلقائياً يوم')} <b>${state.renewalDay}</b></span><button class="sbtn danger" onclick="state.quotaUsed=0;renderAfter()">${T('Reset to 0','تصفير')}</button></div>
+      <button class="sbtn solid" onclick="openSheet(null)">${T('Save Plan','حفظ الباقة')}</button>
+    </div></div>`;
+  }
+
+  el.innerHTML = topBar(true) + `<div class="scroll">${body}</div>` + navBar() + sheetHtml;
+}
+
+function renderAll() {
+  document.getElementById('beforeCol').classList.toggle('hidden', state.view === 'after');
+  document.getElementById('afterCol').classList.toggle('hidden', state.view === 'before');
+  document.getElementById('themeToggle').innerHTML = state.dark ? `${ic('moon', 14)} Dark` : `${ic('sun', 14)} Light`;
+  document.getElementById('langToggle').innerHTML = `${ic('globe', 14)} ${state.ar ? 'العربية' : 'EN'}`;
+  renderBefore();
+  renderAfter();
+}
+
+function setScreen(s) {
+  state.screen = s;
+  state.sheet = null;
+  document.querySelectorAll('#screenSeg button').forEach(b => b.classList.toggle('active', b.dataset.screen === s));
+  renderAll();
+}
+function openSheet(name) { state.sheet = name; renderAfter(); }
+function fixIssue(id) { state.issues = state.issues.map(i => i.id === id ? { ...i, resolved: true } : i); renderAll(); }
+function fixAll() { state.issues = state.issues.map(i => ({ ...i, resolved: true })); renderAll(); }
+function runSpeedTest() {
+  if (state.speedTesting) return;
+  state.speedTesting = true; state.spPct = 10; renderAfter();
+  let step = 0;
+  const iv = setInterval(() => {
+    step++;
+    state.spPct = Math.min(100, step * 18);
+    state.down = 28 + Math.random() * 55;
+    state.up = 8 + Math.random() * 18;
+    state.ping = Math.round(14 + Math.random() * 12);
+    if (step >= 6) {
+      clearInterval(iv);
+      state.speedTesting = false;
+      state.down = 86.4; state.up = 22.8; state.ping = 16;
+    }
+    renderAfter();
+  }, 260);
+}
+
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => {
+  state.view = b.dataset.view;
+  document.querySelectorAll('#viewSeg button').forEach(x => x.classList.toggle('active', x === b));
+  renderAll();
+});
+document.querySelectorAll('#screenSeg button').forEach(b => b.onclick = () => setScreen(b.dataset.screen));
+document.getElementById('themeToggle').onclick = () => { state.dark = !state.dark; applyAccent(state.accent); renderAll(); };
+document.getElementById('langToggle').onclick = () => { state.ar = !state.ar; renderAll(); };
+document.querySelectorAll('.swatch').forEach(s => s.onclick = () => { applyAccent(s.dataset.color); renderAfter(); });
+document.getElementById('customColor').oninput = e => { applyAccent(e.target.value); renderAfter(); };
+
+hydrateStaticIcons();
+applyAccent('#4F8A78');
+renderAll();
+</script>
+</body>
+</html>

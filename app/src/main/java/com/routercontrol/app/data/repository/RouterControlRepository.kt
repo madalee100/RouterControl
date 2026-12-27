@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.routercontrol.app.core.network.DeviceDeduplicator
@@ -42,6 +43,8 @@ import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.AppThemeMode
+import com.routercontrol.app.domain.model.AuditFixType
+import com.routercontrol.app.domain.model.AuditRecommendation
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.BandwidthSnapshot
@@ -51,6 +54,7 @@ import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
+import com.routercontrol.app.domain.model.QuotaUsageSource
 import com.routercontrol.app.domain.model.RemoteAccessMode
 import com.routercontrol.app.domain.model.RouterAdminWebViewRequest
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
@@ -217,6 +221,10 @@ class RouterControlRepository(
         runCatching { AppThemeMode.valueOf(raw) }.getOrDefault(AppThemeMode.LIGHT)
     }
 
+    val accentSeedArgb: Flow<Long> = context.appPrefs.data.map { prefs ->
+        prefs[KEY_ACCENT_SEED_ARGB] ?: 0xFF4F8A78L
+    }
+
     val biometricLockEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_BIOMETRIC] ?: false }
     val onboardingCompleted: Flow<Boolean> = context.appPrefs.data.map { it[KEY_ONBOARDING_DONE] ?: false }
     val autoCheckUpdates: Flow<Boolean> = context.appPrefs.data.map { it[KEY_AUTO_UPDATES] ?: true }
@@ -270,9 +278,35 @@ class RouterControlRepository(
         notifications.ensureChannelsCreated()
         val prefs = context.appPrefs.data.first()
         _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
-        _quota.value = _quota.value.copy(
+        val loadedQuota = QuotaState(
             monthlyCapGb = prefs[KEY_QUOTA_CAP] ?: 250.0,
-            renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1
+            consumedGb = prefs[KEY_QUOTA_CONSUMED_GB] ?: 0.0,
+            renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1,
+            cycleStartMillis = prefs[KEY_QUOTA_CYCLE_START] ?: 0L,
+            nextRenewalMillis = prefs[KEY_QUOTA_NEXT_RENEWAL] ?: 0L,
+            lastRouterRxBytes = prefs[KEY_QUOTA_LAST_RX] ?: 0L,
+            lastRouterTxBytes = prefs[KEY_QUOTA_LAST_TX] ?: 0L,
+            lastSyncedMillis = prefs[KEY_QUOTA_LAST_SYNCED] ?: 0L,
+            archivedLastCycleGb = prefs[KEY_QUOTA_ARCHIVED_GB] ?: 0.0,
+            usageSource = runCatching {
+                QuotaUsageSource.valueOf(prefs[KEY_QUOTA_SOURCE] ?: QuotaUsageSource.MANUAL.name)
+            }.getOrDefault(QuotaUsageSource.MANUAL)
+        )
+        val (rolledQuota, didResetOnLaunch) = quotaTracker.rollOverCycleIfDue(loadedQuota)
+        _quota.value = rolledQuota
+        if (didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
+            persistQuotaState(rolledQuota)
+        }
+        val guestExp = prefs[KEY_GUEST_EXPIRES] ?: 0L
+        val guestEnabled = (prefs[KEY_GUEST_ENABLED] ?: false) && guestExp > System.currentTimeMillis()
+        _guestWifi.value = GuestWifiState(
+            isEnabled = guestEnabled,
+            ssid = prefs[KEY_GUEST_SSID] ?: "Home_Guest",
+            password = prefs[KEY_GUEST_PASS] ?: "Guest2027!",
+            clientIsolation = prefs[KEY_GUEST_ISOLATION] ?: true,
+            maxSpeedMbps = prefs[KEY_GUEST_MAX_SPEED] ?: 15,
+            durationMinutes = prefs[KEY_GUEST_DURATION] ?: 120,
+            expiresAtMillis = if (guestEnabled) guestExp else 0L
         )
         _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
         _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
@@ -487,7 +521,8 @@ class RouterControlRepository(
         val fetchedDevices = lanScanner.enrichDevicesWithNames(
             devices = rawDevices,
             localIp = gw.localIp,
-            localDeviceName = selfName
+            localDeviceName = selfName,
+            context = context
         )
         // Ensure any expired timed pauses are reconnected right away
         runCatching { checkAndResumeExpiredPauses() }
@@ -742,6 +777,28 @@ class RouterControlRepository(
         val config = driver.getRouterConfig(creds)
         _routerConfig.value = config
 
+        // Sync Monthly Quota from router WAN byte counters & auto-reset if renewal date passed
+        runCatching {
+            val prevPct = _quota.value.usagePercent
+            val stats = driver.getBandwidthStats(creds)
+            val updatedQuota = quotaTracker.applyRouterWanReading(
+                current = _quota.value,
+                rxBytes = stats.wanRxBytesTotal,
+                txBytes = stats.wanTxBytesTotal
+            )
+            if (updatedQuota != _quota.value) {
+                _quota.value = updatedQuota
+                persistQuotaState(updatedQuota)
+                quotaTracker.checkThresholdAlert(prevPct, updatedQuota)?.let { pct ->
+                    notifications.notifySystemInfo(
+                        8000 + pct,
+                        "Monthly Quota Alert ($pct%)",
+                        "${"%.1f".format(updatedQuota.consumedGb)} / ${"%.0f".format(updatedQuota.monthlyCapGb)} GB used"
+                    )
+                }
+            }
+        }
+
         val resolved = remoteSwitcher.resolveEndpoint(profile, gw.ssid, gw.isOnWifi, gw.isOnWifi)
         _networkStatus.value = _networkStatus.value.copy(
             connectionMode = if (!gw.isOnWifi && !resolved.isRemote) "OFFLINE" else resolved.modeLabel,
@@ -759,23 +816,38 @@ class RouterControlRepository(
         _isSpeedTesting.value = true
         _speedHistory.value = emptyList()
         try {
-            val result = toolkit.runOnDemandSpeedTest(
+            val res = toolkit.runOnDemandSpeedTest(
                 gatewayIp = _activeProfile.value.gatewayIp,
                 onSampleMbps = { sample ->
                     _speedHistory.value = (_speedHistory.value + sample).takeLast(24)
                     _bandwidth.value = _bandwidth.value.copy(downloadMbps = sample)
+                },
+                onUploadSampleMbps = { up ->
+                    _bandwidth.value = _bandwidth.value.copy(uploadMbps = up)
                 }
             )
-            _bandwidth.value = result
-            if (_speedHistory.value.size < 2) {
-                _speedHistory.value = listOf(result.downloadMbps * 0.7, result.downloadMbps)
+            _bandwidth.value = res.snapshot
+            if (_speedHistory.value.size < 2 && res.downloadSuccess) {
+                _speedHistory.value = listOf(res.snapshot.downloadMbps * 0.7, res.snapshot.downloadMbps)
             }
-            _smartMode.value = _smartMode.value.copy(
-                pingMs = result.pingMs,
-                jitterMs = result.jitterMs,
-                packetLossPercent = result.packetLossPercent
-            )
-            postBanner("Speed Test: ${"%.1f".format(result.downloadMbps)} Mbps • Ping ${result.pingMs}ms")
+            if (res.snapshot.pingMs > 0) {
+                _smartMode.value = _smartMode.value.copy(
+                    pingMs = res.snapshot.pingMs,
+                    jitterMs = res.snapshot.jitterMs,
+                    packetLossPercent = res.snapshot.packetLossPercent
+                )
+            }
+            if (res.success) {
+                val upText = if (res.uploadSuccess) " • Up ${"%.1f".format(res.snapshot.uploadMbps)} Mbps" else ""
+                val serverText = if (res.serverUsed.isNotBlank()) " (${res.serverUsed})" else ""
+                postBanner("Down ${"%.1f".format(res.snapshot.downloadMbps)} Mbps$upText • Ping ${res.snapshot.pingMs}ms$serverText")
+            } else {
+                val isAr = Locale.getDefault().language.startsWith("ar")
+                postBanner(
+                    if (isAr) "تعذّر قياس السرعة — تأكد من اتصال الإنترنت (${res.errorMessage ?: ""})"
+                    else "Speed test failed — ${res.errorMessage ?: "check your internet connection"}"
+                )
+            }
         } finally {
             _isSpeedTesting.value = false
         }
@@ -1697,7 +1769,7 @@ class RouterControlRepository(
     }
 
     // =========================================================================
-    // Timed Guest Wi-Fi + QR + Auto-Off + Extend
+    // Timed Guest Wi-Fi + Speed Limit + QR + Auto-Off + Extend
     // =========================================================================
     suspend fun startGuestWifi(
         ssid: String,
@@ -1705,61 +1777,228 @@ class RouterControlRepository(
         durationMinutes: Int,
         clientIsolation: Boolean,
         maxSpeedMbps: Int
-    ) {
+    ): DriverActionResult {
         val state = guestWifiManager.startSession(ssid, password, durationMinutes, clientIsolation, maxSpeedMbps)
-        _guestWifi.value = state
-        val profile = _activeProfile.value
-        driverRegistry.getDriver(profile.driverType).setGuestWifi(
-            buildCredentials(profile, _networkStatus.value.ssid, true),
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
+        val res = driver.setGuestWifi(
+            credentials = creds,
             enabled = true,
             ssid = state.ssid,
             password = state.password,
             clientIsolation = state.clientIsolation,
             maxSpeedMbps = state.maxSpeedMbps
         )
-        logEvent(
-            category = "Guest Wi-Fi",
-            titleEn = "Guest Wi-Fi Started ($durationMinutes min)",
-            titleAr = "تم تشغيل شبكة الضيوف ($durationMinutes دقيقة)",
-            detailEn = "SSID: ${state.ssid} • Isolation: $clientIsolation",
-            detailAr = "الشبكة: ${state.ssid} • العزل: $clientIsolation",
-            severity = AuditSeverity.INFO
-        )
-        postBanner("Guest Wi-Fi '${state.ssid}' ON for $durationMinutes min")
+        if (res.success) {
+            _guestWifi.value = state
+            persistGuestWifiState(state)
+            logEvent(
+                category = "Guest Wi-Fi",
+                titleEn = "Guest Wi-Fi Started ($durationMinutes min • ${state.maxSpeedMbps} Mbps)",
+                titleAr = "تم تشغيل شبكة الضيوف ($durationMinutes د • ${state.maxSpeedMbps} Mbps)",
+                detailEn = "SSID: ${state.ssid} • Isolation: $clientIsolation",
+                detailAr = "الشبكة: ${state.ssid} • العزل: $clientIsolation",
+                severity = AuditSeverity.INFO
+            )
+            postBanner(res.message.ifBlank { "Guest Wi-Fi '${state.ssid}' ON (${state.maxSpeedMbps} Mbps)" })
+        } else if (res.fallbackRequired) {
+            // Still save chosen Guest Wi-Fi config & QR locally so user can copy/scan after toggling on router
+            persistGuestWifiState(state.copy(isEnabled = false, expiresAtMillis = 0L))
+            _guestWifi.value = state.copy(isEnabled = false, expiresAtMillis = 0L)
+            openRouterAdminWebView(
+                titleEn = "Guest Wi-Fi Setup (${state.ssid})",
+                titleAr = "إعداد شبكة الضيوف (${state.ssid})",
+                hintEn = "${res.message}. Enable Guest SSID '${state.ssid}', password '${state.password}', speed cap ${state.maxSpeedMbps} Mbps.",
+                hintAr = "فعّل شبكة الضيوف '${state.ssid}'، كلمة المرور '${state.password}'، حد السرعة ${state.maxSpeedMbps} Mbps."
+            )
+        } else {
+            postBanner(res.message)
+        }
+        return res
     }
 
     suspend fun extendGuestWifi(extraMinutes: Int = 30) {
         val extended = guestWifiManager.extendSession(_guestWifi.value, extraMinutes)
         _guestWifi.value = extended
+        persistGuestWifiState(extended)
         postBanner("Guest Wi-Fi extended by +$extraMinutes min")
     }
 
     suspend fun disableGuestWifi() {
         val stopped = guestWifiManager.stopSession(_guestWifi.value)
-        _guestWifi.value = stopped
-        val profile = _activeProfile.value
-        driverRegistry.getDriver(profile.driverType).setGuestWifi(
-            buildCredentials(profile, _networkStatus.value.ssid, true),
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
+        val res = driver.setGuestWifi(
+            credentials = creds,
             enabled = false,
             ssid = stopped.ssid,
             password = stopped.password,
             clientIsolation = stopped.clientIsolation,
             maxSpeedMbps = stopped.maxSpeedMbps
         )
-        logEvent(
-            category = "Guest Wi-Fi",
-            titleEn = "Guest Wi-Fi Turned Off",
-            titleAr = "تم إغلاق شبكة الضيوف تلقائياً",
-            detailEn = "Guest timer ended or manually closed.",
-            detailAr = "انتهى مؤقت شبكة الضيوف أو تم إغلاقها يدوياً.",
-            severity = AuditSeverity.INFO
-        )
-        postBanner("Guest Wi-Fi turned OFF")
+        _guestWifi.value = stopped
+        persistGuestWifiState(stopped)
+        if (!res.success && res.fallbackRequired) {
+            openRouterAdminWebView(
+                titleEn = "Disable Guest Wi-Fi",
+                titleAr = "إغلاق شبكة الضيوف",
+                hintEn = res.message,
+                hintAr = "افتح لوحة الراوتر لإغلاق شبكة الضيوف يدوياً."
+            )
+        } else {
+            logEvent(
+                category = "Guest Wi-Fi",
+                titleEn = "Guest Wi-Fi Turned Off",
+                titleAr = "تم إغلاق شبكة الضيوف تلقائياً",
+                detailEn = "Guest timer ended or manually closed.",
+                detailAr = "انتهى مؤقت شبكة الضيوف أو تم إغلاقها يدوياً.",
+                severity = AuditSeverity.INFO
+            )
+            postBanner("Guest Wi-Fi turned OFF")
+        }
     }
 
     // =========================================================================
-    // Audit, Schedules, Quota, Toolkit, Backup, Alexa, Preferences & Updates
+    // Audit, 1-Click Security Fixes, Schedules, Quota, Toolkit, Backup & Updates
     // =========================================================================
+    suspend fun fixAuditIssue(rec: AuditRecommendation): DriverActionResult {
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
+        val isAr = Locale.getDefault().language.startsWith("ar")
+
+        val res = when (rec.fixType) {
+            AuditFixType.APPLY_FASTEST_DNS -> {
+                val parts = rec.fixValue.split(",")
+                val primary = parts.getOrNull(0)?.ifBlank { "1.1.1.1" } ?: "1.1.1.1"
+                val secondary = parts.getOrNull(1)?.ifBlank { "1.0.0.1" } ?: "1.0.0.1"
+                val r = driver.setDnsServers(creds, primary, secondary)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(
+                        currentDnsPrimary = primary,
+                        currentDnsSecondary = secondary
+                    )
+                }
+                r
+            }
+            AuditFixType.DISABLE_WPS -> {
+                val r = driver.setWpsEnabled(creds, false)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(wpsEnabled = false)
+                }
+                r
+            }
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL -> {
+                val ch = rec.fixValue.toIntOrNull() ?: (_auditReport.value?.recommendedChannel24 ?: 11)
+                val r = driver.setWifiChannel(creds, ch)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(wifiChannel24 = ch)
+                }
+                r
+            }
+            AuditFixType.DISABLE_UPNP -> {
+                val r = driver.setUpnpEnabled(creds, false)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(upnpEnabled = false)
+                }
+                r
+            }
+            AuditFixType.DISABLE_REMOTE_MGMT -> {
+                val r = driver.setRemoteManagementEnabled(creds, false)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(remoteManagementEnabled = false)
+                }
+                r
+            }
+            AuditFixType.ENABLE_WEEKLY_REBOOT -> {
+                upsertSchedule(
+                    RouterSchedule(
+                        title = if (isAr) "إعادة تشغيل أسبوعي تلقائي" else "Weekly Auto-Reboot (4 AM)",
+                        type = ScheduleType.AUTO_REBOOT,
+                        startHour = 4,
+                        startMinute = 0,
+                        daysOfWeekMask = 0b0010000,
+                        enabled = true,
+                        syncToRouterNative = false
+                    )
+                )
+                DriverActionResult(true, if (isAr) "تم تفعيل جدول الريستارت الأسبوعي" else "Enabled weekly 4 AM Auto-Reboot schedule")
+            }
+            AuditFixType.CHANGE_ADMIN_PASSWORD,
+            AuditFixType.UPGRADE_WIFI_ENCRYPTION,
+            AuditFixType.CLOSE_INSECURE_PORTS -> {
+                DriverActionResult(
+                    success = false,
+                    message = if (isAr) rec.actionHintAr else rec.actionHintEn,
+                    fallbackRequired = true
+                )
+            }
+            AuditFixType.CHECK_VDSL_LINE,
+            AuditFixType.NONE -> {
+                DriverActionResult(true, if (isAr) rec.actionHintAr else rec.actionHintEn)
+            }
+        }
+
+        if (res.success) {
+            markAuditIssueResolved(rec.id)
+            logEvent(
+                category = "Security",
+                titleEn = "Fixed: ${rec.titleEn}",
+                titleAr = "تم حل: ${rec.titleAr}",
+                detailEn = res.message,
+                detailAr = res.message,
+                severity = AuditSeverity.PASS
+            )
+            postBanner(res.message)
+            runCatching { runFullAudit() }
+        } else if (res.fallbackRequired) {
+            openRouterAdminWebView(
+                titleEn = rec.titleEn,
+                titleAr = rec.titleAr,
+                hintEn = "${rec.actionHintEn}. Tap Auto-Fill to log in.",
+                hintAr = "${rec.actionHintAr}. اضغط «ملء البيانات» لتسجيل الدخول."
+            )
+        } else {
+            postBanner(res.message)
+        }
+        return res
+    }
+
+    suspend fun fixAllSafeIssues(): Int {
+        val report = _auditReport.value ?: return 0
+        val autoFixTypes = setOf(
+            AuditFixType.APPLY_FASTEST_DNS,
+            AuditFixType.DISABLE_WPS,
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+            AuditFixType.ENABLE_WEEKLY_REBOOT
+        )
+        val targets = report.recommendations.filter { !it.isResolved && it.fixType in autoFixTypes }
+        var fixed = 0
+        for (rec in targets) {
+            val r = fixAuditIssue(rec)
+            if (r.success) fixed++
+        }
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (isAr) "تم تطبيق $fixed إصلاحات تلقائياً"
+            else "Applied $fixed safe fix(es)"
+        )
+        return fixed
+    }
+
+    private fun markAuditIssueResolved(id: String) {
+        val current = _auditReport.value ?: return
+        val updated = current.recommendations.map { if (it.id == id) it.copy(isResolved = true) else it }
+        _auditReport.value = current.copy(recommendations = updated)
+    }
     suspend fun runFullAudit(): AuditReport {
         val scanResults = gatewayDiscovery.getWifiScanResults()
         val channelCounts = if (scanResults.isNotEmpty()) {
@@ -1788,19 +2027,109 @@ class RouterControlRepository(
         db.scheduleDao().delete(schedule.toEntity())
     }
 
-    suspend fun updateQuotaSettings(capGb: Double, renewalDay: Int) {
-        context.appPrefs.edit {
-            it[KEY_QUOTA_CAP] = capGb
-            it[KEY_QUOTA_RENEWAL] = renewalDay
-        }
-        _quota.value = quotaTracker.updateUsage(
-            _quota.value.copy(monthlyCapGb = capGb, renewalDayOfMonth = renewalDay),
-            0.0
+    suspend fun updateQuotaSettings(
+        capGb: Double,
+        renewalDay: Int,
+        manualConsumedGb: Double? = null
+    ) {
+        val safeCap = capGb.coerceAtLeast(1.0)
+        val safeDay = renewalDay.coerceIn(1, 31)
+        val bounds = quotaTracker.computeCycleBounds(safeDay)
+        val base = _quota.value.copy(
+            monthlyCapGb = safeCap,
+            renewalDayOfMonth = safeDay,
+            consumedGb = manualConsumedGb?.coerceAtLeast(0.0) ?: _quota.value.consumedGb,
+            usageSource = if (manualConsumedGb != null) QuotaUsageSource.ROUTER_PLUS_BASELINE else _quota.value.usageSource,
+            cycleStartMillis = bounds.cycleStartMillis,
+            nextRenewalMillis = bounds.nextRenewalMillis,
+            daysUntilRenewal = bounds.daysUntilRenewal
         )
+        val updated = quotaTracker.updateUsage(base, 0.0, dayOfCycle = bounds.daysElapsed)
+        _quota.value = updated
+        persistQuotaState(updated)
+        postBanner("Monthly plan updated (${"%.0f".format(safeCap)} GB • renews day $safeDay)")
+    }
+
+    suspend fun syncQuotaFromRouter(): QuotaState {
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
+        val stats = runCatching { driver.getBandwidthStats(creds) }.getOrNull()
+        val updated = if (stats != null && (stats.wanRxBytesTotal > 0L || stats.wanTxBytesTotal > 0L)) {
+            quotaTracker.applyRouterWanReading(_quota.value, stats.wanRxBytesTotal, stats.wanTxBytesTotal)
+        } else {
+            val (rolled, _) = quotaTracker.rollOverCycleIfDue(_quota.value)
+            rolled
+        }
+        _quota.value = updated
+        persistQuotaState(updated)
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        if (stats != null && (stats.wanRxBytesTotal > 0L || stats.wanTxBytesTotal > 0L)) {
+            postBanner(
+                if (isAr) "تم تحديث الاستهلاك من الراوتر: ${"%.1f".format(updated.consumedGb)} GB"
+                else "Synced from router: ${"%.1f".format(updated.consumedGb)} GB used"
+            )
+        } else {
+            postBanner(
+                if (isAr) "الراوتر لا يعرض عدّاد الاستهلاك مباشرة — يمكنك إدخال الاستهلاك يدوياً"
+                else "Router doesn't expose live WAN counters — enter baseline usage manually"
+            )
+        }
+        return updated
+    }
+
+    suspend fun resetQuotaNow() {
+        val bounds = quotaTracker.computeCycleBounds(_quota.value.renewalDayOfMonth)
+        val updated = _quota.value.copy(
+            archivedLastCycleGb = _quota.value.consumedGb,
+            consumedGb = 0.0,
+            dailyAverageGb = 0.0,
+            estimatedDaysRemaining = bounds.daysUntilRenewal.coerceAtLeast(1),
+            cycleStartMillis = bounds.cycleStartMillis,
+            nextRenewalMillis = bounds.nextRenewalMillis,
+            daysUntilRenewal = bounds.daysUntilRenewal,
+            lastSyncedMillis = System.currentTimeMillis()
+        )
+        _quota.value = updated
+        persistQuotaState(updated)
+        postBanner("Monthly usage reset to 0 GB")
+    }
+
+    private suspend fun persistQuotaState(q: QuotaState) {
+        context.appPrefs.edit {
+            it[KEY_QUOTA_CAP] = q.monthlyCapGb
+            it[KEY_QUOTA_CONSUMED_GB] = q.consumedGb
+            it[KEY_QUOTA_RENEWAL] = q.renewalDayOfMonth
+            it[KEY_QUOTA_CYCLE_START] = q.cycleStartMillis
+            it[KEY_QUOTA_NEXT_RENEWAL] = q.nextRenewalMillis
+            it[KEY_QUOTA_LAST_RX] = q.lastRouterRxBytes
+            it[KEY_QUOTA_LAST_TX] = q.lastRouterTxBytes
+            it[KEY_QUOTA_LAST_SYNCED] = q.lastSyncedMillis
+            it[KEY_QUOTA_ARCHIVED_GB] = q.archivedLastCycleGb
+            it[KEY_QUOTA_SOURCE] = q.usageSource.name
+        }
+    }
+
+    private suspend fun persistGuestWifiState(g: GuestWifiState) {
+        context.appPrefs.edit {
+            it[KEY_GUEST_ENABLED] = g.isEnabled
+            it[KEY_GUEST_SSID] = g.ssid
+            it[KEY_GUEST_PASS] = g.password
+            it[KEY_GUEST_ISOLATION] = g.clientIsolation
+            it[KEY_GUEST_MAX_SPEED] = g.maxSpeedMbps
+            it[KEY_GUEST_DURATION] = g.durationMinutes
+            it[KEY_GUEST_EXPIRES] = g.expiresAtMillis
+        }
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.appPrefs.edit { it[KEY_THEME] = mode.name }
+    }
+
+    suspend fun setAccentSeedArgb(argb: Long) {
+        context.appPrefs.edit { it[KEY_ACCENT_SEED_ARGB] = argb }
     }
 
     suspend fun setBiometricLock(enabled: Boolean) {
@@ -2100,13 +2429,29 @@ class RouterControlRepository(
 
     companion object {
         private val KEY_THEME = stringPreferencesKey("theme_mode")
+        private val KEY_ACCENT_SEED_ARGB = longPreferencesKey("accent_seed_argb")
         private val KEY_BIOMETRIC = booleanPreferencesKey("biometric_lock")
         private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_completed")
         private val KEY_AUTO_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
         private val KEY_SPEED_THRESHOLD = doublePreferencesKey("speed_threshold_mbps")
         private val KEY_QUOTA_CAP = doublePreferencesKey("quota_cap_gb")
+        private val KEY_QUOTA_CONSUMED_GB = doublePreferencesKey("quota_consumed_gb")
         private val KEY_QUOTA_RENEWAL = intPreferencesKey("quota_renewal_day")
+        private val KEY_QUOTA_CYCLE_START = longPreferencesKey("quota_cycle_start_ms")
+        private val KEY_QUOTA_NEXT_RENEWAL = longPreferencesKey("quota_next_renewal_ms")
+        private val KEY_QUOTA_LAST_RX = longPreferencesKey("quota_last_rx_bytes")
+        private val KEY_QUOTA_LAST_TX = longPreferencesKey("quota_last_tx_bytes")
+        private val KEY_QUOTA_LAST_SYNCED = longPreferencesKey("quota_last_synced_ms")
+        private val KEY_QUOTA_ARCHIVED_GB = doublePreferencesKey("quota_archived_gb")
+        private val KEY_QUOTA_SOURCE = stringPreferencesKey("quota_source")
+        private val KEY_GUEST_ENABLED = booleanPreferencesKey("guest_enabled")
+        private val KEY_GUEST_SSID = stringPreferencesKey("guest_ssid")
+        private val KEY_GUEST_PASS = stringPreferencesKey("guest_pass")
+        private val KEY_GUEST_ISOLATION = booleanPreferencesKey("guest_isolation")
+        private val KEY_GUEST_MAX_SPEED = intPreferencesKey("guest_max_speed_mbps")
+        private val KEY_GUEST_DURATION = intPreferencesKey("guest_duration_mins")
+        private val KEY_GUEST_EXPIRES = longPreferencesKey("guest_expires_ms")
         private val KEY_ALEXA_BRIDGE = booleanPreferencesKey("alexa_bridge_enabled")
         private val KEY_LIVE_GUARD = booleanPreferencesKey("live_guard_enabled")
         private val KEY_NOTIFY_ALL_CONNECTIONS = booleanPreferencesKey("notify_all_connections")

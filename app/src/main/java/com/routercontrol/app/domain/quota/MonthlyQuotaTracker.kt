@@ -4,27 +4,187 @@
 package com.routercontrol.app.domain.quota
 
 import com.routercontrol.app.domain.model.QuotaState
+import com.routercontrol.app.domain.model.QuotaUsageSource
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * Offline Monthly Broadband Quota & Burn-Rate Forecaster
- * (tailored for capped home plans such as 140 GB / 250 GB / 400 GB).
+ * Offline Monthly Broadband Quota, Cycle Rollover & Burn-Rate Forecaster.
+ * Supports capped home plans (e.g. 140 / 200 / 250 / 400 / 600 GB),
+ * router WAN byte delta accumulation (surviving router reboots),
+ * manual baseline calibration, and automatic reset on the renewal day of each month.
  */
 class MonthlyQuotaTracker {
 
+    data class CycleBounds(
+        val cycleStartMillis: Long,
+        val nextRenewalMillis: Long,
+        val daysElapsed: Int,
+        val daysUntilRenewal: Int
+    )
+
+    /**
+     * Computes exact cycle start and next renewal timestamps for [renewalDayOfMonth]
+     * clamped safely to the last valid day of short months (e.g. Feb 28/29).
+     */
+    fun computeCycleBounds(
+        renewalDayOfMonth: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CycleBounds {
+        val targetDay = renewalDayOfMonth.coerceIn(1, 31)
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+
+        fun makeCycleDate(year: Int, month: Int): Calendar = Calendar.getInstance().apply {
+            clear()
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month)
+            val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(Calendar.DAY_OF_MONTH, targetDay.coerceAtMost(maxDay))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        val thisMonthRenewal = makeCycleDate(nowCal.get(Calendar.YEAR), nowCal.get(Calendar.MONTH))
+        val cycleStart: Calendar
+        val nextRenewal: Calendar
+        if (nowMillis >= thisMonthRenewal.timeInMillis) {
+            cycleStart = thisMonthRenewal
+            val next = (thisMonthRenewal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+            nextRenewal = makeCycleDate(next.get(Calendar.YEAR), next.get(Calendar.MONTH))
+        } else {
+            nextRenewal = thisMonthRenewal
+            val prev = (thisMonthRenewal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
+            cycleStart = makeCycleDate(prev.get(Calendar.YEAR), prev.get(Calendar.MONTH))
+        }
+
+        val elapsedDays = (TimeUnit.MILLISECONDS.toDays((nowMillis - cycleStart.timeInMillis).coerceAtLeast(0L)) + 1)
+            .toInt()
+            .coerceIn(1, 31)
+        val daysLeft = ((nextRenewal.timeInMillis - nowMillis).coerceAtLeast(0L) + 86_399_999L)
+            .let { TimeUnit.MILLISECONDS.toDays(it).toInt() }
+            .coerceIn(0, 31)
+
+        return CycleBounds(
+            cycleStartMillis = cycleStart.timeInMillis,
+            nextRenewalMillis = nextRenewal.timeInMillis,
+            daysElapsed = elapsedDays,
+            daysUntilRenewal = daysLeft
+        )
+    }
+
+    /**
+     * Checks whether [nowMillis] has crossed `nextRenewalMillis` and automatically resets
+     * `consumedGb` to 0 while archiving the previous cycle total.
+     */
+    fun rollOverCycleIfDue(
+        current: QuotaState,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<QuotaState, Boolean> {
+        val bounds = computeCycleBounds(current.renewalDayOfMonth, nowMillis)
+        val shouldReset = current.nextRenewalMillis > 0L && nowMillis >= current.nextRenewalMillis
+        val updated = if (shouldReset) {
+            current.copy(
+                archivedLastCycleGb = current.consumedGb,
+                consumedGb = 0.0,
+                dailyAverageGb = 0.0,
+                estimatedDaysRemaining = bounds.daysUntilRenewal.coerceAtLeast(1),
+                cycleStartMillis = bounds.cycleStartMillis,
+                nextRenewalMillis = bounds.nextRenewalMillis,
+                daysUntilRenewal = bounds.daysUntilRenewal
+            )
+        } else {
+            current.copy(
+                cycleStartMillis = if (current.cycleStartMillis == 0L) bounds.cycleStartMillis else current.cycleStartMillis,
+                nextRenewalMillis = bounds.nextRenewalMillis,
+                daysUntilRenewal = bounds.daysUntilRenewal
+            )
+        }
+        return recomputeForecast(updated, bounds.daysElapsed) to shouldReset
+    }
+
+    /**
+     * Applies a fresh WAN byte counter sample (`rxBytes + txBytes`) read directly from the router.
+     * Handles counter wrap or router reboot cleanly: if the new reading is lower than the last
+     * saved snapshot, treats the new reading itself as fresh usage accrued since reboot.
+     */
+    fun applyRouterWanReading(
+        current: QuotaState,
+        rxBytes: Long,
+        txBytes: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): QuotaState {
+        val (rolled, _) = rollOverCycleIfDue(current, nowMillis)
+        val totalNow = rxBytes.coerceAtLeast(0L) + txBytes.coerceAtLeast(0L)
+        if (totalNow <= 0L) {
+            return rolled.copy(
+                usageSource = if (rolled.consumedGb > 0.0 && rolled.usageSource == QuotaUsageSource.ROUTER_WAN) {
+                    QuotaUsageSource.ROUTER_PLUS_BASELINE
+                } else {
+                    rolled.usageSource
+                }
+            )
+        }
+
+        val prevTotal = rolled.lastRouterRxBytes.coerceAtLeast(0L) + rolled.lastRouterTxBytes.coerceAtLeast(0L)
+        val deltaBytes = when {
+            prevTotal <= 0L -> 0L // First baseline snapshot — start counting forward from here
+            totalNow >= prevTotal -> totalNow - prevTotal
+            else -> totalNow // Router rebooted and reset its hardware counter to 0
+        }
+        val deltaGb = deltaBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        val bounds = computeCycleBounds(rolled.renewalDayOfMonth, nowMillis)
+
+        val updated = rolled.copy(
+            consumedGb = (rolled.consumedGb + deltaGb).coerceAtLeast(0.0),
+            lastRouterRxBytes = rxBytes.coerceAtLeast(0L),
+            lastRouterTxBytes = txBytes.coerceAtLeast(0L),
+            lastSyncedMillis = nowMillis,
+            usageSource = if (rolled.consumedGb > 0.0 && prevTotal == 0L) {
+                QuotaUsageSource.ROUTER_PLUS_BASELINE
+            } else {
+                QuotaUsageSource.ROUTER_WAN
+            },
+            cycleStartMillis = bounds.cycleStartMillis,
+            nextRenewalMillis = bounds.nextRenewalMillis,
+            daysUntilRenewal = bounds.daysUntilRenewal
+        )
+        return recomputeForecast(updated, bounds.daysElapsed)
+    }
+
+    /**
+     * Backward-compatible helper used by existing callers & unit tests.
+     */
     fun updateUsage(
         current: QuotaState,
         additionalGb: Double,
         dayOfCycle: Int = 14
     ): QuotaState {
         val updatedConsumed = (current.consumedGb + additionalGb).coerceAtLeast(0.0)
-        val safeDays = dayOfCycle.coerceIn(1, 30)
-        val dailyAvg = (updatedConsumed / safeDays).coerceAtLeast(0.1)
-        val remainingGb = (current.monthlyCapGb - updatedConsumed).coerceAtLeast(0.0)
-        val estDays = (remainingGb / dailyAvg).roundToInt().coerceIn(0, 365)
+        val bounds = computeCycleBounds(current.renewalDayOfMonth)
+        return recomputeForecast(
+            current.copy(
+                consumedGb = updatedConsumed,
+                cycleStartMillis = bounds.cycleStartMillis,
+                nextRenewalMillis = bounds.nextRenewalMillis,
+                daysUntilRenewal = bounds.daysUntilRenewal
+            ),
+            dayOfCycle.coerceIn(1, 31)
+        )
+    }
 
-        return current.copy(
-            consumedGb = updatedConsumed,
+    private fun recomputeForecast(state: QuotaState, daysElapsed: Int): QuotaState {
+        val safeDays = daysElapsed.coerceIn(1, 31)
+        val dailyAvg = if (state.consumedGb <= 0.0) 0.0 else (state.consumedGb / safeDays)
+        val remainingGb = (state.monthlyCapGb - state.consumedGb).coerceAtLeast(0.0)
+        val estDays = if (dailyAvg <= 0.01) {
+            state.daysUntilRenewal.coerceAtLeast(1)
+        } else {
+            (remainingGb / dailyAvg).roundToInt().coerceIn(0, 365)
+        }
+        return state.copy(
             dailyAverageGb = dailyAvg,
             estimatedDaysRemaining = estDays
         )

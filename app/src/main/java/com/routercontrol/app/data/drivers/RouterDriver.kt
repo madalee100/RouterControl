@@ -68,4 +68,40 @@ interface RouterDriver {
         message = "Manual DNS setup required ($primaryDns / $secondaryDns)",
         fallbackRequired = true
     )
+
+    suspend fun setWpsEnabled(
+        credentials: RouterCredentials,
+        enabled: Boolean
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to disable WPS",
+        fallbackRequired = true
+    )
+
+    suspend fun setWifiChannel(
+        credentials: RouterCredentials,
+        channel24: Int
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to set 2.4 GHz channel to $channel24",
+        fallbackRequired = true
+    )
+
+    suspend fun setUpnpEnabled(
+        credentials: RouterCredentials,
+        enabled: Boolean
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to toggle UPnP",
+        fallbackRequired = true
+    )
+
+    suspend fun setRemoteManagementEnabled(
+        credentials: RouterCredentials,
+        enabled: Boolean
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to disable WAN remote management",
+        fallbackRequired = true
+    )
 }

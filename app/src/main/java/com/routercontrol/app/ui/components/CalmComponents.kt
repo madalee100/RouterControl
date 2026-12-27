@@ -29,12 +29,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Refresh
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowRight
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.SlidersHorizontal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -318,70 +318,126 @@ fun LtrRow(
     }
 }
 
-/** Circular health/score ring in Calm Home style. */
+/** Multi-layered circular health/score ring in Calm Home style. */
 @Composable
 fun CalmScoreRing(
     score: Int,
     label: String,
     modifier: Modifier = Modifier,
-    size: Dp = 64.dp,
+    size: Dp = 76.dp,
     ringColor: Color = Color.White,
-    trackColor: Color = Color.White.copy(alpha = 0.25f),
+    ringEndColor: Color? = null,
+    trackColor: Color = Color.White.copy(alpha = 0.22f),
+    innerFillColor: Color = Color.White.copy(alpha = 0.08f),
     numberColor: Color = Color.White,
-    labelColor: Color = Color.White.copy(alpha = 0.86f),
-    strokeWidth: Dp = 5.dp,
-    numberSize: Int = 19,
-    labelSize: Int = 8
+    labelColor: Color = Color.White.copy(alpha = 0.88f),
+    strokeWidth: Dp = 6.dp,
+    numberSize: Int = 22,
+    labelSize: Int = 10,
+    showDenominator: Boolean = false
 ) {
+    val clamped = score.coerceIn(0, 100)
     val animatedSweep by animateFloatAsState(
-        targetValue = (score.coerceIn(0, 100) / 100f) * 360f,
-        animationSpec = spring(stiffness = 180f),
+        targetValue = (clamped / 100f) * 360f,
+        animationSpec = spring(stiffness = 160f, dampingRatio = 0.78f),
         label = "calm_ring"
     )
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = strokeWidth.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = animatedSweep,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "$score",
-                fontSize = numberSize.sp,
-                fontWeight = FontWeight.Black,
-                color = numberColor,
-                lineHeight = (numberSize + 1).sp,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
-            if (label.isNotBlank()) {
-                Text(
-                    text = label,
-                    fontSize = labelSize.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = labelColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = strokeWidth.toPx()
+                val inset = strokePx / 2f + 2.dp.toPx()
+                val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val innerRadius = (arcSize.width / 2f) - strokePx * 0.55f
+
+                // Subtle filled backing inside ring
+                drawCircle(
+                    color = innerFillColor,
+                    radius = innerRadius.coerceAtLeast(0f),
+                    center = center
                 )
+                // Full track circle
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+                // Gradient progress arc
+                val endCol = ringEndColor ?: ringColor.copy(alpha = 0.82f)
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0f to endCol,
+                        0.5f to ringColor,
+                        1f to ringColor
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = animatedSweep.coerceAtLeast(4f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+                // Glowing tip indicator dot
+                if (animatedSweep > 8f) {
+                    val angleRad = Math.toRadians((-90f + animatedSweep).toDouble())
+                    val r = arcSize.width / 2f
+                    val tip = Offset(
+                        x = center.x + (r * kotlin.math.cos(angleRad)).toFloat(),
+                        y = center.y + (r * kotlin.math.sin(angleRad)).toFloat()
+                    )
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.30f),
+                        radius = strokePx * 0.95f,
+                        center = tip
+                    )
+                    drawCircle(
+                        color = ringColor,
+                        radius = strokePx * 0.42f,
+                        center = tip
+                    )
+                }
             }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = "$clamped",
+                        fontSize = numberSize.sp,
+                        fontWeight = FontWeight.Black,
+                        color = numberColor,
+                        lineHeight = (numberSize + 1).sp,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    if (showDenominator) {
+                        Text(
+                            text = "%",
+                            fontSize = (numberSize * 0.46f).toInt().coerceAtLeast(9).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = numberColor.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (label.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                fontSize = labelSize.sp,
+                fontWeight = FontWeight.Bold,
+                color = labelColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -485,10 +541,7 @@ fun CalmTopBar(
     subtitle: String,
     showBack: Boolean,
     onBack: () -> Unit,
-    isDark: Boolean,
-    onToggleTheme: () -> Unit,
-    isArabic: Boolean,
-    onToggleLanguage: () -> Unit,
+    onOpenPreferences: () -> Unit,
     onRefresh: () -> Unit,
     isRefreshing: Boolean,
     hasNotificationDot: Boolean,
@@ -499,12 +552,13 @@ fun CalmTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 14.dp, top = 2.dp, bottom = 10.dp),
+            .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showBack) {
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             CalmIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                icon = if (isRtl) Lucide.ArrowRight else Lucide.ArrowLeft,
                 contentDescription = stringResource(R.string.calm_cd_back),
                 onClick = onBack,
                 modifier = Modifier.padding(end = 6.dp)
@@ -521,8 +575,8 @@ fun CalmTopBar(
             )
             Text(
                 text = title,
-                fontSize = 22.sp,
-                lineHeight = 27.sp,
+                fontSize = 23.sp,
+                lineHeight = 28.sp,
                 fontWeight = FontWeight.Black,
                 color = p.text,
                 maxLines = 1,
@@ -541,7 +595,7 @@ fun CalmTopBar(
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = p.muted,
                     maxLines = 1,
@@ -554,28 +608,21 @@ fun CalmTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CalmIconButton(
-                icon = Icons.Rounded.Notifications,
+                icon = Lucide.Bell,
                 contentDescription = stringResource(R.string.calm_cd_notifications),
                 onClick = onNotifications,
                 badgeDot = hasNotificationDot
             )
             CalmIconButton(
-                icon = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = stringResource(
-                    if (isDark) R.string.calm_cd_switch_light else R.string.calm_cd_switch_dark
-                ),
-                onClick = onToggleTheme
-            )
-            CalmLangButton(
-                label = if (isArabic) stringResource(R.string.calm_lang_en) else stringResource(R.string.calm_lang_ar),
-                contentDescription = stringResource(R.string.calm_cd_switch_language),
-                onClick = onToggleLanguage
-            )
-            CalmIconButton(
-                icon = Icons.Rounded.Refresh,
+                icon = Lucide.RefreshCw,
                 contentDescription = stringResource(R.string.calm_cd_refresh),
                 onClick = onRefresh,
                 loading = isRefreshing
+            )
+            CalmIconButton(
+                icon = Lucide.SlidersHorizontal,
+                contentDescription = stringResource(R.string.calm_cd_preferences),
+                onClick = onOpenPreferences
             )
         }
     }
@@ -597,19 +644,24 @@ fun CalmHeroContainer(
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(
                 color = Color.White.copy(alpha = 0.09f),
-                radius = size.width * 0.24f,
-                center = Offset(size.width * 0.06f, size.height * 0.02f)
+                radius = size.width * 0.30f,
+                center = Offset(size.width * 0.06f, size.height * -0.05f)
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.07f),
-                radius = size.width * 0.15f,
-                center = Offset(size.width * 0.68f, size.height * 0.98f)
+                color = Color.White.copy(alpha = 0.06f),
+                radius = size.width * 0.22f,
+                center = Offset(size.width * 0.92f, size.height * 0.14f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.05f),
+                radius = size.width * 0.18f,
+                center = Offset(size.width * 0.62f, size.height * 1.05f)
             )
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(17.dp),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
             content = content
         )
     }

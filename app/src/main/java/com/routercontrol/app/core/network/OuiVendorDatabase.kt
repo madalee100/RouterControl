@@ -3,20 +3,76 @@
  */
 package com.routercontrol.app.core.network
 
+import android.content.Context
 import com.routercontrol.app.domain.model.DeviceCategory
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 100% Offline OUI (MAC Address Prefix) vendor database & automatic device classifier
- * used for device naming, Access Point discovery, Game Mode console auto-detection,
- * and Streaming Mode Smart TV auto-detection.
+ * 100% Offline IEEE OUI (MA-L 24-bit, MA-M 28-bit, MA-S 36-bit) vendor database
+ * & automatic device classifier.
+ *
+ * Loads 59,000+ official IEEE manufacturer prefixes from `assets/oui_db.txt`
+ * (generated from Wireshark's manuf registry) with zero runtime network calls.
  */
 object OuiVendorDatabase {
 
     data class VendorMatch(
         val vendor: String,
-        val defaultCategory: DeviceCategory
+        val defaultCategory: DeviceCategory,
+        val isRandomizedMac: Boolean = false
     )
 
+    @Volatile
+    private var extendedDbLoaded: Boolean = false
+    private val extendedOui36 = ConcurrentHashMap<String, String>()
+    private val extendedOui28 = ConcurrentHashMap<String, String>()
+    private val extendedOui24 = ConcurrentHashMap<String, String>()
+
+    /**
+     * Loads the bundled offline IEEE OUI registry from assets once on a background thread.
+     */
+    fun loadFromAssets(context: Context) {
+        if (extendedDbLoaded) return
+        synchronized(this) {
+            if (extendedDbLoaded) return
+            runCatching {
+                context.assets.open("oui_db.txt").use { stream ->
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 64 * 1024).useLines { lines ->
+                        lines.forEach { line ->
+                            val tab = line.indexOf('\t')
+                            if (tab <= 0) return@forEach
+                            val hex = line.substring(0, tab).trim().uppercase()
+                            val name = line.substring(tab + 1).trim()
+                            if (name.isEmpty()) return@forEach
+                            when (hex.length) {
+                                9 -> extendedOui36[hex] = name
+                                7 -> extendedOui28[hex] = name
+                                6 -> extendedOui24[hex] = name
+                            }
+                        }
+                    }
+                }
+                extendedDbLoaded = true
+            }
+        }
+    }
+
+    /**
+     * Allows unit tests or alternate loaders to verify extended lookup counts.
+     */
+    fun loadedPrefixCount(): Int =
+        extendedOui24.size + extendedOui28.size + extendedOui36.size
+
+    fun isRandomizedMac(mac: String): Boolean {
+        val norm = mac.uppercase().replace("-", ":")
+        if (norm.startsWith("02:A1:")) return false // synthetic scanner placeholder
+        val firstOctet = norm.substringBefore(':').toIntOrNull(16) ?: return false
+        return (firstOctet and 0x02) != 0
+    }
+
+    // High-priority curated map for exact category hints (Consoles, Smart TVs, APs, IoT, etc.)
     private val ouiMap: Map<String, VendorMatch> = mapOf(
         // Consoles (PlayStation 4/5, Xbox, Nintendo Switch, Steam Deck)
         "00:04:1F" to VendorMatch("Sony PlayStation", DeviceCategory.CONSOLE),
@@ -132,7 +188,7 @@ object OuiVendorDatabase {
         "D8:31:34" to VendorMatch("Roku Streaming", DeviceCategory.STREAMING_BOX),
         "00:04:4B" to VendorMatch("Nvidia Shield TV", DeviceCategory.STREAMING_BOX),
 
-        // Phones & Laptops
+        // Phones, Laptops & IoT
         "00:1C:B3" to VendorMatch("Apple", DeviceCategory.PHONE),
         "28:CF:E9" to VendorMatch("Apple", DeviceCategory.PHONE),
         "3C:15:C2" to VendorMatch("Apple", DeviceCategory.LAPTOP),
@@ -160,7 +216,6 @@ object OuiVendorDatabase {
         "00:1A:79" to VendorMatch("IoT Device", DeviceCategory.IOT),
         "24:6F:28" to VendorMatch("Espressif IoT", DeviceCategory.IOT),
         "5C:CF:7F" to VendorMatch("Espressif IoT", DeviceCategory.IOT),
-        // Common TP-Link, Xiaomi & Smart Home OUIs
         "60:83:E7" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
         "AC:A7:F1" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
         "B0:19:21" to VendorMatch("TP-Link", DeviceCategory.UNKNOWN),
@@ -173,16 +228,53 @@ object OuiVendorDatabase {
 
     private val TAPO_MODEL_REGEX = Regex("""^(?:tapo[-_\s]?)?(p100|p105|p110|p115|p125|p300|l510|l530|l535|l610|l630|c100|c110|c200|c210|c220|c310|c320|c420|h100|h200)(?:[^a-z0-9]|$)""")
 
+    private fun lookupExtendedVendor(mac: String): String? {
+        val hex = mac.uppercase().replace(":", "").replace("-", "")
+        if (hex.length < 6) return null
+        if (hex.length >= 9) extendedOui36[hex.substring(0, 9)]?.let { return it }
+        if (hex.length >= 7) extendedOui28[hex.substring(0, 7)]?.let { return it }
+        return extendedOui24[hex.substring(0, 6)]
+    }
+
+    private fun inferCategoryFromVendor(vendorName: String): DeviceCategory {
+        val v = vendorName.lowercase()
+        return when {
+            v.contains("sony interactive") || v.contains("playstation") || v.contains("nintendo") -> DeviceCategory.CONSOLE
+            v.contains("espressif") || v.contains("tuya") || v.contains("sonoff") ||
+                v.contains("itead") || v.contains("shelly") || v.contains("allterco") ||
+                v.contains("aqara") || v.contains("signify") || v.contains("philips lighting") ||
+                v.contains("hikvision") || v.contains("dahua") || v.contains("wyze") ||
+                v.contains("ring") || v.contains("blink") || v.contains("broadlink") ||
+                v.contains("smart innovation") -> DeviceCategory.IOT
+            v.contains("epson") || v.contains("canon") || v.contains("brother") ||
+                v.contains("hewlett packard") && v.contains("print") -> DeviceCategory.PRINTER
+            v.contains("roku") || v.contains("chromecast") || v.contains("fire tv") -> DeviceCategory.STREAMING_BOX
+            v.contains("ubiquiti") || v.contains("mikrotik") || v.contains("routerboard") ||
+                v.contains("netgear") || v.contains("d-link") || v.contains("tenda") ||
+                v.contains("mercusys") || v.contains("zyxel") || v.contains("linksys") ||
+                v.contains("cisco") || v.contains("aruba") -> DeviceCategory.ACCESS_POINT
+            v.contains("dell") || v.contains("lenovo") || v.contains("intel corporate") ||
+                v.contains("hewlett") || v.contains("hp inc") || v.contains("acer") ||
+                v.contains("gigabyte") || v.contains("micro-star") || v.contains("realtek") -> DeviceCategory.LAPTOP
+            v.contains("apple") || v.contains("xiaomi") || v.contains("oppo") ||
+                v.contains("vivo") || v.contains("realme") || v.contains("oneplus") ||
+                v.contains("honor") || v.contains("motorola") || v.contains("infinix") ||
+                v.contains("tecno") || v.contains("nothing") || v.contains("samsung") -> DeviceCategory.PHONE
+            else -> DeviceCategory.UNKNOWN
+        }
+    }
+
     fun lookup(mac: String, hostname: String = ""): VendorMatch {
         val normalized = mac.uppercase().replace("-", ":")
         val prefix = normalized.take(8)
         val exact = ouiMap[prefix]
+        val extendedName = if (exact == null) lookupExtendedVendor(normalized) else null
+        val randomized = exact == null && extendedName == null && isRandomizedMac(normalized)
         val hostLower = hostname.lowercase()
         val isTapo = hostLower.contains("tapo") || hostLower.contains("kasa") || TAPO_MODEL_REGEX.containsMatchIn(hostLower)
         val isLgAppliance = hostLower.contains("lg smart") || hostLower.contains("thinq") ||
             hostLower.contains("dish wash") || hostLower.contains("washer") || hostLower.contains("fridge")
 
-        // Hostname refinement overrides generic category when clear
         val refinedCategory = when {
             hostLower.contains("ps5") || hostLower.contains("ps4") || hostLower.contains("ps3") ||
                 hostLower.contains("playstation") || hostLower.contains("xbox") ||
@@ -197,34 +289,56 @@ object OuiVendorDatabase {
                 hostLower.contains("webos") || hostLower.contains("tizen") -> DeviceCategory.SMART_TV
             hostLower.contains("chromecast") || hostLower.contains("apple-tv") ||
                 hostLower.contains("appletv") || hostLower.contains("firetv") ||
-                hostLower.contains("mibox") || hostLower.contains("shield") -> DeviceCategory.STREAMING_BOX
-            isTapo || isLgAppliance -> DeviceCategory.IOT
+                hostLower.contains("mibox") || hostLower.contains("shield") ||
+                hostLower.contains("roku") -> DeviceCategory.STREAMING_BOX
+            isTapo || isLgAppliance || hostLower.contains("esp_") ||
+                hostLower.contains("tuya") || hostLower.contains("shelly") ||
+                hostLower.contains("sonoff") || hostLower.contains("camera") ||
+                hostLower.contains("cam-") -> DeviceCategory.IOT
             hostLower.contains("repeater") || hostLower.contains("extender") ||
                 hostLower.contains("-ap") || hostLower.contains("mesh") ||
                 hostLower.contains("unifi") -> DeviceCategory.ACCESS_POINT
-            hostLower.contains("macbook") || hostLower.contains("desktop") ||
-                hostLower.contains("laptop") || hostLower.contains("pc") -> DeviceCategory.LAPTOP
-            hostLower.contains("iphone") || hostLower.contains("galaxy") ||
-                hostLower.contains("redmi") || hostLower.contains("pixel") ||
-                hostLower.contains("android") -> DeviceCategory.PHONE
+            hostLower.contains("macbook") || hostLower.contains("imac") ||
+                hostLower.contains("desktop") || hostLower.contains("laptop") ||
+                hostLower.contains("thinkpad") || hostLower.contains("surface") ||
+                hostLower.contains("pc") -> DeviceCategory.LAPTOP
+            hostLower.contains("iphone") || hostLower.contains("ipad") ||
+                hostLower.contains("galaxy") || hostLower.contains("redmi") ||
+                hostLower.contains("poco") || hostLower.contains("pixel") ||
+                hostLower.contains("oneplus") || hostLower.contains("oppo") ||
+                hostLower.contains("realme") || hostLower.contains("infinix") ||
+                hostLower.contains("tecno") || hostLower.contains("android") -> DeviceCategory.PHONE
             hostLower.contains("printer") || hostLower.contains("epson") ||
-                hostLower.contains("canon") -> DeviceCategory.PRINTER
-            else -> exact?.defaultCategory ?: DeviceCategory.UNKNOWN
+                hostLower.contains("canon") || hostLower.contains("laserjet") ||
+                hostLower.contains("deskjet") -> DeviceCategory.PRINTER
+            exact != null -> exact.defaultCategory
+            extendedName != null -> inferCategoryFromVendor(extendedName)
+            else -> DeviceCategory.UNKNOWN
         }
 
         val vendor = when {
             isTapo && (exact == null || exact.vendor == "TP-Link") -> "TP-Link Tapo"
             exact != null -> exact.vendor
+            extendedName != null -> extendedName
             isLgAppliance || hostLower.startsWith("lg ") || hostLower.contains("webos") -> "LG"
             hostLower.contains("iphone") || hostLower.contains("ipad") || hostLower.contains("mac") -> "Apple"
             hostLower.contains("galaxy") || hostLower.contains("samsung") -> "Samsung"
             hostLower.contains("ps5") || hostLower.contains("ps4") -> "Sony PlayStation"
             hostLower.contains("xbox") -> "Microsoft Xbox"
             hostLower.contains("nintendo") -> "Nintendo"
-            hostLower.contains("redmi") || hostLower.contains("xiaomi") -> "Xiaomi"
+            hostLower.contains("redmi") || hostLower.contains("xiaomi") || hostLower.contains("poco") -> "Xiaomi"
+            hostLower.contains("oneplus") -> "OnePlus"
+            hostLower.contains("oppo") -> "OPPO"
+            hostLower.contains("realme") -> "Realme"
+            hostLower.contains("infinix") -> "Infinix"
+            randomized -> "Private MAC"
             else -> "Unknown Vendor"
         }
 
-        return VendorMatch(vendor = vendor, defaultCategory = refinedCategory)
+        return VendorMatch(
+            vendor = vendor,
+            defaultCategory = refinedCategory,
+            isRandomizedMac = randomized
+        )
     }
 }

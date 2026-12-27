@@ -364,9 +364,60 @@ class WeHuaweiDriver(
     }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
-        val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
+        val base = credentials.baseUrl.trimEnd('/')
+        val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
         val ping = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1)
-        BandwidthSnapshot(pingMs = ping, jitterMs = 2)
+        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+
+        var rxBytes = 0L
+        var txBytes = 0L
+        if (useOnt) {
+            runCatching {
+                val html = fetchOntPageAuthenticated(base, "html/bbsp/waninfo/waninfo.asp", credentials)
+                val (rx, tx) = parseHuaweiOntWanBytes(html)
+                rxBytes = rx
+                txBytes = tx
+            }
+            if (rxBytes == 0L && txBytes == 0L) {
+                runCatching {
+                    val body = fetchOntPageAuthenticated(base, "html/bbsp/common/wan_list_info.asp", credentials)
+                    val (rx, tx) = parseHuaweiOntWanBytes(body)
+                    rxBytes = rx
+                    txBytes = tx
+                }
+            }
+        } else {
+            val urls = listOf(
+                "$base/api/monitoring/traffic-statistics",
+                "$base/api/ntwk/wanstats",
+                "$base/api/ntwk/wan"
+            )
+            for (url in urls) {
+                val (rx, tx) = runCatching {
+                    client.newCall(
+                        Request.Builder()
+                            .url(url)
+                            .header("Referer", "$base/")
+                            .header("X-Requested-With", "XMLHttpRequest")
+                            .build()
+                    ).execute().use { resp ->
+                        if (resp.isSuccessful) parseHuaweiVdslWanBytes(resp.body?.string().orEmpty()) else (0L to 0L)
+                    }
+                }.getOrDefault(0L to 0L)
+                if (rx > 0L || tx > 0L) {
+                    rxBytes = rx
+                    txBytes = tx
+                    break
+                }
+            }
+        }
+
+        BandwidthSnapshot(
+            pingMs = ping,
+            jitterMs = 2,
+            wanRxBytesTotal = rxBytes,
+            wanTxBytesTotal = txBytes
+        )
     }
 
     override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot = withContext(Dispatchers.IO) {
@@ -439,22 +490,162 @@ class WeHuaweiDriver(
         maxSpeedMbps: Int
     ): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        if (isOntFirmware == true) {
-            return@withContext DriverActionResult(false, "Open Huawei ONT WebView to manage Guest Wi-Fi", fallbackRequired = true)
+        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        if (useOnt) {
+            return@withContext setOntGuestWifi(credentials, enabled, ssid, password, clientIsolation, maxSpeedMbps)
         }
         runCatching {
-            fetchCsrf(base)
-            val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"Enable":${if (enabled) 1 else 0},"SSID":"$ssid","PreSharedKey":"$password","Isolation":${if (clientIsolation) 1 else 0}}}"""
-            val req = Request.Builder()
-                .url("$base/api/ntwk/WlanGuest")
-                .header("Referer", "$base/")
-                .post(payload.toRequestBody("application/json; charset=UTF-8".toMediaType()))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, "Huawei Guest Wi-Fi updated")
+            if (credentials.password.isNotBlank() && csrfToken.isBlank()) {
+                val auth = loginVdslJson(credentials)
+                if (!auth.success) {
+                    return@runCatching DriverActionResult(
+                        success = false,
+                        message = "${auth.message} — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
             }
+            fetchCsrf(base)
+            val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1024
+            val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"Enable":${if (enabled) 1 else 0},"SSID":"$ssid","PreSharedKey":"$password","Isolation":${if (clientIsolation) 1 else 0},"BandwidthLimitEnable":${if (maxSpeedMbps in 1..499) 1 else 0},"MaxDownRate":$limitKbps,"MaxUpRate":$limitKbps}}"""
+            val endpoints = listOf("$base/api/ntwk/WlanGuest", "$base/api/ntwk/wlan_guest")
+            var lastCode = 0
+            for (ep in endpoints) {
+                val req = Request.Builder()
+                    .url(ep)
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(payload.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+                    .build()
+                val ok = client.newCall(req).execute().use { resp ->
+                    lastCode = resp.code
+                    val body = resp.body?.string().orEmpty()
+                    updateCsrfFromJson(body)
+                    resp.isSuccessful && !hasVdslJsonError(body)
+                }
+                if (ok) {
+                    val speedNote = if (enabled) " (limit ${maxSpeedMbps} Mbps)" else ""
+                    return@runCatching DriverActionResult(
+                        true,
+                        if (enabled) "Guest Wi-Fi '$ssid' ON$speedNote" else "Guest Wi-Fi turned OFF"
+                    )
+                }
+            }
+            DriverActionResult(
+                false,
+                "Huawei Guest Wi-Fi rejected (HTTP $lastCode) — open admin WebView to configure Guest SSID",
+                fallbackRequired = true
+            )
         }.getOrElse { DriverActionResult(false, it.message ?: "Guest Wi-Fi error", fallbackRequired = true) }
     }
+
+    private fun setOntGuestWifi(
+        credentials: RouterCredentials,
+        enabled: Boolean,
+        ssid: String,
+        password: String,
+        clientIsolation: Boolean,
+        maxSpeedMbps: Int
+    ): DriverActionResult = runCatching {
+        val base = credentials.baseUrl.trimEnd('/')
+        if (credentials.password.isNotBlank()) {
+            val auth = loginOnt(credentials)
+            if (!auth.success) {
+                return@runCatching DriverActionResult(false, "${auth.message} — opening WebView", fallbackRequired = true)
+            }
+        }
+        val page = "html/amp/wlanbasic/WlanBasic.asp"
+        val html = fetchOntPageAuthenticated(base, page, credentials)
+        val token = extractOntPageToken(html).ifBlank { fetchOntRandToken(base) }
+        if (token.isBlank()) {
+            return@runCatching DriverActionResult(false, "Could not read Huawei ONT token — open WebView", fallbackRequired = true)
+        }
+        // Secondary SSID (WLANConfiguration.2) is standard Guest Wi-Fi slot on HG8145V5/EG8145V5
+        val guestDomain = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.2"
+        val fields = listOf(
+            "x.Enable" to if (enabled) "1" else "0",
+            "x.SSID" to ssid,
+            "x.BeaconType" to "11i",
+            "x.IEEE11iAuthenticationMode" to "PSKAuthentication",
+            "x.IEEE11iEncryptionModes" to "AESEncryption",
+            "x.X_HW_WPAand11iAuthenticationMode" to "PSKAuthentication",
+            "x.X_HW_WPAand11iEncryptionModes" to "TKIPandAESEncryption",
+            "x.IsolationEnable" to if (clientIsolation) "1" else "0",
+            "k.PreSharedKey" to password
+        )
+        val ok = postOntCgi(
+            base = base,
+            page = page,
+            cgiAction = "set.cgi?x=$guestDomain&k=$guestDomain.PreSharedKey.1",
+            fields = fields,
+            token = token
+        )
+        if (ok) {
+            DriverActionResult(
+                success = true,
+                message = if (enabled) "Huawei ONT Guest SSID '$ssid' enabled (set ${maxSpeedMbps} Mbps speed cap in QoS if supported)"
+                else "Huawei ONT Guest SSID disabled"
+            )
+        } else {
+            DriverActionResult(
+                success = false,
+                message = "Huawei ONT Guest Wi-Fi requires manual setup — opening router admin WebView",
+                fallbackRequired = true
+            )
+        }
+    }.getOrElse {
+        DriverActionResult(false, "Open Huawei ONT WebView to manage Guest Wi-Fi", fallbackRequired = true)
+    }
+
+    override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            val base = credentials.baseUrl.trimEnd('/')
+            if (isOntFirmware == true) {
+                return@withContext DriverActionResult(false, "Disable WPS inside Huawei ONT WebView (Advanced → WLAN)", fallbackRequired = true)
+            }
+            runCatching {
+                if (credentials.password.isNotBlank() && csrfToken.isBlank()) loginVdslJson(credentials)
+                fetchCsrf(base)
+                val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"WPSEnable":${if (enabled) 1 else 0}}}"""
+                val req = Request.Builder()
+                    .url("$base/api/ntwk/WlanBasic")
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(payload.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    updateCsrfFromJson(body)
+                    val ok = resp.isSuccessful && !hasVdslJsonError(body)
+                    DriverActionResult(ok, if (ok) "WPS disabled on Huawei gateway" else "Open Huawei WebView to disable WPS", fallbackRequired = !ok)
+                }
+            }.getOrElse { DriverActionResult(false, "Open Huawei WebView to disable WPS", fallbackRequired = true) }
+        }
+
+    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            val base = credentials.baseUrl.trimEnd('/')
+            if (isOntFirmware == true) {
+                return@withContext DriverActionResult(false, "Set 2.4 GHz channel to $channel24 in Huawei ONT WebView", fallbackRequired = true)
+            }
+            runCatching {
+                if (credentials.password.isNotBlank() && csrfToken.isBlank()) loginVdslJson(credentials)
+                fetchCsrf(base)
+                val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"Channel":$channel24,"AutoChannelEnable":0}}"""
+                val req = Request.Builder()
+                    .url("$base/api/ntwk/WlanBasic")
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(payload.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    updateCsrfFromJson(body)
+                    val ok = resp.isSuccessful && !hasVdslJsonError(body)
+                    DriverActionResult(ok, if (ok) "2.4 GHz Wi-Fi channel set to $channel24" else "Open Huawei WebView to change channel", fallbackRequired = !ok)
+                }
+            }.getOrElse { DriverActionResult(false, "Open Huawei WebView to change channel", fallbackRequired = true) }
+        }
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
@@ -1771,6 +1962,37 @@ class WeHuaweiDriver(
             val curDown = (extractJsonNumber(rawJson, "DownstreamCurrRate") ?: 35000.0) / 1000.0
             val crc = (extractJsonNumber(rawJson, "DownstreamCRCErrors") ?: 0.0).toInt()
             return VdslLineStats(snrDown, snrUp, attDown, attUp, maxDown, curDown, crc)
+        }
+
+        fun parseHuaweiVdslWanBytes(raw: String): Pair<Long, Long> {
+            if (raw.isBlank()) return 0L to 0L
+            val rx = listOf("TotalDownload", "BytesReceived", "DownBytes", "RxBytes")
+                .firstNotNullOfOrNull { key ->
+                    Regex("""(?:<|")$key(?:>|"\s*:\s*"?)(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                } ?: 0L
+            val tx = listOf("TotalUpload", "BytesSent", "UpBytes", "TxBytes")
+                .firstNotNullOfOrNull { key ->
+                    Regex("""(?:<|")$key(?:>|"\s*:\s*"?)(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                } ?: 0L
+            return rx to tx
+        }
+
+        fun parseHuaweiOntWanBytes(raw: String): Pair<Long, Long> {
+            if (raw.isBlank()) return 0L to 0L
+            val text = unescapeHuaweiJsHex(raw)
+            val rx = listOf("BytesReceived", "RxBytes", "TotalBytesReceived")
+                .firstNotNullOfOrNull { key ->
+                    Regex("""$key["']?\s*[:=]\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                } ?: 0L
+            val tx = listOf("BytesSent", "TxBytes", "TotalBytesSent")
+                .firstNotNullOfOrNull { key ->
+                    Regex("""$key["']?\s*[:=]\s*["']?(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                } ?: 0L
+            return rx to tx
         }
 
         private fun extractJsonString(json: String, key: String): String? =

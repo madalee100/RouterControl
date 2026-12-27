@@ -4,6 +4,7 @@
 package com.routercontrol.app.domain.audit
 
 import com.routercontrol.app.core.network.OfflineLanScanner
+import com.routercontrol.app.domain.model.AuditFixType
 import com.routercontrol.app.domain.model.AuditRecommendation
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
@@ -73,7 +74,8 @@ class RouterAuditorEngine(
                     detailEn = "Your Wi-Fi network can be cracked in minutes.",
                     detailAr = "يمكن اختراق شبكتك في دقائق بسبب التشفير الضعيف.",
                     actionHintEn = "Switch Wi-Fi security to WPA2-AES or WPA3 immediately.",
-                    actionHintAr = "حوّل تشفير الواي فاي فوراً إلى WPA2-AES أو WPA3."
+                    actionHintAr = "حوّل تشفير الواي فاي فوراً إلى WPA2-AES أو WPA3.",
+                    fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
                 )
             }
             enc.contains("TKIP") || (enc.contains("WPA") && !enc.contains("WPA2") && !enc.contains("WPA3")) -> {
@@ -87,7 +89,8 @@ class RouterAuditorEngine(
                     detailEn = "TKIP/WPA1 degrades both security and max Wi-Fi speed.",
                     detailAr = "تشفير TKIP يضعف الأمان ويقلل سرعة الواي فاي القصوى.",
                     actionHintEn = "Use WPA2-AES (CCMP) or WPA3-Personal.",
-                    actionHintAr = "استخدم WPA2-AES أو WPA3."
+                    actionHintAr = "استخدم WPA2-AES أو WPA3.",
+                    fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
                 )
             }
             else -> {
@@ -117,7 +120,8 @@ class RouterAuditorEngine(
                 detailEn = "WPS PIN brute-force attacks can bypass strong Wi-Fi passwords.",
                 detailAr = "ميزة WPS معروفة بثغرات التخمين التي تسمح بكسر باسورد الواي فاي.",
                 actionHintEn = "Disable WPS in Wireless Settings.",
-                actionHintAr = "أغلق ميزة WPS فوراً من إعدادات الواي فاي."
+                actionHintAr = "أغلق ميزة WPS فوراً من إعدادات الواي فاي.",
+                fixType = AuditFixType.DISABLE_WPS
             )
         }
 
@@ -133,7 +137,8 @@ class RouterAuditorEngine(
                 detailEn = "Anyone on your Wi-Fi can log in to your router.",
                 detailAr = "أي شخص على الشبكة يمكنه الدخول لإعدادات الراوتر.",
                 actionHintEn = "Set a unique 12+ character admin password.",
-                actionHintAr = "غيّر كلمة مرور الإدارة لكلمة قوية من 12 حرفاً على الأقل."
+                actionHintAr = "غيّر كلمة مرور الإدارة لكلمة قوية من 12 حرفاً على الأقل.",
+                fixType = AuditFixType.CHANGE_ADMIN_PASSWORD
             )
         }
 
@@ -149,7 +154,8 @@ class RouterAuditorEngine(
                 detailEn = "Ports ${openPorts.filter { it == 21 || it == 23 }} are open on the gateway.",
                 detailAr = "البورتات ${openPorts.filter { it == 21 || it == 23 }} مفتوحة على الراوتر وتنقل البيانات بدون تشفير.",
                 actionHintEn = "Disable Telnet and FTP services on the router.",
-                actionHintAr = "أغلق خدمات Telnet و FTP من إعدادات الراوتر."
+                actionHintAr = "أغلق خدمات Telnet و FTP من إعدادات الراوتر.",
+                fixType = AuditFixType.CLOSE_INSECURE_PORTS
             )
         }
 
@@ -164,7 +170,8 @@ class RouterAuditorEngine(
                 detailEn = "Exposing router login directly to the public internet invites brute-force bots.",
                 detailAr = "فتح صفحة الراوتر مباشرة على الإنترنت يعرضها لهجمات التخمين.",
                 actionHintEn = "Disable WAN HTTP access and use WireGuard/Tailscale VPN instead.",
-                actionHintAr = "أغلق الإدارة عبر WAN واستخدم WireGuard أو Tailscale VPN."
+                actionHintAr = "أغلق الإدارة عبر WAN واستخدم WireGuard أو Tailscale VPN.",
+                fixType = AuditFixType.DISABLE_REMOTE_MGMT
             )
         }
 
@@ -179,7 +186,8 @@ class RouterAuditorEngine(
                 detailEn = "Useful for gaming consoles (Open NAT), but disables automatic port control.",
                 detailAr = "مفيد لأجهزة الألعاب (Open NAT)، لكن يُنصح بإغلاقه إذا لم تكن تلعب أونلاين.",
                 actionHintEn = "Keep ON only if needed for PlayStation/Xbox NAT.",
-                actionHintAr = "أبقِه مفعلاً فقط لو تستخدم كونسول للألعاب أونلاين."
+                actionHintAr = "أبقِه مفعلاً فقط لو تستخدم كونسول للألعاب أونلاين.",
+                fixType = AuditFixType.DISABLE_UPNP
             )
         }
 
@@ -204,7 +212,9 @@ class RouterAuditorEngine(
                 detailEn = "$currentCongestion nearby networks overlap channel ${config.wifiChannel24}.",
                 detailAr = "يوجد $currentCongestion شبكات مجاورة تسبب تشويشاً على القناة ${config.wifiChannel24}.",
                 actionHintEn = "Switch 2.4 GHz channel to Channel $bestCh for lower interference.",
-                actionHintAr = "انقل قناة 2.4GHz إلى القناة $bestCh لاستقرار وسرعة أفضل."
+                actionHintAr = "انقل قناة 2.4GHz إلى القناة $bestCh لاستقرار وسرعة أفضل.",
+                fixType = AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+                fixValue = bestCh.toString()
             )
         }
 
@@ -224,7 +234,9 @@ class RouterAuditorEngine(
                 detailEn = "Your router uses ISP DNS (${config.currentDnsPrimary}). ${fastestDns.name} responded in ${fastestDns.latencyMs}ms.",
                 detailAr = "الراوتر يستخدم DNS مزود الخدمة. خادم ${fastestDns.name} استجاب في ${fastestDns.latencyMs}ms فقط.",
                 actionHintEn = "Set Primary DNS to ${fastestDns.primaryIp} (or 1.1.1.3 for Family Safe).",
-                actionHintAr = "اضبط DNS الأساسي على ${fastestDns.primaryIp} (أو 1.1.1.3 لحماية العائلة)."
+                actionHintAr = "اضبط DNS الأساسي على ${fastestDns.primaryIp} (أو 1.1.1.3 لحماية العائلة).",
+                fixType = AuditFixType.APPLY_FASTEST_DNS,
+                fixValue = "${fastestDns.primaryIp},${fastestDns.secondaryIp}"
             )
         }
 
@@ -241,7 +253,8 @@ class RouterAuditorEngine(
                     detailEn = "SNR below 8 dB causes frequent disconnects and packet loss.",
                     detailAr = "قيمة SNR أقل من 8 dB تسبب تقطيع متكرر للإنترنت وارتفاع الـ Ping.",
                     actionHintEn = "Inspect the phone splitter, wall jack, and copper cable joints.",
-                    actionHintAr = "افحص السبلتر ووصلات سلك التليفون الأرضي وتجنب الوصلات المتعددة."
+                    actionHintAr = "افحص السبلتر ووصلات سلك التليفون الأرضي وتجنب الوصلات المتعددة.",
+                    fixType = AuditFixType.CHECK_VDSL_LINE
                 )
             } else {
                 recs += AuditRecommendation(
@@ -270,7 +283,8 @@ class RouterAuditorEngine(
                 detailEn = "Scheduling a weekly auto-reboot clears memory leaks and stabilizes NAT tables.",
                 detailAr = "جدولة ريستارت أسبوعي فجراً تصفّي الذاكرة وتحافظ على سرعة الشبكة.",
                 actionHintEn = "Enable a weekly 4:00 AM Auto-Reboot schedule.",
-                actionHintAr = "فعّل جدول إعادة التشغيل التلقائي الأسبوعي الساعة 4 فجراً."
+                actionHintAr = "فعّل جدول إعادة التشغيل التلقائي الأسبوعي الساعة 4 فجراً.",
+                fixType = AuditFixType.ENABLE_WEEKLY_REBOOT
             )
         }
 

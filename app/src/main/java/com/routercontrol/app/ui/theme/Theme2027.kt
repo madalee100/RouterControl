@@ -13,12 +13,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 import com.routercontrol.app.domain.model.AppThemeMode
 
 // Calm Home Palette — warm sage + cream, soft and friendly
@@ -57,6 +63,19 @@ val CalmTextDark = Color(0xFFF0EEE6)
 val CalmMutedDark = Color(0xFF9AA8A0)
 val CalmFaintDark = Color(0xFF7C8A82)
 val CalmBorderDark = Color(0x12FFFFFF)
+
+enum class AppAccentPreset(val hexArgb: Long, val labelEn: String, val labelAr: String) {
+    SAGE(0xFF4F8A78L, "Sage", "أخضر هادئ"),
+    OCEAN(0xFF256D9FL, "Ocean", "أزرق محيطي"),
+    INDIGO(0xFF4C5BC0L, "Indigo", "نيلي"),
+    VIOLET(0xFF7955B5L, "Violet", "بنفسجي"),
+    TEAL(0xFF1F878AL, "Teal", "فيروزي"),
+    CORAL(0xFFC45F47L, "Coral", "مرجاني"),
+    EMERALD(0xFF2B8A61L, "Emerald", "زمردي"),
+    AMBER(0xFFB87826L, "Amber", "كهرماني")
+}
+
+const val DEFAULT_ACCENT_SEED_ARGB: Long = 0xFF4F8A78L
 
 @Immutable
 data class CalmTone(
@@ -143,7 +162,59 @@ val CalmPaletteDark = CalmPalette(
 
 val LocalCalmPalette = staticCompositionLocalOf { CalmPaletteLight }
 
-private val DarkColors = darkColorScheme(
+private fun buildCalmPaletteFromSeed(seedColor: Color, isDark: Boolean): CalmPalette {
+    val seedArgb = seedColor.toArgb() or (0xFF shl 24)
+    if (seedArgb.toLong() and 0xFFFFFFFFL == DEFAULT_ACCENT_SEED_ARGB) {
+        return if (isDark) CalmPaletteDark else CalmPaletteLight
+    }
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedArgb, hsl)
+    val clampedSat = hsl[1].coerceIn(0.24f, 0.72f)
+    val baseDeep = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat, if (isDark) 0.52f else 0.41f)))
+    val baseMid = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.92f, if (isDark) 0.62f else 0.51f)))
+
+    return if (isDark) {
+        val bg = lerp(Color(0xFF15191C), baseDeep, 0.09f)
+        val card = lerp(Color(0xFF1F2428), baseDeep, 0.11f)
+        val cardSoft = lerp(Color(0xFF262D32), baseDeep, 0.12f)
+        val soft = lerp(card, baseMid, 0.25f)
+        val accentText = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.85f, 0.77f)))
+        CalmPaletteDark.copy(
+            sage = baseMid,
+            sageDeep = baseDeep,
+            sageSoft = soft,
+            sageText = accentText,
+            sageBorder = baseMid.copy(alpha = 0.30f),
+            heroStart = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.90f, 0.36f))),
+            heroMid = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.95f, 0.28f))),
+            heroEnd = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat, 0.22f))),
+            heroInner = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.92f, 0.29f))),
+            bg = bg,
+            card = card,
+            cardSoft = cardSoft
+        )
+    } else {
+        val bg = lerp(Color(0xFFF5F4F0), baseDeep, 0.055f)
+        val cardSoft = lerp(Color(0xFFFAF9F7), baseDeep, 0.035f)
+        val soft = lerp(Color.White, baseMid, 0.14f)
+        val accentText = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat.coerceAtLeast(0.32f), 0.33f)))
+        CalmPaletteLight.copy(
+            sage = baseMid,
+            sageDeep = baseDeep,
+            sageSoft = soft,
+            sageText = accentText,
+            sageBorder = baseDeep.copy(alpha = 0.24f),
+            heroStart = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.92f, 0.50f))),
+            heroMid = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.95f, 0.41f))),
+            heroEnd = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat, 0.34f))),
+            heroInner = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.94f, 0.40f))),
+            bg = bg,
+            cardSoft = cardSoft
+        )
+    }
+}
+
+private val DefaultDarkColors = darkColorScheme(
     primary = Color(0xFF7FB39B),
     onPrimary = Color(0xFF10201A),
     primaryContainer = Color(0xFF263A31),
@@ -168,7 +239,7 @@ private val DarkColors = darkColorScheme(
     outlineVariant = CalmBorderDark
 )
 
-private val LightColors = lightColorScheme(
+private val DefaultLightColors = lightColorScheme(
     primary = CalmSageDeep,
     onPrimary = Color.White,
     primaryContainer = CalmSageSoft,
@@ -217,6 +288,7 @@ private val ExpressiveTypography = Typography(
 @Composable
 fun RouterControlTheme(
     themeMode: AppThemeMode,
+    accentSeedArgb: Long = DEFAULT_ACCENT_SEED_ARGB,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -224,11 +296,34 @@ fun RouterControlTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    CompositionLocalProvider(
-        LocalCalmPalette provides if (isDark) CalmPaletteDark else CalmPaletteLight
-    ) {
+    val seedColor = remember(accentSeedArgb) { Color(accentSeedArgb.toInt() or (0xFF shl 24)) }
+    val calmPalette = remember(accentSeedArgb, isDark) { buildCalmPaletteFromSeed(seedColor, isDark) }
+    val colorScheme = remember(accentSeedArgb, isDark) {
+        if ((accentSeedArgb and 0xFFFFFFFFL) == DEFAULT_ACCENT_SEED_ARGB) {
+            if (isDark) DefaultDarkColors else DefaultLightColors
+        } else {
+            // Powered by MaterialKolor (Google Material Color Utilities HCT algorithm)
+            val generated = dynamicColorScheme(
+                seedColor = seedColor,
+                isDark = isDark,
+                isAmoled = false,
+                style = PaletteStyle.TonalSpot
+            )
+            generated.copy(
+                background = calmPalette.bg,
+                surface = calmPalette.card,
+                surfaceVariant = calmPalette.cardSoft,
+                primary = calmPalette.sageDeep,
+                primaryContainer = calmPalette.sageSoft,
+                onPrimaryContainer = calmPalette.sageText,
+                outlineVariant = calmPalette.border
+            )
+        }
+    }
+
+    CompositionLocalProvider(LocalCalmPalette provides calmPalette) {
         MaterialTheme(
-            colorScheme = if (isDark) DarkColors else LightColors,
+            colorScheme = colorScheme,
             typography = ExpressiveTypography,
             shapes = CalmShapes,
             content = content

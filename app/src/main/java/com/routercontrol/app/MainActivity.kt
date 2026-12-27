@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Security
+import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MonitorSmartphone
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.ShieldCheck
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,6 +57,8 @@ import com.routercontrol.app.ui.audit.AuditAndToolsScreen
 import com.routercontrol.app.ui.components.CalmTopBar
 import com.routercontrol.app.ui.components.FloatingPillNavBar
 import com.routercontrol.app.ui.components.PillNavItem
+import com.routercontrol.app.ui.components.PreferencesBottomSheet
+import com.routercontrol.app.ui.theme.DEFAULT_ACCENT_SEED_ARGB
 import com.routercontrol.app.ui.dashboard.DashboardScreen
 import com.routercontrol.app.ui.dashboard.RouterRebootScreen
 import com.routercontrol.app.ui.devices.DevicesScreen
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val themeMode by repo.themeMode.collectAsState(initial = AppThemeMode.LIGHT)
+            val accentSeedArgb by repo.accentSeedArgb.collectAsState(initial = DEFAULT_ACCENT_SEED_ARGB)
             val biometricEnabled by repo.biometricLockEnabled.collectAsState(initial = false)
             val onboardingDone by repo.onboardingCompleted.collectAsState(initial = null)
             val profile by repo.activeProfile.collectAsState()
@@ -129,7 +132,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            RouterControlTheme(themeMode = themeMode) {
+            RouterControlTheme(themeMode = themeMode, accentSeedArgb = accentSeedArgb) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -158,6 +161,7 @@ class MainActivity : AppCompatActivity() {
                         onboardingDone == true -> RouterControlRootScaffold(
                             repo = repo,
                             themeMode = themeMode,
+                            accentSeedArgb = accentSeedArgb,
                             biometricEnabled = biometricEnabled
                         )
                     }
@@ -221,6 +225,7 @@ private fun parentRouteOf(route: String): String = when (route) {
 private fun RouterControlRootScaffold(
     repo: RouterControlRepository,
     themeMode: AppThemeMode,
+    accentSeedArgb: Long,
     biometricEnabled: Boolean
 ) {
     val scope = rememberCoroutineScope()
@@ -228,6 +233,7 @@ private fun RouterControlRootScaffold(
     var currentRoute by rememberSaveable { mutableStateOf("dashboard") }
     var isRefreshing by remember { mutableStateOf(false) }
     var isAuditing by remember { mutableStateOf(false) }
+    var showPreferencesSheet by remember { mutableStateOf(false) }
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
@@ -279,11 +285,11 @@ private fun RouterControlRootScaffold(
     val hasNotificationDot = timeline.isNotEmpty() || newDevices > 0
 
     val navItems = listOf(
-        PillNavItem("dashboard", stringResource(R.string.nav_dashboard), Icons.Rounded.Home),
-        PillNavItem("devices", stringResource(R.string.nav_devices), Icons.Rounded.Devices),
-        PillNavItem("network", stringResource(R.string.nav_network), Icons.Rounded.Router),
-        PillNavItem("protection", stringResource(R.string.nav_protection), Icons.Rounded.Security),
-        PillNavItem("more", stringResource(R.string.nav_more), Icons.Rounded.MoreHoriz)
+        PillNavItem("dashboard", stringResource(R.string.nav_dashboard), Lucide.House),
+        PillNavItem("devices", stringResource(R.string.nav_devices), Lucide.MonitorSmartphone),
+        PillNavItem("network", stringResource(R.string.nav_network), Lucide.Router),
+        PillNavItem("protection", stringResource(R.string.nav_protection), Lucide.ShieldCheck),
+        PillNavItem("more", stringResource(R.string.nav_more), Lucide.Ellipsis)
     )
 
     val showBottomBar = webViewRequest == null &&
@@ -427,19 +433,7 @@ private fun RouterControlRootScaffold(
                         subtitle = headerSubtitle,
                         showBack = currentRoute !in MAIN_ROUTES,
                         onBack = { currentRoute = parentRouteOf(currentRoute) },
-                        isDark = isDark,
-                        onToggleTheme = {
-                            scope.launch {
-                                repo.setThemeMode(if (isDark) AppThemeMode.LIGHT else AppThemeMode.DARK)
-                            }
-                        },
-                        isArabic = isArabic,
-                        onToggleLanguage = {
-                            val targetTag = if (isArabic) "en" else "ar"
-                            AppCompatDelegate.setApplicationLocales(
-                                LocaleListCompat.forLanguageTags(targetTag)
-                            )
-                        },
+                        onOpenPreferences = { showPreferencesSheet = true },
                         onRefresh = {
                             if (!isRefreshing) {
                                 scope.launch {
@@ -468,6 +462,9 @@ private fun RouterControlRootScaffold(
                                 auditReport = auditReport,
                                 smartMode = smartMode,
                                 guestWifi = guestWifi,
+                                quota = quota,
+                                adultShield = adultShield,
+                                timeline = timeline,
                                 availableUpdate = visibleUpdate,
                                 updateDownloadProgress = updateDownloadProgress,
                                 onInstallUpdate = { scope.launch { repo.installAvailableUpdate() } },
@@ -477,8 +474,14 @@ private fun RouterControlRootScaffold(
                                 onOpenRebootScreen = { repo.showRebootScreen() },
                                 onOpenDevices = { currentRoute = "devices" },
                                 onOpenNetwork = { currentRoute = "network" },
+                                onOpenGuestWifi = { currentRoute = "guest" },
                                 onOpenProtection = { currentRoute = "protection" },
-                                onOpenMoods = { currentRoute = "moods" }
+                                onOpenMoods = { currentRoute = "moods" },
+                                onOpenMore = { currentRoute = "more" },
+                                onOpenTimeline = { currentRoute = "timeline" },
+                                onToggleFamilyShield = { en ->
+                                    scope.launch { repo.setAdultContentShield(en, adultShield.provider) }
+                                }
                             )
 
                             "moods" -> MoodsScreen(
@@ -541,6 +544,12 @@ private fun RouterControlRootScaffold(
                                         }
                                     }
                                 },
+                                onFixIssue = { rec ->
+                                    scope.launch(Dispatchers.IO) { repo.fixAuditIssue(rec) }
+                                },
+                                onFixAllSafe = {
+                                    scope.launch(Dispatchers.IO) { repo.fixAllSafeIssues() }
+                                },
                                 onSetAdultShield = { enabled, provider ->
                                     scope.launch { repo.setAdultContentShield(enabled, provider) }
                                 },
@@ -552,6 +561,15 @@ private fun RouterControlRootScaffold(
                                 quota = quota,
                                 status = status,
                                 availableUpdate = visibleUpdate,
+                                onSaveQuota = { cap, day, used ->
+                                    scope.launch { repo.updateQuotaSettings(cap, day, used) }
+                                },
+                                onSyncQuotaFromRouter = {
+                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromRouter() }
+                                },
+                                onResetQuota = {
+                                    scope.launch { repo.resetQuotaNow() }
+                                },
                                 onOpenSchedules = { currentRoute = "schedules" },
                                 onOpenSmartHome = { currentRoute = "smarthome" },
                                 onOpenToolkit = { currentRoute = "audit" },
@@ -651,6 +669,22 @@ private fun RouterControlRootScaffold(
                     selectedRoute = currentRoute,
                     onSelect = { currentRoute = it },
                     modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
+            if (showPreferencesSheet) {
+                PreferencesBottomSheet(
+                    themeMode = themeMode,
+                    accentSeedArgb = accentSeedArgb,
+                    isArabic = isArabic,
+                    onSelectTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
+                    onSelectLanguage = { tag ->
+                        AppCompatDelegate.setApplicationLocales(
+                            LocaleListCompat.forLanguageTags(tag)
+                        )
+                    },
+                    onSelectAccentColor = { argb -> scope.launch { repo.setAccentSeedArgb(argb) } },
+                    onDismiss = { showPreferencesSheet = false }
                 )
             }
         }
