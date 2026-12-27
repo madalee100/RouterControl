@@ -3,6 +3,11 @@
 # Protects all release signing keys, credentials, local SDK paths, and builds
 # ==============================================================================
 
+# Internal maintainer & AI agent docs (keep local only, never publish publicly)
+RULES.md
+AGENTS.md
+HANDOFF.md
+
 # Secrets & Release Signing (NEVER COMMIT TO PUBLIC REPO)
 *.jks
 *.keystore

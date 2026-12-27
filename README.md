@@ -5,96 +5,158 @@
 <h1 align="center">Router Control</h1>
 
 <p align="center">
-  <strong>Offline-First Android App for Multi-Vendor Router & Access Point Control</strong><br/>
-  تطبيق أندرويد مفتوح المصدر وأوفلاين 100% للتحكم في الراوتر والـ Access Points ومراقبة الشبكة بذكاء
+  <strong>100% Offline-First Android App for Multi-Vendor Router &amp; Access Point Control</strong><br/>
+  Manage connected devices, optimize Wi-Fi &amp; Access Points, activate Gaming/Streaming modes, block adult content, and receive instant network alerts — all processed locally on your phone.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-0066FF.svg" alt="License: GPL v3" /></a>
+  <a href="https://github.com/madalee100/RouterControl/releases/latest"><img src="https://img.shields.io/github/v/release/madalee100/RouterControl?label=Download%20APK&color=0066FF&style=for-the-badge" alt="Download Latest APK" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-0038D8?style=for-the-badge" alt="License: GPL v3" /></a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-18B8FF.svg" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/Tech-Kotlin%20%2B%20Jetpack%20Compose-7F52FF.svg" alt="Kotlin + Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Built%20With-Kotlin%20%2B%20Jetpack%20Compose-7F52FF.svg" alt="Kotlin + Jetpack Compose" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Offline%20%7C%20Zero%20Cloud-00E5B0.svg" alt="100% Offline" />
-  <img src="https://img.shields.io/badge/Languages-AR%20%7C%20EN-F59E0B.svg" alt="Arabic and English" />
+  <img src="https://img.shields.io/badge/Languages-English%20%7C%20Arabic%20(RTL)-F59E0B.svg" alt="English and Arabic" />
+</p>
+
+<p align="center">
+  <a href="#download--install"><strong>Download &amp; Install</strong></a> •
+  <a href="#key-features"><strong>Features</strong></a> •
+  <a href="#supported-routers"><strong>Supported Routers</strong></a> •
+  <a href="#live-in-app-updates"><strong>Live Updates</strong></a> •
+  <a href="#build-from-source"><strong>Build</strong></a> •
+  <a href="#license"><strong>License</strong></a>
 </p>
 
 ---
 
-## Overview | نظرة عامة
+## Download & Install
 
-**Router Control** is a privacy-first, offline-first native Android application built with **Kotlin & Jetpack Compose (2027 Spatial Tactile Glass & Expressive Bento UI)**. All router communication, device discovery, security auditing, speed anomaly detection, and Access Point placement analysis run **100% locally on your phone** with zero cloud tracking, zero ads, and hardware-backed **Android Keystore (AES-256-GCM)** credential encryption.
+Scan the QR code below with your Android phone camera, or click the direct button to download the latest signed **APK** from **GitHub Releases**:
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <a href="https://github.com/madalee100/RouterControl/releases/latest">
+        <img src="assets/brand/download-qr.png" alt="Scan QR Code to Download Router Control APK" width="210" />
+      </a>
+      <br/>
+      <sub><strong>Scan to download the latest APK</strong></sub>
+    </td>
+    <td valign="middle">
+      <h3>Direct APK Download</h3>
+      <p>
+        <a href="https://github.com/madalee100/RouterControl/releases/latest">
+          <img src="https://img.shields.io/badge/Download_Latest_APK-GitHub_Releases-0066FF?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" />
+        </a>
+      </p>
+      <ol>
+        <li>Download <code>RouterControl-vX.X.X.apk</code> from <a href="https://github.com/madalee100/RouterControl/releases/latest">Latest Release</a> (or scan the QR code).</li>
+        <li>Open the downloaded <code>.apk</code> file on your Android phone (Android 8.0+).</li>
+        <li>If prompted, allow <strong>Install unknown apps</strong> for your browser or file manager.</li>
+        <li>Launch <strong>Router Control</strong> — future updates can be installed directly inside the app without uninstalling!</li>
+      </ol>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Key Features | أبرز المميزات (25 ميزة متكاملة)
+## Overview
 
-- **Multi-Vendor Router Drivers + Universal Fallback:** Dedicated drivers for WE Huawei (`HG630/HG633/DG8045/DN8245V`), WE ZTE (`H168N/H188A/H108N`), TP-Link/Mercusys, OpenWrt (LuCI), MikroTik, plus a universal offline LAN Scanner + Smart WebView fallback & offline Demo Mode.
-- **Auto Gateway Discovery & Encrypted Multi-Profile Storage:** Automatically detects router Gateway IP (`ConnectivityManager`) and encrypts credentials with Android Keystore AES-256-GCM + optional Biometric Lock.
-- **Device Control & Intruder Alerts:** Block/unblock connected devices with one tap, label trusted devices with offline OUI vendor detection, and receive instant high-priority alerts with `[Block]` / `[Trust]` notification actions when an unknown device joins.
-- **Abnormal Speed & Bandwidth Anomaly Alerts:** Local real-time monitoring (threshold + adaptive EMA) alerts you when any device consumes unusual bandwidth.
-- **Multi-Access Point Discovery, Independent Login & Placement Radar:** Automatically discovers all Access Points / Repeaters / Mesh nodes, prompts and saves independent encrypted credentials per AP, lets you control/reboot each AP, and provides an interactive **Live Placement Radar** (dBm Sweet Spot `-55` to `-67 dBm`) recommending the optimal location.
-- **4 Smart Network Modes (`Game`, `Streaming`, `Downloading`, `Browsing`):** Auto-detects consoles (PS5/PS4/Xbox/Switch/Steam Deck) & smart TVs, optimizes QoS/bandwidth priority, monitors live Ping/Jitter/Loss, and auto-restores settings when finished.
-- **Timed Guest Wi-Fi & Instant QR Code:** Enable Guest Wi-Fi for a set duration (30m / 1h / 2h / 4h / custom) with instant scannable QR code, client isolation, automatic shutoff, and `+30m Extend` notification action.
-- **Router Security & Performance Auditor (Health Score 0–100):** Checks Wi-Fi encryption, WPS, default credentials, UPnP, open gateway ports, 2.4/5GHz channel congestion graph, DNS latency, and VDSL line quality (SNR / Attenuation).
-- **Quick Reboot & Smart Schedules:** One-tap reboot with live auto-reconnect tracker, plus Wi-Fi Sleep Schedule, Device Bedtime Pause, and Scheduled Auto-Reboot.
-- **Offline Alexa & Google Home Support:** Local-only **Google Assistant App Actions** (`shortcuts.xml`) and an embedded **Alexa Local Smart Bridge** (SSDP/UPnP Hue emulator) supporting the main router, every Access Point, Guest Wi-Fi, and all 4 Smart Modes.
-- **Opt-In Remote Control (From Work / 4G-5G):** Disabled by default; optionally switch automatically between Local LAN and Remote access via WireGuard/Tailscale VPN, HTTPS-only DDNS, or Home Hub Relay Mode.
-- **Monthly Quota Tracker:** Track home broadband data caps (e.g., 140/250/400 GB), forecast exhaustion date, alert at 75%/90%, and rank top consuming devices.
-- **1-Tap Adult Content Blocker (Family Shield) & Parental Groups:** Group kids' devices for one-tap pause/schedules + one-tap Adult Content & SafeSearch blocking across all home devices via AdGuard Family (`94.140.14.15`), Cloudflare Family (`1.1.1.3`), CleanBrowsing Family, or OpenDNS FamilyShield (also controllable via Alexa voice).
-- **Pro Offline Network Toolkit:** Wake-on-LAN (WoL), Ping, Traceroute, Port Scanner, and Local Speed Test.
-- **Security Timeline & Encrypted Backup/Restore:** Chronological network event log + password-protected AES-256-GCM config backup/restore.
-- **2027 Home Screen Widgets & Quick Settings Tiles:** Jetpack Glance Bento widgets + Quick Settings tiles for instant Game Mode, Guest Wi-Fi, or Reboot.
-- **Live In-App Updates via GitHub Releases:** Checks `madalee100/RouterControl` releases, verifies `SHA-256`, and installs in-place APK upgrades without uninstalling or losing saved data.
-- **Full Arabic (RTL) & English (LTR) + Light / True OLED Dark / System Theme.**
+**Router Control** is a privacy-first, open-source native Android application engineered with **Kotlin 2.0 & Jetpack Compose (2027 Spatial Tactile Glass & Expressive Bento UI)**. All router communication, LAN discovery, security auditing, speed anomaly detection, and Access Point placement analysis run **100% locally on your device** — with zero telemetry, zero ads, zero mandatory cloud servers, and hardware-backed **Android Keystore (AES-256-GCM)** credential encryption.
 
 ---
 
-## Project Structure | هيكل المشروع
+## Key Features
 
-```text
-RouterControl/
-├── .github/workflows/           # CI & Automated Signed APK Release to GitHub Releases
-├── assets/brand/                # Brand assets (logo.png)
-├── docs/                        # Architecture & Router Driver guides
-├── gradle/                      # Gradle wrapper & Version Catalog (libs.versions.toml)
-├── scripts/                     # Build & signing helper scripts
-├── app/src/main/
-│   ├── java/com/routercontrol/app/
-│   │   ├── di/                  # Dependency Injection modules
-│   │   ├── core/                # security, network, notifications, updater, smarthome, remote
-│   │   ├── data/                # local (Room DB), drivers (7 drivers), repository
-│   │   ├── domain/              # audit, mesh, modes, guest, quota, parental, toolkit, backup, monitor, scheduler
-│   │   ├── service/             # Foreground Monitor, WorkManager, Quick Settings Tiles
-│   │   ├── receiver/            # Boot, Alarm & Notification Quick-Action Receivers
-│   │   └── ui/                  # 2027 Compose Theme, Navigation, Widgets & Feature Screens
-│   └── res/                     # values (EN), values-ar (AR), mipmaps, xml (FileProvider, shortcuts)
-├── LICENSE                      # GNU General Public License v3.0
-├── NOTICE                       # Copyright (C) 2026 Mohamed Mahfouz
-├── README.md
-├── CHANGELOG.md
-├── RULES.md
-├── AGENTS.md
-└── HANDOFF.md
+### Router & Device Control
+- **Auto Gateway Discovery & Encrypted Multi-Profile Storage:** Automatically detects your router's default Gateway IP (`ConnectivityManager`) and stores credentials encrypted with **Android Keystore (AES-256-GCM)** + optional **Biometric Lock**.
+- **Instant Device Blocking & Intruder Alerts:** Disconnect/reconnect any device with one tap, label trusted devices with offline OUI vendor detection, and receive high-priority notifications with `[Block]` and `[Trust]` quick actions whenever an unknown device connects.
+- **Abnormal Speed & Bandwidth Alerts:** Offline real-time monitoring (fixed threshold + adaptive EMA) alerts you when any device consumes abnormal bandwidth.
+- **Quick Reboot & Smart Reconnect Tracker:** One-tap router restart with live reconnect countdown and automatic notification when the router is back online.
+- **Smart Schedules:** Wi-Fi Sleep Schedule (native router sync or local alarm), Device Bedtime Pause, and Scheduled Weekly Auto-Reboot.
+
+### Multi-Access Point & Mesh Management
+- **Auto Multi-AP Discovery & Independent Encrypted Login:** Automatically detects secondary Access Points, Repeaters, and Mesh nodes. Prompts for and saves independent encrypted credentials per AP (with a one-tap option to share main router credentials for Mesh setups), enabling per-AP reboot and control.
+- **Smart Placement Advisor & Live Placement Radar:** Evaluates backhaul signal strength (`-55` to `-67 dBm` Sweet Spot), flags APs placed too far from the main router with clear recommendations (move closer, separate Wi-Fi channels, or wire Ethernet backhaul), and includes an interactive walk-test **Placement Radar**.
+
+### Smart Network Modes & Family Protection
+- **4 Smart Network Modes (`Game`, `Streaming`, `Downloading`, `Browsing`):**
+  - **Game Mode:** Auto-detects consoles (**PS5/PS4, Xbox, Nintendo Switch, Steam Deck**) for lowest ping, QoS priority, and live Ping/Jitter/Loss HUD.
+  - **Streaming Mode:** Auto-detects Smart TVs & streaming boxes for smooth 4K/IPTV playback.
+  - **Downloading Mode:** Maximizes throughput for heavy downloads with **Auto-Exit** once the download finishes.
+  - **Browsing Mode:** Fair-share balanced bandwidth for video calls, remote work, and fast DNS.
+- **1-Tap Adult Content Blocker (Family Shield):** Instantly block adult sites and enforce SafeSearch across all home devices using trusted zero-account Family DNS providers (**AdGuard Family `94.140.14.15`**, **Cloudflare Family `1.1.1.3`**, **CleanBrowsing Family**, or **OpenDNS FamilyShield**).
+- **Parental Device Groups:** Group kids' devices to pause/resume or schedule internet access together in one tap.
+- **Timed Guest Wi-Fi & Instant QR Code:** Launch Guest Wi-Fi for a fixed timer (30m / 1h / 2h / 4h) with client isolation, instant offline QR code sharing, automatic shutoff, and `+30m Extend` notification action.
+
+### Auditing, Diagnostics & Smart Home
+- **Router Security & Performance Auditor (Health Score 0–100):** Audits Wi-Fi encryption, WPS, default credentials, UPnP, open gateway ports, 2.4 GHz channel congestion graph, DNS benchmarks, and VDSL line health (`SNR` / `Attenuation` / `CRC`).
+- **Monthly Quota Tracker:** Track capped broadband plans (e.g., 140 / 250 / 400 GB), forecast exhaustion date, and alert at 75% and 90%.
+- **Pro Offline Network Toolkit:** Wake-on-LAN (WoL), Ping & Jitter diagnostics, and TCP Port Scanner.
+- **100% Offline Alexa & Google Home Support:** Local **Google Assistant App Actions** (`shortcuts.xml`) + embedded **Alexa Local Smart Bridge** (SSDP/UPnP Hue v1 emulator) supporting the main router, every Access Point, Guest Wi-Fi, Family Shield, and all 4 Smart Modes without any cloud server.
+- **Opt-In Remote Access (From Work / 4G-5G):** Disabled by default for strict offline privacy; optionally switch automatically between Local LAN and Remote control via **WireGuard/Tailscale VPN**, **HTTPS-only DDNS**, or **Home Hub Relay**.
+- **Security Timeline, Encrypted Backup/Restore & 2027 Widgets:** Chronological event log, password-protected `AES-256-GCM` config export/import, **Jetpack Glance Bento Home Screen Widget**, and **Quick Settings Tiles** (`Game Mode`, `Guest Wi-Fi`, `Reboot Router`).
+- **Bilingual & Dual Theme:** Full **English (LTR)** and **Arabic (RTL)** in-app localization + **Light (Porcelain)**, **True OLED Dark**, and **System** themes.
+
+---
+
+## Supported Routers
+
+| Brand / Platform | Supported Models / Protocol | Native Controls |
+| :--- | :--- | :--- |
+| **WE / Huawei** | HG630, HG633, DG8045, DN8245V, HG8145V5 | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, Family DNS, VDSL SNR |
+| **WE / ZTE** | ZXHN H168N (V3.1/V3.5), H188A, H108N | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, Family DNS |
+| **TP-Link / Mercusys** | Archer / WR / Deco / Mercusys HTTP API | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, QoS |
+| **OpenWrt** | LuCI JSON-RPC (`/cgi-bin/luci/rpc`) | Full native Devices, Firewall Block, Reboot, Wi-Fi, Guest Wi-Fi, SQM/QoS, DNS |
+| **MikroTik** | RouterOS v7 REST API | Full native DHCP Leases, Firewall Block, Reboot, Simple Queue QoS, DNS |
+| **Universal (Any Router)** | Offline LAN Scanner (ICMP/ARP/OUI) | Auto device discovery, intruder alerts, AP Radar, Toolkit, Family DNS guide |
+| **Demo Mode** | Built-in Offline Simulation | Full interactive testing of every screen and feature without a live router |
+
+---
+
+## Live In-App Updates
+
+Router Control supports **in-place live APK updates** directly from **GitHub Releases** — no manual uninstall/reinstall required, and all saved routers, Access Point credentials, and schedules are preserved:
+
+1. Open **Settings → Live Updates (GitHub Releases)**.
+2. Tap **Check for Updates**.
+3. The app checks `https://api.github.com/repos/madalee100/RouterControl/releases/latest`, verifies the release **SHA-256 checksum**, downloads the APK, and opens Android's native installer to upgrade in place.
+
+---
+
+## Build From Source
+
+### Prerequisites
+- **JDK 17** (Eclipse Temurin recommended)
+- **Android SDK API 35** (`platforms;android-35`, `build-tools;35.0.0`)
+
+### Commands
+```bash
+# Run JVM unit tests
+./gradlew testDebugUnitTest
+
+# Build debug APK
+./gradlew assembleDebug
+
+# Build minified release APK
+./gradlew assembleRelease
 ```
 
 ---
 
-## Live Updates via GitHub Releases
-
-1. Every official release APK is signed with the same release keystore and published as a GitHub Release on `https://github.com/madalee100/RouterControl/releases` alongside a `.sha256` checksum.
-2. Inside the app (**Settings → App Updates**), the app queries `https://api.github.com/repos/madalee100/RouterControl/releases/latest`, verifies the SHA-256 hash, and launches Android's native `PackageInstaller` for a seamless **in-place upgrade** without uninstalling.
-
----
-
-## Documentation
+## Project Links
 
 - [CHANGELOG.md](CHANGELOG.md) — Version history and release notes
-- [RULES.md](RULES.md) — Strict engineering, security, privacy, and UI rules
-- [AGENTS.md](AGENTS.md) — Architecture map and guide for contributors & AI agents
-- [HANDOFF.md](HANDOFF.md) — Operational handoff, signing setup, and release workflow
+- [SECURITY.md](SECURITY.md) — Security architecture and vulnerability reporting
+- [Releases](https://github.com/madalee100/RouterControl/releases) — Official APK downloads & SHA-256 checksums
 
 ---
 
-## License & Copyright
+## License
 
 Copyright © 2026 **Mohamed Mahfouz**.  
-Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) and [NOTICE](NOTICE) files for full details.
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.
