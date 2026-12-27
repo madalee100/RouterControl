@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.2` (Build `9` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.3` (Build `10` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.2`:**
-> - **Huawei ONT Device Names (`WeHuaweiDriver`):**
-> - Fixed `parseHuaweiOntUserDevices` mistakenly displaying the router's connection uptime `Time` field (`0:1`, `0:2`, etc.) as the device name whenever `HostName` was empty.
-> - Added per-argument JS hex/unicode unescaping (`\xHH`, `\uHHHH`), `UserDevAlias` (index 13) priority, and `GetLanUserDhcpInfo.asp` (`DHCPInfo`) hostname merging so real router aliases and DHCP names always win.
-> - **LAN Name Sanitization & Vendor Detection (`LanNameResolver`, `OfflineLanScanner`, `OuiVendorDatabase`):**
+> **What's New in `v1.3.3`:**
+> - **Family Shield DNS Refresh for Already-Connected Devices (`AdultContentShieldEngine`, `RouterControlRepository`, `DashboardScreen`, `OpenWrtDriver`, `MikroTikDriver`):**
+> - Fixed satellite receivers, Smart TVs, and other already-connected devices staying stuck on stale Family Shield DNS after disabling or changing Family Shield.
+> - `setAdultContentShield` now auto-detects the router driver and re-authenticates before applying DNS changes, flushes router DNS cache / conntrack on MikroTik and OpenWrt, and immediately prompts with a 1-tap **Apply New DNS to All Devices (Reboot Router)** dialog & inline card action to clear all active DHCP DNS leases and NAT sessions.
+> - **Zero Duplicate Devices When IP Changes (`DeviceDeduplicator`, `OfflineLanScanner`, `RouterControlRepository`, All Drivers):**
 <!-- AUTO-SYNC:END -->
 
 ---

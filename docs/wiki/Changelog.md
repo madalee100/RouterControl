@@ -7,6 +7,17 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-27
+
+### Fixed
+- **Family Shield DNS Refresh for Already-Connected Devices (`AdultContentShieldEngine`, `RouterControlRepository`, `DashboardScreen`, `OpenWrtDriver`, `MikroTikDriver`):**
+  - Fixed satellite receivers, Smart TVs, and other already-connected devices staying stuck on stale Family Shield DNS after disabling or changing Family Shield.
+  - `setAdultContentShield` now auto-detects the router driver and re-authenticates before applying DNS changes, flushes router DNS cache / conntrack on MikroTik and OpenWrt, and immediately prompts with a 1-tap **Apply New DNS to All Devices (Reboot Router)** dialog & inline card action to clear all active DHCP DNS leases and NAT sessions.
+- **Zero Duplicate Devices When IP Changes (`DeviceDeduplicator`, `OfflineLanScanner`, `RouterControlRepository`, All Drivers):**
+  - Added canonical [`DeviceDeduplicator`](app/src/main/java/com/routercontrol/app/core/network/DeviceDeduplicator.kt) normalizing MAC addresses and collapsing duplicate entries when a device changes DHCP IP (preferring the active Online IP while preserving custom names, trust, block, and parental group flags).
+  - Fixed `known_devices` IP-fallback matching accidentally copying a device's custom name onto another real MAC after DHCP reused its old IP, and pruned obsolete synthetic-MAC (`02:A1:...`) rows from Room.
+  - Filtered expired (`0x0`) and `FAILED`/`STALE` ARP table rows in `OfflineLanScanner` so old IPs never linger alongside a device's new IP, and upgraded Huawei ONT/VDSL, ZTE, OpenWrt, MikroTik, and TP-Link parsers to deduplicate automatically.
+
 ## [1.3.2] - 2026-12-27
 
 ### Fixed
