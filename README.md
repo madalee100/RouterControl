@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.6` (Build `13` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.7` (Build `14` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.6`:**
-> - **Device Pause Actually Cuts Internet (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `OpenWrtDriver`, `RouterControlRepository`):**
-> - **Huawei EchoLife ONT (`HG8145V5`, `EG8145V5`, `HG8245H`, `DN8245V-56`):**
-> - Fixed the root cause where `add.cgi` added a MAC rule while the router's global MAC filter switch (`WlanMacFilterRight` / `MacFilterRight`) remained OFF (`0`), causing paused devices to keep full internet access.
-> - Now explicitly enables the global MAC filter switch in Blacklist mode (`0`) while safely refusing to overwrite Whitelist (Allow-list) mode (`1`).
+> **What's New in `v1.3.7`:**
+> - **Smart Game Mode Console Verification & Live Status (`SmartModesEngine`, `DashboardScreen`, `RouterControlRepository`, `OuiVendorDatabase`):**
+> - Performs a **live router check** when tapping **Game Mode** to verify in real time whether your console is online.
+> - Displays a prominent **active console badge** with the exact detected console name (e.g., `PS5`, `Xbox`, `Switch`) when Game Mode activates.
+> - **Refuses to activate Game Mode** if the console is turned off (**Offline**) or **Paused**, clearly showing the console's name and status (`الكونسول مقفول` / `Console Offline`) instead of falsely activating.
 <!-- AUTO-SYNC:END -->
 
 ---
