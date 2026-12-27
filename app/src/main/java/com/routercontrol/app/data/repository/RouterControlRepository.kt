@@ -401,8 +401,7 @@ class RouterControlRepository(
                 val apCreds = RouterCredentials(
                     baseUrl = "http://${ap.ipAddress}",
                     username = user,
-                    password = pass,
-                    isLocal = true
+                    password = pass
                 )
                 val clients = runCatching {
                     apDriver.login(apCreds)
@@ -861,7 +860,7 @@ class RouterControlRepository(
             val user = if (ap.useMainRouterCredentials) crypto.decrypt(profile.encryptedUsername) else crypto.decrypt(ap.encryptedUsername)
             val pass = if (ap.useMainRouterCredentials) crypto.decrypt(profile.encryptedPassword) else crypto.decrypt(ap.encryptedPassword)
             val apDriver = driverRegistry.getDriver(ap.driverType)
-            val apCreds = RouterCredentials("http://${ap.ipAddress}", user, pass, isLocal = true)
+            val apCreds = RouterCredentials("http://${ap.ipAddress}", user, pass)
             val apRes = runCatching {
                 if (apDriver.type != RouterDriverType.WE_HUAWEI) apDriver.login(apCreds)
                 if (block) apDriver.blockDevice(apCreds, normMac) else apDriver.unblockDevice(apCreds, normMac)
