@@ -7,6 +7,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-27
+
+### Fixed
+- **Huawei ONT Device Names (`WeHuaweiDriver`):**
+  - Fixed `parseHuaweiOntUserDevices` mistakenly displaying the router's connection uptime `Time` field (`0:1`, `0:2`, etc.) as the device name whenever `HostName` was empty.
+  - Added per-argument JS hex/unicode unescaping (`\xHH`, `\uHHHH`), `UserDevAlias` (index 13) priority, and `GetLanUserDhcpInfo.asp` (`DHCPInfo`) hostname merging so real router aliases and DHCP names always win.
+- **LAN Name Sanitization & Vendor Detection (`LanNameResolver`, `OfflineLanScanner`, `OuiVendorDatabase`):**
+  - Added shared `isMeaningfulHostname` / `isGenericDhcpPlaceholder` validation so router metadata (`0:1`, `0:2`, durations, status tokens, MACs, IPs) never blocks mDNS, NetBIOS, SSDP, or self-phone discovery.
+  - Fixed Ethernet devices falling back to `"Wi-Fi Device"` and expanded offline OUI prefixes (TP-Link / Tapo smart plugs, Xiaomi, Smart Innovation) plus LG smart appliance detection.
+
 ## [1.3.1] - 2026-12-27
 
 ### Fixed

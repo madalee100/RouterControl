@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.1` (Build `8` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.2` (Build `9` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.1`:**
-> - **Native Huawei EchoLife HG8145V5 (GPON / Fiber ONT) Support (`WeHuaweiDriver`):**
-> - Added full native Huawei ONT web protocol (`/asp/GetRandCount.asp`, `/login.cgi` with Base64 password + `x.X_HW_Token`, `/html/bbsp/common/GetLanUserDevInfo.asp` with `\xHH` JS hex unescaping for real device hostnames & MACs, `/html/ssmp/reset/set.cgi` `ResetBoard` 1-tap reboot, MAC filtering, and Family DNS).
-> - **Router Reboot & Auto-Detection (`GenericRouterDriver` fallback):**
-> - Fixed `AUTO` / `GENERIC` profiles failing reboot with a dead-end `"Open router admin WebView to reboot"` snackbar and starting a false reboot countdown.
+> **What's New in `v1.3.2`:**
+> - **Huawei ONT Device Names (`WeHuaweiDriver`):**
+> - Fixed `parseHuaweiOntUserDevices` mistakenly displaying the router's connection uptime `Time` field (`0:1`, `0:2`, etc.) as the device name whenever `HostName` was empty.
+> - Added per-argument JS hex/unicode unescaping (`\xHH`, `\uHHHH`), `UserDevAlias` (index 13) priority, and `GetLanUserDhcpInfo.asp` (`DHCPInfo`) hostname merging so real router aliases and DHCP names always win.
+> - **LAN Name Sanitization & Vendor Detection (`LanNameResolver`, `OfflineLanScanner`, `OuiVendorDatabase`):**
 <!-- AUTO-SYNC:END -->
 
 ---
