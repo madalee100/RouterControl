@@ -25,26 +25,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.DevicesOther
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.SportsEsports
+import com.composables.icons.lucide.Ban
+import com.composables.icons.lucide.Cast
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronUp
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.CirclePause
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.Gamepad2
+import com.composables.icons.lucide.Laptop
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MonitorSmartphone
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Plug
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Power
+import com.composables.icons.lucide.Printer
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Smartphone
+import com.composables.icons.lucide.Tv
+import com.composables.icons.lucide.Users
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,10 +60,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +100,7 @@ private sealed interface PauseTarget {
     data class Group(val groupName: String, val memberCount: Int) : PauseTarget
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicesScreen(
     devices: List<ClientDevice>,
@@ -116,6 +122,7 @@ fun DevicesScreen(
     var selectedFilter by remember { mutableStateOf("ALL") }
     var editingDevice by remember { mutableStateOf<ClientDevice?>(null) }
     var pauseTarget by remember { mutableStateOf<PauseTarget?>(null) }
+    var showGroupsSheet by remember { mutableStateOf(false) }
     var expandedDetailsMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -209,14 +216,14 @@ fun DevicesScreen(
                         CalmSoftButton(
                             text = stringResource(R.string.trust_device),
                             tone = p.green,
-                            icon = Icons.Rounded.Check,
+                            icon = Lucide.Check,
                             onClick = { onTrustDevice(reviewDevice.mac) },
                             modifier = Modifier.weight(1f)
                         )
                         CalmSoftButton(
                             text = stringResource(R.string.device_pause_short),
                             tone = p.sand,
-                            icon = Icons.Rounded.Block,
+                            icon = Lucide.Ban,
                             onClick = { pauseTarget = PauseTarget.Device(reviewDevice) },
                             modifier = Modifier.weight(1f)
                         )
@@ -225,7 +232,7 @@ fun DevicesScreen(
             }
         }
 
-        // 2. Filter chips
+        // 2. Filter chips + compact Groups button
         item(key = "filters") {
             Row(
                 modifier = Modifier
@@ -234,6 +241,42 @@ fun DevicesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Dedicated compact Groups pill button (small icon + "Groups")
+                val hasPausedGroup = pausedGroups.isNotEmpty()
+                val grpTone = if (hasPausedGroup) p.orange else p.blue
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(grpTone.soft)
+                        .border(1.dp, grpTone.border, CircleShape)
+                        .clickable { showGroupsSheet = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Users,
+                            contentDescription = null,
+                            tint = grpTone.text,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (allGroups.isNotEmpty()) {
+                                "${stringResource(R.string.device_groups_button_short)} (${allGroups.size})"
+                            } else {
+                                stringResource(R.string.device_groups_button_short)
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = grpTone.text,
+                            maxLines = 1
+                        )
+                    }
+                }
                 CalmChip(
                     text = stringResource(R.string.filter_all),
                     selected = selectedFilter == "ALL",
@@ -259,111 +302,7 @@ fun DevicesScreen(
             }
         }
 
-        // 3. Group management card
-        if (allGroups.isNotEmpty()) {
-            item(key = "groups") {
-                CalmCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CalmIconBox(
-                            icon = Icons.Rounded.Group,
-                            tone = p.orange,
-                            size = 36.dp,
-                            corner = 13.dp,
-                            iconSize = 18.dp
-                        )
-                        Spacer(modifier = Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.device_groups_title),
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = p.text
-                            )
-                            Text(
-                                text = stringResource(R.string.device_groups_sub),
-                                fontSize = 10.5.sp,
-                                lineHeight = 15.sp,
-                                color = p.muted
-                            )
-                        }
-                    }
-                    allGroups.forEachIndexed { idx, groupName ->
-                        if (idx > 0) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = p.border
-                            )
-                        }
-                        val members = devices.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
-                        val count = members.size
-                        val groupPauseUntil = pausedGroups[groupName]
-                        val allMembersBlocked = members.isNotEmpty() && members.all { it.isBlocked }
-                        val isGroupPaused = groupPauseUntil != null || allMembersBlocked
-                        val remainingMins = when {
-                            groupPauseUntil != null && groupPauseUntil > nowMillis ->
-                                (((groupPauseUntil - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
-                            allMembersBlocked -> members
-                                .mapNotNull { it.blockedUntilMillis }
-                                .filter { it > nowMillis }
-                                .maxOrNull()
-                                ?.let { (((it - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1) }
-                            else -> null
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = if (idx == 0) 8.dp else 0.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.device_group_members, groupName, count),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = when {
-                                        !isGroupPaused -> stringResource(R.string.device_group_on)
-                                        remainingMins != null -> stringResource(
-                                            R.string.device_group_paused_timed,
-                                            formatDurationLabel(remainingMins)
-                                        )
-                                        else -> stringResource(R.string.device_group_paused_until)
-                                    },
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isGroupPaused) p.orange.text else p.sageText,
-                                    modifier = Modifier.padding(top = 1.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            if (isGroupPaused) {
-                                CalmSoftButton(
-                                    text = stringResource(R.string.device_group_resume),
-                                    tone = p.green,
-                                    icon = Icons.Rounded.PlayArrow,
-                                    onClick = { onResumeGroup(groupName) }
-                                )
-                            } else {
-                                CalmSoftButton(
-                                    text = stringResource(R.string.device_group_pause),
-                                    tone = p.sand,
-                                    icon = Icons.Rounded.PauseCircle,
-                                    onClick = { pauseTarget = PauseTarget.Group(groupName, count) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Device list card
+        // 3. Device list card
         item(key = "list_card") {
             CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 15.dp, vertical = 12.dp)) {
                 Row(
@@ -398,7 +337,7 @@ fun DevicesScreen(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
+                                    imageVector = Lucide.RefreshCw,
                                     contentDescription = null,
                                     tint = p.sageText,
                                     modifier = Modifier.size(15.dp)
@@ -507,7 +446,7 @@ fun DevicesScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CalmPill(text = statusText, tone = tone)
                         Icon(
-                            imageVector = if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (showDetails) Lucide.ChevronUp else Lucide.ChevronDown,
                             contentDescription = null,
                             tint = p.faint,
                             modifier = Modifier
@@ -532,7 +471,7 @@ fun DevicesScreen(
                                 modifier = Modifier.padding(top = 3.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Schedule,
+                                    imageVector = Lucide.Clock,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
                                     tint = p.orange.text
@@ -566,6 +505,18 @@ fun DevicesScreen(
                             color = p.muted
                         )
                         CalmLtrText(
+                            text = stringResource(R.string.device_vendor_label, dev.vendor),
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = p.sageText
+                        )
+                        if (dev.hostname.isNotBlank()) {
+                            CalmLtrText(
+                                text = stringResource(R.string.device_hostname_label, dev.hostname),
+                                style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                                color = p.muted
+                            )
+                        }
+                        CalmLtrText(
                             text = stringResource(R.string.device_band_label, dev.band),
                             style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
                             color = p.muted
@@ -587,7 +538,7 @@ fun DevicesScreen(
                                 CalmSoftButton(
                                     text = stringResource(R.string.device_resume_now),
                                     tone = p.green,
-                                    icon = Icons.Rounded.PlayArrow,
+                                    icon = Lucide.Play,
                                     onClick = { onResumeDevice(dev.mac) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -595,7 +546,7 @@ fun DevicesScreen(
                                 CalmSoftButton(
                                     text = stringResource(R.string.device_pause_action),
                                     tone = p.sand,
-                                    icon = Icons.Rounded.PauseCircle,
+                                    icon = Lucide.CirclePause,
                                     onClick = { pauseTarget = PauseTarget.Device(dev) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -604,7 +555,7 @@ fun DevicesScreen(
                                 CalmSoftButton(
                                     text = stringResource(R.string.trust_device),
                                     tone = p.green,
-                                    icon = Icons.Rounded.CheckCircle,
+                                    icon = Lucide.CircleCheck,
                                     onClick = { onTrustDevice(dev.mac) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -612,7 +563,7 @@ fun DevicesScreen(
                             CalmSoftButton(
                                 text = stringResource(R.string.device_edit_action),
                                 tone = p.blue,
-                                icon = Icons.Rounded.Edit,
+                                icon = Lucide.Pencil,
                                 onClick = { editingDevice = dev },
                                 modifier = Modifier.weight(1f)
                             )
@@ -622,7 +573,7 @@ fun DevicesScreen(
                             CalmSoftButton(
                                 text = stringResource(R.string.device_group_button),
                                 tone = p.blue,
-                                icon = Icons.Rounded.Group,
+                                icon = Lucide.Users,
                                 onClick = { editingDevice = dev },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -632,7 +583,7 @@ fun DevicesScreen(
                             CalmSoftButton(
                                 text = stringResource(R.string.wake_on_lan),
                                 tone = p.green,
-                                icon = Icons.Rounded.PowerSettingsNew,
+                                icon = Lucide.Power,
                                 onClick = { onWakeOnLan(dev.mac) },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -689,7 +640,7 @@ fun DevicesScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Lucide.Clock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(label)
                         }
@@ -706,7 +657,7 @@ fun DevicesScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.danger.text)
                     ) {
-                        Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Lucide.Ban, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.device_pause_permanent))
                     }
@@ -733,6 +684,307 @@ fun DevicesScreen(
                 editingDevice = null
             }
         )
+    }
+
+    // 3. Dedicated Groups Bottom Sheet
+    if (showGroupsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var expandedGroup by remember { mutableStateOf<String?>(null) }
+        var showCreateInline by remember { mutableStateOf(false) }
+        var newGroupText by remember { mutableStateOf("") }
+        var assigningGroup by remember { mutableStateOf<String?>(null) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showGroupsSheet = false },
+            sheetState = sheetState,
+            containerColor = p.card,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CalmIconBox(
+                            icon = Lucide.Users,
+                            tone = p.blue,
+                            size = 40.dp,
+                            corner = 13.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.device_groups_title),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Black,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(R.string.device_groups_sub),
+                                fontSize = 11.sp,
+                                color = p.muted
+                            )
+                        }
+                    }
+                    CalmSoftButton(
+                        text = stringResource(R.string.device_group_new_short),
+                        tone = p.green,
+                        icon = Lucide.Plus,
+                        onClick = { showCreateInline = !showCreateInline }
+                    )
+                }
+
+                AnimatedVisibility(visible = showCreateInline) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newGroupText,
+                            onValueChange = { newGroupText = it },
+                            label = { Text(stringResource(R.string.device_new_group_label)) },
+                            placeholder = { Text(stringResource(R.string.device_new_group_placeholder)) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Button(
+                            enabled = newGroupText.isNotBlank(),
+                            onClick = {
+                                val targetName = newGroupText.trim()
+                                newGroupText = ""
+                                showCreateInline = false
+                                assigningGroup = targetName
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(stringResource(R.string.save))
+                        }
+                    }
+                }
+
+                if (assigningGroup != null) {
+                    val grpName = assigningGroup!!
+                    Text(
+                        text = stringResource(R.string.device_group_pick_members, grpName),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.sageText
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(devices, key = { "assign_${it.mac}" }) { dev ->
+                            val inGroup = dev.parentalGroup.equals(grpName, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (inGroup) p.sageSoft else p.cardSoft)
+                                    .border(1.dp, if (inGroup) p.sageBorder else p.border, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onAssignParentalGroup(dev.mac, if (inGroup) null else grpName)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = categoryIconFor(dev.category),
+                                    contentDescription = null,
+                                    tint = if (inGroup) p.sageText else p.muted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = dev.displayLabel,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (inGroup) {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = null,
+                                        tint = p.sageText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { assigningGroup = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(stringResource(R.string.webview_close))
+                    }
+                } else if (allGroups.isEmpty()) {
+                    CalmCard(background = p.cardSoft) {
+                        Text(
+                            text = stringResource(R.string.device_groups_empty),
+                            fontSize = 12.sp,
+                            color = p.muted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(allGroups, key = { it }) { groupName ->
+                            val members = devices.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
+                            val groupPauseUntil = pausedGroups[groupName]
+                            val allMembersBlocked = members.isNotEmpty() && members.all { it.isBlocked }
+                            val isGroupPaused = groupPauseUntil != null || allMembersBlocked
+                            val remainingMins = when {
+                                groupPauseUntil != null && groupPauseUntil > nowMillis ->
+                                    (((groupPauseUntil - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                                allMembersBlocked -> members
+                                    .mapNotNull { it.blockedUntilMillis }
+                                    .filter { it > nowMillis }
+                                    .maxOrNull()
+                                    ?.let { (((it - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1) }
+                                else -> null
+                            }
+                            val isExpanded = expandedGroup == groupName
+
+                            CalmCard(
+                                background = p.cardSoft,
+                                borderColor = if (isGroupPaused) p.orange.border else p.border,
+                                onClick = { expandedGroup = if (isExpanded) null else groupName },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(13.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.device_group_members, groupName, members.size),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = p.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = when {
+                                                !isGroupPaused -> stringResource(R.string.device_group_on)
+                                                remainingMins != null -> stringResource(
+                                                    R.string.device_group_paused_timed,
+                                                    formatDurationLabel(remainingMins)
+                                                )
+                                                else -> stringResource(R.string.device_group_paused_until)
+                                            },
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isGroupPaused) p.orange.text else p.sageText
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    if (isGroupPaused) {
+                                        CalmSoftButton(
+                                            text = stringResource(R.string.device_group_resume),
+                                            tone = p.green,
+                                            icon = Lucide.Play,
+                                            onClick = { onResumeGroup(groupName) }
+                                        )
+                                    } else {
+                                        CalmSoftButton(
+                                            text = stringResource(R.string.device_group_pause),
+                                            tone = p.sand,
+                                            icon = Lucide.CirclePause,
+                                            onClick = {
+                                                pauseTarget = PauseTarget.Group(groupName, members.size)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = isExpanded) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        HorizontalDivider(color = p.border)
+                                        if (members.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.device_group_no_members),
+                                                fontSize = 11.sp,
+                                                color = p.muted
+                                            )
+                                        } else {
+                                            members.forEach { m ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = categoryIconFor(m.category),
+                                                        contentDescription = null,
+                                                        tint = p.muted,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = m.displayLabel,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = p.text,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(onClick = { onAssignParentalGroup(m.mac, null) }) {
+                                                        Text(
+                                                            text = stringResource(R.string.device_group_remove_member),
+                                                            fontSize = 10.5.sp,
+                                                            color = p.danger.text
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        CalmSoftButton(
+                                            text = stringResource(R.string.device_group_manage_members),
+                                            tone = p.blue,
+                                            icon = Lucide.Pencil,
+                                            onClick = { assigningGroup = groupName },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -809,7 +1061,7 @@ private fun EditDeviceDialog(
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = { Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             text = { Text(createNewLabel, fontWeight = FontWeight.SemiBold) },
                             onClick = {
                                 creatingNewGroup = true
@@ -870,12 +1122,15 @@ private fun EditDeviceDialog(
 
 @Composable
 private fun categoryIconFor(category: DeviceCategory): ImageVector = when (category) {
-    DeviceCategory.CONSOLE -> Icons.Rounded.SportsEsports
-    DeviceCategory.SMART_TV, DeviceCategory.STREAMING_BOX -> Icons.Rounded.LiveTv
-    DeviceCategory.PHONE -> Icons.Rounded.Smartphone
-    DeviceCategory.LAPTOP -> Icons.Rounded.Computer
-    DeviceCategory.ACCESS_POINT -> Icons.Rounded.Router
-    else -> Icons.Rounded.DevicesOther
+    DeviceCategory.CONSOLE -> Lucide.Gamepad2
+    DeviceCategory.SMART_TV -> Lucide.Tv
+    DeviceCategory.STREAMING_BOX -> Lucide.Cast
+    DeviceCategory.PHONE -> Lucide.Smartphone
+    DeviceCategory.LAPTOP -> Lucide.Laptop
+    DeviceCategory.ACCESS_POINT -> Lucide.Router
+    DeviceCategory.PRINTER -> Lucide.Printer
+    DeviceCategory.IOT -> Lucide.Plug
+    else -> Lucide.MonitorSmartphone
 }
 
 @Composable

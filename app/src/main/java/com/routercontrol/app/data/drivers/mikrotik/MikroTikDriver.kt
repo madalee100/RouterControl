@@ -161,7 +161,18 @@ class MikroTikDriver(
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
-        BandwidthSnapshot(pingMs = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1), jitterMs = 1)
+        val ping = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1)
+        val (rx, tx) = runCatching {
+            client.newCall(authedRequest(credentials, "/rest/interface").get().build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val wanObj = Regex("""\{[^{}]*"name"\s*:\s*"(?:ether1|pppoe-out1|wan)"[^{}]*\}""", RegexOption.IGNORE_CASE)
+                    .find(raw)?.value.orEmpty()
+                val r = Regex(""""rx-byte"\s*:\s*"?(\d+)""").find(wanObj)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                val t = Regex(""""tx-byte"\s*:\s*"?(\d+)""").find(wanObj)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                r to t
+            }
+        }.getOrDefault(0L to 0L)
+        BandwidthSnapshot(pingMs = ping, jitterMs = 1, wanRxBytesTotal = rx, wanTxBytesTotal = tx)
     }
 
     override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot =
@@ -177,7 +188,23 @@ class MikroTikDriver(
         password: String,
         clientIsolation: Boolean,
         maxSpeedMbps: Int
-    ): DriverActionResult = DriverActionResult(true, "MikroTik virtual guest AP updated")
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val queueBody = """{"name":"RouterControl-Guest","max-limit":"${maxSpeedMbps.coerceIn(1, 500)}M/${maxSpeedMbps.coerceIn(1, 500)}M","disabled":"${if (enabled) "false" else "true"}"}"""
+            val req = authedRequest(credentials, "/rest/queue/simple")
+                .put(queueBody.toRequestBody("application/json".toMediaType())).build()
+            val ok = client.newCall(req).execute().use { it.isSuccessful }
+            DriverActionResult(
+                ok,
+                if (ok) {
+                    if (enabled) "MikroTik Guest queue limit set to ${maxSpeedMbps} Mbps" else "MikroTik Guest queue disabled"
+                } else {
+                    "Open MikroTik WebFig to configure Guest Wi-Fi"
+                },
+                fallbackRequired = !ok
+            )
+        }.getOrElse { DriverActionResult(false, "Open MikroTik WebFig to configure Guest Wi-Fi", fallbackRequired = true) }
+    }
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,

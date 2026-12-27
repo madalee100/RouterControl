@@ -4,8 +4,12 @@
 package com.routercontrol.app.ui.guest
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,14 +24,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.WifiTethering
+import com.composables.icons.lucide.Bot
+import com.composables.icons.lucide.ExternalLink
+import com.composables.icons.lucide.Gauge
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Power
+import com.composables.icons.lucide.Radio
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -37,10 +43,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.routercontrol.app.R
 import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
 import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
@@ -65,8 +74,14 @@ import com.routercontrol.app.domain.model.ScheduleType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.ui.components.BentoGlassCard
 import com.routercontrol.app.ui.components.BentoIconBadge
+import com.routercontrol.app.ui.components.CalmCard
+import com.routercontrol.app.ui.components.CalmChip
+import com.routercontrol.app.ui.components.CalmIconBox
+import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CompactButtonPadding
 import com.routercontrol.app.ui.components.SignalBadgePill
+import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.theme.AuraAmberWarn
 import com.routercontrol.app.ui.theme.AuraCoralDanger
 import com.routercontrol.app.ui.theme.AuraEmeraldSafe
@@ -85,14 +100,15 @@ fun GuestWifiScreen(
     onDisableGuest: () -> Unit,
     onBack: () -> Unit
 ) {
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val p = calm()
     var ssid by remember(guestState.ssid) { mutableStateOf(guestState.ssid) }
     var password by remember(guestState.password) { mutableStateOf(guestState.password) }
-    var duration by remember { mutableIntStateOf(guestState.durationMinutes) }
-    var isolation by remember { mutableStateOf(guestState.clientIsolation) }
-    var maxSpeed by remember { mutableIntStateOf(guestState.maxSpeedMbps) }
+    var duration by remember(guestState.durationMinutes) { mutableIntStateOf(guestState.durationMinutes) }
+    var isolation by remember(guestState.clientIsolation) { mutableStateOf(guestState.clientIsolation) }
+    var maxSpeed by remember(guestState.maxSpeedMbps) { mutableIntStateOf(guestState.maxSpeedMbps.coerceIn(1, 200)) }
+    var speedSlider by remember(guestState.maxSpeedMbps) { mutableFloatStateOf(guestState.maxSpeedMbps.coerceIn(1, 100).toFloat()) }
 
-    val qrBitmap = remember(guestState.isEnabled, ssid, password) {
+    val qrBitmap = remember(guestState.isEnabled, guestState.ssid, guestState.password) {
         if (guestState.isEnabled) guestManager.generateQrBitmap(guestState.wifiQrPayload(), 420) else null
     }
 
@@ -104,53 +120,81 @@ fun GuestWifiScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (guestState.isEnabled) {
-            BentoGlassCard(accentGlow = AuraEmeraldSafe) {
+            CalmCard(borderColor = p.green.border) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(guestState.ssid, style = MaterialTheme.typography.titleLarge)
-                    SignalBadgePill(
-                        stringResource(R.string.guest_minutes_left, guestState.remainingMinutes()),
-                        AuraEmeraldSafe
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        CalmIconBox(
+                            icon = Lucide.Wifi,
+                            tone = p.green,
+                            size = 40.dp,
+                            corner = 13.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = guestState.ssid,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Black,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(R.string.guest_speed_limit_badge, guestState.maxSpeedMbps),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.sageText
+                            )
+                        }
+                    }
+                    CalmPill(
+                        text = stringResource(R.string.guest_minutes_left, guestState.remainingMinutes()),
+                        tone = p.green
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 qrBitmap?.let { bmp ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = stringResource(R.string.guest_qr_cd),
                             modifier = Modifier
-                                .size(220.dp)
+                                .size(210.dp)
                                 .clip(RoundedCornerShape(18.dp))
+                                .border(1.dp, p.border, RoundedCornerShape(18.dp))
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.guest_qr_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 11.5.sp,
+                    color = p.muted
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onExtend30m, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.guest_extend_30))
-                    }
-                    Button(
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CalmSoftButton(
+                        text = stringResource(R.string.guest_extend_30),
+                        tone = p.blue,
+                        onClick = onExtend30m,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CalmSoftButton(
+                        text = stringResource(R.string.guest_disable),
+                        tone = p.danger,
                         onClick = onDisableGuest,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = AuraCoralDanger)
-                    ) {
-                        Text(stringResource(R.string.guest_disable))
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
-        BentoGlassCard {
+        CalmCard {
             OutlinedTextField(
                 value = ssid,
                 onValueChange = { ssid = it },
@@ -166,31 +210,111 @@ fun GuestWifiScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(stringResource(R.string.guest_duration_label))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Auto-off Timer
+            Text(
+                text = stringResource(R.string.guest_duration_label),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.text
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 listOf(30, 60, 120, 240).forEach { mins ->
-                    FilterChip(
+                    CalmChip(
+                        text = if (mins < 60) "${mins}m" else "${mins / 60}h",
                         selected = duration == mins,
                         onClick = { duration = mins },
-                        label = { Text(if (mins < 60) "${mins}m" else "${mins / 60}h") }
+                        tone = p.blue
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Guest Speed Limit Control
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Lucide.Gauge,
+                        contentDescription = null,
+                        tint = p.sageText,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.guest_speed_limit_title),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                }
+                CalmPill(
+                    text = "$maxSpeed Mbps",
+                    tone = p.green
+                )
+            }
+            Slider(
+                value = speedSlider,
+                onValueChange = {
+                    speedSlider = it
+                    maxSpeed = it.toInt().coerceIn(1, 100)
+                },
+                valueRange = 2f..100f
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(5, 10, 15, 25, 50, 100).forEach { preset ->
+                    CalmChip(
+                        text = "$preset Mbps",
+                        selected = maxSpeed == preset,
+                        onClick = {
+                            maxSpeed = preset
+                            speedSlider = preset.toFloat()
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = isolation, onCheckedChange = { isolation = it })
-                Text(stringResource(R.string.guest_isolation))
+                Text(
+                    text = stringResource(R.string.guest_isolation),
+                    fontSize = 12.5.sp,
+                    color = p.text
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = { onStartGuest(ssid, password, duration, isolation, maxSpeed) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = p.sageDeep)
             ) {
-                Text(stringResource(R.string.guest_enable))
+                Text(
+                    text = stringResource(
+                        if (guestState.isEnabled) R.string.guest_update_settings else R.string.guest_enable
+                    ),
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
+        Spacer(modifier = Modifier.height(32.dp))
     }
 }
 
@@ -261,7 +385,7 @@ fun SchedulesScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isArabic) "حفظ الجدول" else "Add Schedule")
                 }
@@ -290,7 +414,7 @@ fun SchedulesScreen(
                     )
                     IconButton(onClick = { onDelete(sched) }, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.Delete,
+                            Lucide.Trash2,
                             contentDescription = "Delete",
                             tint = AuraCoralDanger,
                             modifier = Modifier.size(20.dp)
@@ -331,7 +455,7 @@ fun SmartHomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     BentoIconBadge(
-                        icon = Icons.Rounded.WifiTethering,
+                        icon = Lucide.Radio,
                         tint = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -366,7 +490,7 @@ fun SmartHomeScreen(
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = CompactButtonPadding
             ) {
-                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (isArabic) "فتح تطبيق Amazon Alexa" else "Open Amazon Alexa App")
             }
@@ -375,7 +499,7 @@ fun SmartHomeScreen(
         // 2. Google Home & Google Assistant Integration
         BentoGlassCard(accentGlow = BrandElectricBlue) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BentoIconBadge(icon = Icons.Rounded.SmartToy, tint = BrandElectricBlue)
+                BentoIconBadge(icon = Lucide.Bot, tint = BrandElectricBlue)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -411,7 +535,7 @@ fun SmartHomeScreen(
                     contentPadding = CompactButtonPadding,
                     colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
                 ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isArabic) "مزامنة الأوامر" else "Sync Shortcuts", maxLines = 1)
                 }
@@ -421,7 +545,7 @@ fun SmartHomeScreen(
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = CompactButtonPadding
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Google Home", maxLines = 1)
                 }
@@ -452,7 +576,7 @@ fun SmartHomeScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         BentoIconBadge(
-                            icon = Icons.Rounded.PowerSettingsNew,
+                            icon = Lucide.Power,
                             tint = if (sw.isOn) AuraEmeraldSafe else BrandCyanGlow,
                             containerSize = 34.dp,
                             iconSize = 17.dp

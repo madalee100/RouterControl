@@ -4,6 +4,7 @@
 package com.routercontrol.app
 
 import android.app.Application
+import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class RouterControlApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         appScope.launch {
+            OuiVendorDatabase.loadFromAssets(this@RouterControlApp)
             container.repository.initialize()
         }
     }

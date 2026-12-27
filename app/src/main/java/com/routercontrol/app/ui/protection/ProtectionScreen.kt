@@ -23,13 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.WarningAmber
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Gauge
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Shield
+import com.composables.icons.lucide.TriangleAlert
+import com.composables.icons.lucide.WandSparkles
+import com.composables.icons.lucide.Wrench
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.routercontrol.app.R
+import com.routercontrol.app.domain.model.AuditFixType
+import com.routercontrol.app.domain.model.AuditRecommendation
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
@@ -76,6 +80,8 @@ fun ProtectionScreen(
     timeline: List<TimelineEvent>,
     isAuditing: Boolean,
     onRunAudit: () -> Unit,
+    onFixIssue: (AuditRecommendation) -> Unit = {},
+    onFixAllSafe: () -> Unit = {},
     onSetAdultShield: (Boolean, FamilyShieldProvider) -> Unit,
     onOpenTimeline: () -> Unit,
     onOpenDevices: () -> Unit
@@ -114,12 +120,14 @@ fun ProtectionScreen(
                 CalmScoreRing(
                     score = healthScore,
                     label = "",
-                    size = 76.dp,
-                    ringColor = if (healthScore >= 60) p.sageDeep else p.orange.text,
+                    size = 86.dp,
+                    ringColor = if (healthScore >= 80) p.sageDeep else if (healthScore >= 55) p.orange.text else p.danger.text,
                     trackColor = p.sageSoft,
+                    innerFillColor = p.cardSoft,
                     numberColor = p.text,
-                    strokeWidth = 6.dp,
-                    numberSize = 24
+                    strokeWidth = 7.dp,
+                    numberSize = 26,
+                    showDenominator = true
                 )
                 Spacer(modifier = Modifier.width(13.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -173,18 +181,157 @@ fun ProtectionScreen(
                     if (isAuditing) R.string.protection_scanning else R.string.protection_run_scan
                 ),
                 tone = p.green,
-                icon = Icons.Rounded.Speed,
+                icon = Lucide.Gauge,
                 onClick = onRunAudit,
                 enabled = !isAuditing,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
+        // 1b. Actionable Scan Findings with 1-Click Fix Solutions
+        val actionableIssues = remember(auditReport) {
+            auditReport?.recommendations?.filter {
+                !it.isResolved && it.severity != AuditSeverity.PASS
+            }.orEmpty()
+        }
+        val autoFixableCount = remember(actionableIssues) {
+            actionableIssues.count {
+                it.fixType in setOf(
+                    AuditFixType.APPLY_FASTEST_DNS,
+                    AuditFixType.DISABLE_WPS,
+                    AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+                    AuditFixType.ENABLE_WEEKLY_REBOOT
+                )
+            }
+        }
+        if (actionableIssues.isNotEmpty()) {
+            CalmCard(borderColor = p.orange.border) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        CalmIconBox(
+                            icon = Lucide.WandSparkles,
+                            tone = p.orange,
+                            size = 36.dp,
+                            corner = 12.dp,
+                            iconSize = 19.dp
+                        )
+                        Spacer(modifier = Modifier.width(9.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.protection_issues_found, actionableIssues.size),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(R.string.protection_issues_sub),
+                                fontSize = 10.5.sp,
+                                color = p.muted
+                            )
+                        }
+                    }
+                    if (autoFixableCount > 1) {
+                        CalmSoftButton(
+                            text = stringResource(R.string.protection_fix_all),
+                            tone = p.green,
+                            icon = Lucide.WandSparkles,
+                            onClick = onFixAllSafe
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                actionableIssues.forEachIndexed { idx, rec ->
+                    if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = p.border)
+                    val sevTone = when (rec.severity) {
+                        AuditSeverity.CRITICAL -> p.danger
+                        AuditSeverity.WARNING -> p.orange
+                        else -> p.blue
+                    }
+                    val fixLabel = when (rec.fixType) {
+                        AuditFixType.APPLY_FASTEST_DNS -> R.string.protection_fix_apply_dns
+                        AuditFixType.DISABLE_WPS -> R.string.protection_fix_disable_wps
+                        AuditFixType.OPTIMIZE_WIFI_CHANNEL -> R.string.protection_fix_switch_channel
+                        AuditFixType.DISABLE_UPNP -> R.string.protection_fix_disable_upnp
+                        AuditFixType.DISABLE_REMOTE_MGMT -> R.string.protection_fix_disable_remote
+                        AuditFixType.ENABLE_WEEKLY_REBOOT -> R.string.protection_fix_enable_reboot
+                        AuditFixType.CHANGE_ADMIN_PASSWORD,
+                        AuditFixType.UPGRADE_WIFI_ENCRYPTION,
+                        AuditFixType.CLOSE_INSECURE_PORTS -> R.string.protection_fix_open_router
+                        AuditFixType.CHECK_VDSL_LINE -> R.string.protection_fix_view_steps
+                        AuditFixType.NONE -> R.string.protection_fix_now
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isArabic) rec.titleAr else rec.titleEn,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            CalmPill(text = rec.category, tone = sevTone)
+                        }
+                        Text(
+                            text = if (isArabic) rec.detailAr else rec.detailEn,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = p.muted
+                        )
+                        Text(
+                            text = if (isArabic) "الحل: ${rec.actionHintAr}" else "Solution: ${rec.actionHintEn}",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.sageText
+                        )
+                        if (rec.fixType != AuditFixType.NONE) {
+                            CalmSoftButton(
+                                text = stringResource(fixLabel),
+                                tone = if (rec.severity == AuditSeverity.CRITICAL) p.danger else p.green,
+                                icon = if (rec.fixType == AuditFixType.CHECK_VDSL_LINE) Lucide.Wrench else Lucide.WandSparkles,
+                                onClick = { onFixIssue(rec) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (auditReport != null) {
+            CalmCard(borderColor = p.green.border) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CalmIconBox(
+                        icon = Lucide.CircleCheck,
+                        tone = p.green,
+                        size = 36.dp,
+                        corner = 12.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.protection_all_resolved),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.sageText
+                    )
+                }
+            }
+        }
+
         // 2. Family protection card
         CalmCard(borderColor = if (adultShield.isEnabled) p.green.border else p.border) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CalmIconBox(
-                    icon = Icons.Rounded.Shield,
+                    icon = Lucide.Shield,
                     tone = p.green,
                     size = 40.dp,
                     corner = 14.dp,
@@ -276,7 +423,7 @@ fun ProtectionScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CalmIconBox(
-                        icon = Icons.Rounded.History,
+                        icon = Lucide.History,
                         tone = p.sand,
                         size = 34.dp,
                         corner = 12.dp,
@@ -378,7 +525,7 @@ fun ProtectionScreen(
                             }
                             if (selected) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = Lucide.Check,
                                     contentDescription = null,
                                     tint = p.sageText,
                                     modifier = Modifier.size(18.dp)
@@ -421,7 +568,7 @@ private fun CheckRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (ok) Icons.Rounded.Check else Icons.Rounded.WarningAmber,
+                imageVector = if (ok) Lucide.Check else Lucide.TriangleAlert,
                 contentDescription = null,
                 tint = if (ok) p.sageText else p.orange.text,
                 modifier = Modifier.size(13.dp)

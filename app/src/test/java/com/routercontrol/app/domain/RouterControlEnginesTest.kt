@@ -857,4 +857,90 @@ class RouterControlEnginesTest {
         val conflict2 = ClientDevice(mac = "D8:07:B6:99:88:77", ip = "192.168.100.71", hostname = "Sara-Laptop", isOnline = true)
         assertEquals(2, DeviceDeduplicator.deduplicate(listOf(conflict1, conflict2)).size)
     }
+
+    @Test
+    fun monthlyQuotaTracker_rollsOverOnRenewalDate_andHandlesRouterRebootCounterReset() {
+        val tracker = MonthlyQuotaTracker()
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 15, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val may15 = cal.timeInMillis
+        val qInitial = QuotaState(
+            monthlyCapGb = 250.0,
+            consumedGb = 50.0,
+            renewalDayOfMonth = 20,
+            lastRouterRxBytes = 0L,
+            lastRouterTxBytes = 0L
+        )
+
+        // First WAN snapshot establishes baseline without adding historical bytes
+        val q1 = tracker.applyRouterWanReading(qInitial, rxBytes = 10L * 1024 * 1024 * 1024, txBytes = 0L, nowMillis = may15)
+        assertEquals(50.0, q1.consumedGb, 0.01)
+
+        // Next snapshot adds 2 GB delta
+        val q2 = tracker.applyRouterWanReading(q1, rxBytes = 12L * 1024 * 1024 * 1024, txBytes = 0L, nowMillis = may15 + 3600_000L)
+        assertEquals(52.0, q2.consumedGb, 0.01)
+
+        // Router reboots (counter drops from 12 GB to 1.5 GB) -> adds 1.5 GB instead of going negative
+        val q3 = tracker.applyRouterWanReading(q2, rxBytes = (1.5 * 1024 * 1024 * 1024).toLong(), txBytes = 0L, nowMillis = may15 + 7200_000L)
+        assertEquals(53.5, q3.consumedGb, 0.05)
+
+        // Crossing renewal date (May 20) auto-resets consumedGb to 0 and archives last cycle
+        val may20 = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 20, 0, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val (qReset, didReset) = tracker.rollOverCycleIfDue(q3, nowMillis = may20)
+        assertTrue(didReset)
+        assertEquals(0.0, qReset.consumedGb, 0.001)
+        assertEquals(53.5, qReset.archivedLastCycleGb, 0.05)
+    }
+
+    @Test
+    fun auditorEngine_populatesOneClickFixTypes_andPrivateMacDetectionWorks() {
+        val auditor = RouterAuditorEngine()
+        val cfg = RouterConfigSnapshot(
+            wifiEncryption = "WPA2-AES",
+            wpsEnabled = true,
+            upnpEnabled = true,
+            wifiChannel24 = 6,
+            currentDnsPrimary = "192.168.1.1",
+            uptimeSeconds = 20L * 86_400L
+        )
+        val report = auditor.evaluateAudit(
+            config = cfg,
+            openPorts = listOf(80),
+            nearbyChannelCounts = mapOf(1 to 1, 6 to 7, 11 to 0),
+            dnsBenchmarks = listOf(
+                com.routercontrol.app.domain.model.DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 12)
+            )
+        )
+        assertEquals(
+            com.routercontrol.app.domain.model.AuditFixType.DISABLE_WPS,
+            report.recommendations.first { it.id == "wps_enabled" }.fixType
+        )
+        assertEquals(
+            com.routercontrol.app.domain.model.AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+            report.recommendations.first { it.id == "wifi_channel_opt" }.fixType
+        )
+        assertEquals("11", report.recommendations.first { it.id == "wifi_channel_opt" }.fixValue)
+        assertEquals(
+            com.routercontrol.app.domain.model.AuditFixType.APPLY_FASTEST_DNS,
+            report.recommendations.first { it.id == "dns_upgrade" }.fixType
+        )
+
+        // Private / randomized MAC detection
+        assertTrue(OuiVendorDatabase.isRandomizedMac("E2:56:00:98:AA:BB"))
+        assertFalse(OuiVendorDatabase.isRandomizedMac("F0:18:98:11:22:33"))
+        assertEquals("Private MAC", OuiVendorDatabase.lookup("E2:56:00:98:AA:BB").vendor)
+
+        // Huawei WAN byte parsers
+        val (vRx, vTx) = WeHuaweiDriver.parseHuaweiVdslWanBytes("""{"TotalDownload":"5368709120","TotalUpload":"1073741824"}""")
+        assertEquals(5368709120L, vRx)
+        assertEquals(1073741824L, vTx)
+        val (oRx, oTx) = WeHuaweiDriver.parseHuaweiOntWanBytes("""var wan = { BytesReceived: "2048", BytesSent: "512" };""")
+        assertEquals(2048L, oRx)
+        assertEquals(512L, oTx)
+    }
 }

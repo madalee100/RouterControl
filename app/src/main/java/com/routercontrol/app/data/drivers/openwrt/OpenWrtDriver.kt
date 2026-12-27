@@ -121,7 +121,21 @@ class OpenWrtDriver(
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
-        BandwidthSnapshot(pingMs = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1), jitterMs = 1)
+        val ping = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1)
+        var rx = 0L
+        var tx = 0L
+        val raw = rpcExec(credentials, "cat /proc/net/dev")
+        if (raw != "ERROR" && raw.isNotBlank()) {
+            raw.lines().firstOrNull { line ->
+                val trimmed = line.trim()
+                trimmed.startsWith("wan") || trimmed.startsWith("eth0:") || trimmed.startsWith("pppoe")
+            }?.let { line ->
+                val afterColon = line.substringAfter(":").trim().split(Regex("\\s+"))
+                rx = afterColon.getOrNull(0)?.toLongOrNull() ?: 0L
+                tx = afterColon.getOrNull(8)?.toLongOrNull() ?: 0L
+            }
+        }
+        BandwidthSnapshot(pingMs = ping, jitterMs = 1, wanRxBytesTotal = rx, wanTxBytesTotal = tx)
     }
 
     override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot =
@@ -140,10 +154,40 @@ class OpenWrtDriver(
         clientIsolation: Boolean,
         maxSpeedMbps: Int
     ): DriverActionResult = withContext(Dispatchers.IO) {
+        if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
         val disabledFlag = if (enabled) "0" else "1"
-        val cmd = "uci set wireless.guest.disabled='$disabledFlag' && uci set wireless.guest.ssid='$ssid' && uci set wireless.guest.key='$password' && uci set wireless.guest.isolate='${if (clientIsolation) 1 else 0}' && uci commit wireless && wifi reload"
-        DriverActionResult(rpcExec(credentials, cmd) != "ERROR", "OpenWrt Guest Wi-Fi updated")
+        val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1000
+        val sqmCmd = if (enabled && maxSpeedMbps in 1..499) {
+            " && (uci set sqm.guest.enabled='1' && uci set sqm.guest.download='$limitKbps' && uci set sqm.guest.upload='$limitKbps' && uci commit sqm && /etc/init.d/sqm restart || true)"
+        } else {
+            ""
+        }
+        val cmd = "uci set wireless.guest.disabled='$disabledFlag' && uci set wireless.guest.ssid='$ssid' && uci set wireless.guest.key='$password' && uci set wireless.guest.isolate='${if (clientIsolation) 1 else 0}' && uci commit wireless && wifi reload$sqmCmd"
+        val out = rpcExec(credentials, cmd)
+        DriverActionResult(
+            out != "ERROR",
+            if (out != "ERROR") {
+                if (enabled) "OpenWrt Guest Wi-Fi '$ssid' ON (${maxSpeedMbps} Mbps)" else "OpenWrt Guest Wi-Fi OFF"
+            } else {
+                "OpenWrt Guest Wi-Fi failed — open LuCI WebView"
+            },
+            fallbackRequired = out == "ERROR"
+        )
     }
+
+    override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+            val out = rpcExec(credentials, "uci set wireless.default_radio0.wps_pushbutton='${if (enabled) 1 else 0}' && uci commit wireless && wifi reload")
+            DriverActionResult(out != "ERROR", "OpenWrt WPS ${if (enabled) "enabled" else "disabled"}", fallbackRequired = out == "ERROR")
+        }
+
+    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+            val out = rpcExec(credentials, "uci set wireless.radio0.channel='$channel24' && uci commit wireless && wifi reload")
+            DriverActionResult(out != "ERROR", "OpenWrt 2.4 GHz channel set to $channel24", fallbackRequired = out == "ERROR")
+        }
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,

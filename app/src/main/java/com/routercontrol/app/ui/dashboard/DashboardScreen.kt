@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -22,22 +23,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material.icons.rounded.Wifi
+import com.composables.icons.lucide.Activity
+import com.composables.icons.lucide.Ban
+import com.composables.icons.lucide.ChartPie
+import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Gauge
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.Lightbulb
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MonitorSmartphone
+import com.composables.icons.lucide.Power
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Shield
+import com.composables.icons.lucide.Upload
+import com.composables.icons.lucide.Wifi
+import com.composables.icons.lucide.X
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,23 +72,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.AuditReport
+import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
+import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
+import com.routercontrol.app.domain.model.TimelineEvent
+import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmHeroContainer
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmProgressBar
 import com.routercontrol.app.ui.components.CalmScoreRing
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.LtrRow
 import com.routercontrol.app.ui.components.calm
-import com.routercontrol.app.ui.moods.consoleNameFor
-import com.routercontrol.app.ui.moods.moodPingMs
 import com.routercontrol.app.ui.moods.moodSpecFor
 import com.routercontrol.app.ui.moods.toneFor
 import com.routercontrol.app.ui.theme.CalmTone
@@ -91,6 +108,9 @@ fun DashboardScreen(
     auditReport: AuditReport?,
     smartMode: SmartModeState,
     guestWifi: GuestWifiState,
+    quota: QuotaState = QuotaState(),
+    adultShield: AdultContentShieldState = AdultContentShieldState(),
+    timeline: List<TimelineEvent> = emptyList(),
     availableUpdate: GitHubReleaseInfo?,
     updateDownloadProgress: Float,
     onInstallUpdate: () -> Unit,
@@ -100,16 +120,24 @@ fun DashboardScreen(
     onOpenRebootScreen: () -> Unit = {},
     onOpenDevices: () -> Unit,
     onOpenNetwork: () -> Unit,
+    onOpenGuestWifi: () -> Unit = onOpenNetwork,
     onOpenProtection: () -> Unit = {},
-    onOpenMoods: () -> Unit
+    onOpenMoods: () -> Unit,
+    onOpenMore: () -> Unit = {},
+    onOpenTimeline: () -> Unit = {},
+    onToggleFamilyShield: (Boolean) -> Unit = {}
 ) {
     val p = calm()
+    val isArabic = Locale.getDefault().language.startsWith("ar")
     var showRebootConfirm by remember { mutableStateOf(false) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
     val trustedCount = devices.count { it.isTrusted }
     val newCount = devices.count { !it.isTrusted }
     val healthScore = auditReport?.healthScore ?: 85
+    val issuesCount = auditReport?.recommendations?.count {
+        it.severity == AuditSeverity.CRITICAL || it.severity == AuditSeverity.WARNING
+    } ?: 0
     val isOffline = status.connectionMode == "OFFLINE"
     val needsAttention = !isOffline && (newCount > 0 || healthScore < 70)
 
@@ -123,37 +151,33 @@ fun DashboardScreen(
         needsAttention -> R.string.home_hero_sub_warn
         else -> R.string.home_hero_sub_online
     }
+    val ringTint = when {
+        healthScore >= 80 -> Color(0xFFD8FDE9)
+        healthScore >= 55 -> Color(0xFFFFE5B4)
+        else -> Color(0xFFFFC5BC)
+    }
 
     val activeSpec = moodSpecFor(smartMode.activeMode)
     val activeTone = p.toneFor(activeSpec.colorKind)
-    val activePing = moodPingMs(smartMode)
-    val consoleName = consoleNameFor(smartMode, devices)
     val moodName = stringResource(activeSpec.nameRes)
-    val moodActiveLabel = if (smartMode.activeMode == SmartModeType.GAME && !consoleName.isNullOrBlank()) {
-        stringResource(R.string.mood_active_template, consoleName)
-    } else {
-        stringResource(R.string.mood_active_template, moodName)
-    }
-    val moodRowSubtitle = if (smartMode.activeMode != SmartModeType.NORMAL && !consoleName.isNullOrBlank()) {
-        stringResource(R.string.home_console_ping, consoleName, activePing)
-    } else {
-        stringResource(R.string.mood_ping_pill, activePing)
-    }
 
     val downloadValue = if (bandwidth.downloadMbps > 0.0) String.format(Locale.US, "%.1f", bandwidth.downloadMbps) else "--"
     val uploadValue = if (bandwidth.uploadMbps > 0.0) String.format(Locale.US, "%.1f", bandwidth.uploadMbps) else "--"
     val pingValue = if (bandwidth.pingMs > 0) bandwidth.pingMs.toString() else "--"
 
+    val leftGb = (quota.monthlyCapGb - quota.consumedGb).coerceAtLeast(0.0)
+    val recentEvents = remember(timeline) { timeline.sortedByDescending { it.timestampMillis }.take(2) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Optional router-auth note (only when credentials/driver need attention)
+        // Optional router-auth note
         if (!status.isRouterAuthenticated && status.routerAuthMessage.isNotBlank()) {
-            CalmCard(borderColor = p.orange.border, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+            CalmCard(borderColor = p.orange.border, contentPadding = PaddingValues(12.dp)) {
                 Text(
                     text = stringResource(R.string.home_auth_title, status.activeDriverName),
                     fontSize = 12.5.sp,
@@ -171,7 +195,7 @@ fun DashboardScreen(
 
         // Optional in-place update banner
         availableUpdate?.let { release ->
-            CalmCard(borderColor = p.green.border, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+            CalmCard(borderColor = p.green.border, contentPadding = PaddingValues(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -192,7 +216,7 @@ fun DashboardScreen(
                     }
                     IconButton(onClick = onDismissUpdate, modifier = Modifier.size(48.dp)) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = Lucide.X,
                             contentDescription = stringResource(R.string.home_update_dismiss_cd),
                             modifier = Modifier.size(18.dp),
                             tint = p.muted
@@ -220,7 +244,7 @@ fun DashboardScreen(
                     CalmSoftButton(
                         text = stringResource(R.string.home_update_install, release.tagName),
                         tone = p.green,
-                        icon = Icons.Rounded.Download,
+                        icon = Lucide.Download,
                         onClick = onInstallUpdate,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -228,12 +252,12 @@ fun DashboardScreen(
             }
         }
 
-        // Reboot reconnect tracker (only while rebooting after minimized background)
+        // Reboot reconnect tracker
         if (status.isReconnectingAfterReboot) {
             CalmCard(
                 onClick = onOpenRebootScreen,
                 borderColor = p.orange.border,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)
+                contentPadding = PaddingValues(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -248,7 +272,7 @@ fun DashboardScreen(
                     )
                     CalmLtrText(
                         text = "${status.rebootElapsedSeconds}s / ${status.rebootExpectedSeconds}s",
-                        style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         color = p.orange.text
                     )
                 }
@@ -270,88 +294,142 @@ fun DashboardScreen(
             }
         }
 
-        // 1. Hero status card
+        // 1. Upgraded Hero Status Banner
         CalmHeroContainer {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+            // Top status badge + router chip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Wifi,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(25.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isOffline) Color(0xFFFFB4A6) else Color(0xFF9DF7C9))
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            isOffline -> stringResource(R.string.status_offline)
+                            status.connectionMode.startsWith("REMOTE") -> stringResource(R.string.status_remote)
+                            else -> stringResource(R.string.status_connected)
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                CalmLtrText(
+                    text = status.routerModel,
+                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Headline + Upgraded Health Ring
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(heroTitleRes),
-                        fontSize = 19.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color.White.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Wifi,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(heroTitleRes),
+                            fontSize = 19.sp,
+                            lineHeight = 23.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Text(
                         text = stringResource(heroSubRes),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
                         color = Color.White.copy(alpha = 0.88f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 8.dp, end = 6.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenProtection),
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenProtection)
+                        .padding(2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CalmScoreRing(
                         score = healthScore,
                         label = stringResource(R.string.home_network_health),
-                        size = 64.dp,
-                        ringColor = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.25f),
+                        size = 82.dp,
+                        ringColor = ringTint,
+                        ringEndColor = Color.White.copy(alpha = 0.72f),
+                        trackColor = Color.White.copy(alpha = 0.20f),
+                        innerFillColor = Color.White.copy(alpha = 0.11f),
                         numberColor = Color.White,
-                        labelColor = Color.White.copy(alpha = 0.86f),
-                        strokeWidth = 4.5.dp,
-                        numberSize = 18,
-                        labelSize = 8
+                        labelColor = Color.White.copy(alpha = 0.90f),
+                        strokeWidth = 6.5.dp,
+                        numberSize = 23,
+                        labelSize = 9,
+                        showDenominator = true
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(11.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 3 Spacious Metrics
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 HeroMetric(
-                    icon = Icons.Rounded.Download,
+                    icon = Lucide.Download,
                     label = stringResource(R.string.home_metric_download),
                     value = downloadValue,
                     unit = stringResource(R.string.unit_mbps),
                     modifier = Modifier.weight(1f)
                 )
                 HeroMetric(
-                    icon = Icons.Rounded.Upload,
+                    icon = Lucide.Upload,
                     label = stringResource(R.string.home_metric_upload),
                     value = uploadValue,
                     unit = stringResource(R.string.unit_mbps),
                     modifier = Modifier.weight(1f)
                 )
                 HeroMetric(
-                    icon = Icons.Rounded.Speed,
+                    icon = Lucide.Activity,
                     label = stringResource(R.string.home_metric_ping),
                     value = pingValue,
                     unit = stringResource(R.string.unit_ms),
@@ -359,80 +437,66 @@ fun DashboardScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Full-width crisp Speed Test CTA button inside banner
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                    .clickable(enabled = !isSpeedTesting, onClick = onRunSpeedTest)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Router,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.86f),
-                        modifier = Modifier.size(15.dp)
+                if (isSpeedTesting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    CalmLtrText(
-                        text = status.routerModel,
-                        style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.weight(1f, fill = false)
+                } else {
+                    Icon(
+                        imageVector = Lucide.Gauge,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                        .clickable(enabled = !isSpeedTesting, onClick = onRunSpeedTest)
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (isSpeedTesting) stringResource(R.string.testing_speed)
-                        else stringResource(R.string.home_speed_test),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = if (isSpeedTesting) stringResource(R.string.testing_speed)
+                    else stringResource(R.string.run_speed_test),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1
+                )
             }
             if (isSpeedTesting) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
                         .clip(RoundedCornerShape(3.dp)),
                     color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.2f)
+                    trackColor = Color.White.copy(alpha = 0.22f)
                 )
             }
         }
 
-        // 2. Four quick actions
+        // 2. Four Equal-Size Quick Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             QuickActionTile(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.Block,
+                icon = Lucide.Ban,
                 tone = p.green,
                 title = stringResource(R.string.home_action_pause_device),
                 subtitle = stringResource(R.string.home_action_pause_sub),
@@ -440,12 +504,12 @@ fun DashboardScreen(
             )
             QuickActionTile(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.Wifi,
+                icon = Lucide.Wifi,
                 tone = p.blue,
                 title = stringResource(R.string.home_action_guest),
                 subtitle = if (guestWifi.isEnabled) stringResource(R.string.home_action_guest_on)
                 else stringResource(R.string.home_action_guest_off),
-                onClick = onOpenNetwork,
+                onClick = onOpenGuestWifi,
                 highlighted = guestWifi.isEnabled
             )
             QuickActionTile(
@@ -453,13 +517,13 @@ fun DashboardScreen(
                 icon = activeSpec.icon,
                 tone = activeTone,
                 title = stringResource(R.string.home_action_moods),
-                subtitle = moodActiveLabel,
+                subtitle = moodName,
                 onClick = onOpenMoods,
                 highlighted = smartMode.activeMode != SmartModeType.NORMAL
             )
             QuickActionTile(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.RestartAlt,
+                icon = Lucide.Power,
                 tone = p.sand,
                 title = stringResource(R.string.home_action_restart),
                 subtitle = stringResource(R.string.home_action_restart_sub),
@@ -467,17 +531,9 @@ fun DashboardScreen(
             )
         }
 
-        // 3. Two quick rows: current mood + connected devices
+        // 3. Connected Devices row (duplicate "Current mood" row removed!)
         QuickHomeRow(
-            icon = activeSpec.icon,
-            tone = activeTone,
-            title = stringResource(R.string.home_current_mood_title, moodName),
-            subtitle = moodRowSubtitle,
-            onClick = onOpenMoods,
-            highlighted = smartMode.activeMode != SmartModeType.NORMAL
-        )
-        QuickHomeRow(
-            icon = Icons.Rounded.Devices,
+            icon = Lucide.MonitorSmartphone,
             tone = if (newCount > 0) p.orange else p.green,
             title = stringResource(R.string.home_devices_connected, onlineCount),
             subtitle = if (newCount > 0) {
@@ -485,22 +541,303 @@ fun DashboardScreen(
             } else {
                 stringResource(R.string.home_devices_summary_ok, trustedCount)
             },
-            onClick = onOpenDevices,
-            highlighted = false
+            onClick = onOpenDevices
         )
 
-        // small note for accessory count when available (kept visually light)
-        if (accessPointCount > 0) {
-            Text(
-                text = stringResource(R.string.home_access_points_note, accessPointCount),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.faint,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+        // 4. Quick Controls Row: Family Shield + Guest Wi-Fi Status
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CalmCard(
+                modifier = Modifier.weight(1f),
+                onClick = onOpenProtection,
+                borderColor = if (adultShield.isEnabled) p.green.border else p.border,
+                contentPadding = PaddingValues(13.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmIconBox(
+                        icon = Lucide.Shield,
+                        tone = p.green,
+                        size = 34.dp,
+                        corner = 11.dp,
+                        iconSize = 18.dp
+                    )
+                    Switch(
+                        checked = adultShield.isEnabled,
+                        onCheckedChange = onToggleFamilyShield
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.home_card_family_shield),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(
+                        if (adultShield.isEnabled) R.string.home_card_active else R.string.home_card_off
+                    ),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (adultShield.isEnabled) p.sageText else p.muted
+                )
+            }
+
+            CalmCard(
+                modifier = Modifier.weight(1f),
+                onClick = onOpenGuestWifi,
+                borderColor = if (guestWifi.isEnabled) p.blue.border else p.border,
+                contentPadding = PaddingValues(13.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmIconBox(
+                        icon = Lucide.Wifi,
+                        tone = p.blue,
+                        size = 34.dp,
+                        corner = 11.dp,
+                        iconSize = 18.dp
+                    )
+                    CalmPill(
+                        text = if (guestWifi.isEnabled) {
+                            stringResource(R.string.network_countdown_minutes, guestWifi.remainingMinutes())
+                        } else {
+                            stringResource(R.string.home_card_off)
+                        },
+                        tone = if (guestWifi.isEnabled) p.blue else p.sand
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.home_action_guest),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (guestWifi.isEnabled) {
+                        stringResource(R.string.guest_speed_limit_badge, guestWifi.maxSpeedMbps)
+                    } else {
+                        stringResource(R.string.home_card_guest_tap_to_start)
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (guestWifi.isEnabled) p.blue.text else p.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(84.dp))
+        // 5. Monthly Quota Snapshot Card
+        CalmCard(
+            onClick = onOpenMore,
+            contentPadding = PaddingValues(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CalmIconBox(
+                        icon = Lucide.ChartPie,
+                        tone = if (quota.usagePercent >= 0.85f) p.orange else p.green,
+                        size = 34.dp,
+                        corner = 11.dp,
+                        iconSize = 18.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.more_plan_title),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.home_quota_sub,
+                                String.format(Locale.US, "%.0f", leftGb),
+                                quota.daysUntilRenewal
+                            ),
+                            fontSize = 10.sp,
+                            color = p.muted
+                        )
+                    }
+                }
+                CalmLtrText(
+                    text = "${(quota.usagePercent * 100).toInt()}%",
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Black),
+                    color = if (quota.usagePercent >= 0.85f) p.orange.text else p.sageText
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            CalmProgressBar(progress = quota.usagePercent, height = 7.dp)
+        }
+
+        // 6. Smart Tip Card (contextual based on real state)
+        val tipIcon: ImageVector
+        val tipTone: CalmTone
+        val tipTitle: String
+        val tipBody: String
+        val tipAction: () -> Unit
+        when {
+            issuesCount > 0 -> {
+                tipIcon = Lucide.Lightbulb
+                tipTone = p.orange
+                tipTitle = stringResource(R.string.home_tip_issues_title, issuesCount)
+                tipBody = stringResource(R.string.home_tip_issues_body)
+                tipAction = onOpenProtection
+            }
+            newCount > 0 -> {
+                tipIcon = Lucide.Lightbulb
+                tipTone = p.orange
+                tipTitle = stringResource(R.string.home_tip_new_dev_title, newCount)
+                tipBody = stringResource(R.string.home_tip_new_dev_body)
+                tipAction = onOpenDevices
+            }
+            accessPointCount == 0 -> {
+                tipIcon = Lucide.Router
+                tipTone = p.blue
+                tipTitle = stringResource(R.string.home_tip_ap_title)
+                tipBody = stringResource(R.string.home_tip_ap_body)
+                tipAction = onOpenNetwork
+            }
+            else -> {
+                tipIcon = Lucide.Lightbulb
+                tipTone = p.green
+                tipTitle = stringResource(R.string.home_tip_all_good_title)
+                tipBody = stringResource(R.string.home_tip_all_good_body, accessPointCount)
+                tipAction = onOpenProtection
+            }
+        }
+        CalmCard(
+            onClick = tipAction,
+            borderColor = tipTone.border,
+            contentPadding = PaddingValues(13.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CalmIconBox(
+                    icon = tipIcon,
+                    tone = tipTone,
+                    size = 36.dp,
+                    corner = 12.dp,
+                    iconSize = 19.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tipTitle,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = tipBody,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        color = p.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val isRtlTip = LocalLayoutDirection.current == LayoutDirection.Rtl
+                Icon(
+                    imageVector = if (isRtlTip) Lucide.ChevronLeft else Lucide.ChevronRight,
+                    contentDescription = null,
+                    tint = p.faint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // 7. Recent Activity Preview
+        if (recentEvents.isNotEmpty()) {
+            CalmCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CalmIconBox(
+                            icon = Lucide.History,
+                            tone = p.sand,
+                            size = 30.dp,
+                            corner = 10.dp,
+                            iconSize = 16.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.home_recent_activity),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.home_see_all),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.sageText,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenTimeline)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                recentEvents.forEachIndexed { idx, ev ->
+                    if (idx > 0) HorizontalDivider(color = p.border)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val dotCol = when (ev.severity) {
+                            AuditSeverity.CRITICAL -> p.danger.text
+                            AuditSeverity.WARNING -> p.orange.text
+                            AuditSeverity.PASS -> p.sage
+                            else -> p.blue.text
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotCol)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isArabic) ev.titleAr else ev.titleEn,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(88.dp))
     }
 
     if (showRebootConfirm) {
@@ -537,51 +874,52 @@ private fun HeroMetric(
     unit: String,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = modifier
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.15f))
-            .border(1.dp, Color.White.copy(alpha = 0.2f), shape)
-            .padding(horizontal = 9.dp, vertical = 7.dp)
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.86f),
-                modifier = Modifier.size(12.dp)
+                tint = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(13.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
-                fontSize = 9.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.86f),
+                color = Color.White.copy(alpha = 0.88f),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
         LtrRow(
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 3.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             Text(
                 text = value,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black,
                 color = Color.White,
                 maxLines = 1,
-                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = unit,
-                fontSize = 8.5.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White.copy(alpha = 0.82f),
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 1.dp)
             )
         }
     }
@@ -606,26 +944,26 @@ private fun QuickActionTile(
     }
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 94.dp)
+            .height(108.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, if (highlighted) tone.border else p.border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .padding(horizontal = 5.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         CalmIconBox(
             icon = icon,
             tone = tone,
-            size = 38.dp,
+            size = 40.dp,
             corner = 14.dp,
-            iconSize = 20.dp
+            iconSize = 21.dp
         )
         Text(
             text = title,
             fontSize = 11.sp,
-            lineHeight = 14.sp,
+            lineHeight = 13.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = p.text,
             textAlign = TextAlign.Center,
@@ -694,8 +1032,9 @@ private fun QuickHomeRow(
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
+        val isRtlRow = LocalLayoutDirection.current == LayoutDirection.Rtl
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = if (isRtlRow) Lucide.ChevronLeft else Lucide.ChevronRight,
             contentDescription = null,
             tint = p.faint,
             modifier = Modifier.size(20.dp)

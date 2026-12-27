@@ -3,11 +3,14 @@
  */
 package com.routercontrol.app.core.network
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import com.routercontrol.app.domain.model.DeviceCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
@@ -17,6 +20,10 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import javax.jmdns.JmDNS
+import javax.jmdns.ServiceEvent
+import javax.jmdns.ServiceListener
 
 data class ResolvedLanIdentity(
     val hostname: String = "",
@@ -34,6 +41,112 @@ data class ResolvedLanIdentity(
  *  4. Local Smart Device HTTP/Port Fingerprinting (Samsung TV :8001, Chromecast :8008, Apple lockdownd :62078, SMB :445, Printer :9100/:631, Web UI :80)
  */
 object LanNameResolver {
+
+    /**
+     * Multicast Bonjour / mDNS service discovery using JmDNS.
+     * Accurately identifies iPhones, iPads, Macs, Android phones, Smart TVs,
+     * Chromecasts, Printers, Windows SMB shares, HomeKit accessories, and IoT hubs.
+     */
+    suspend fun discoverJmdnsDevices(
+        localIp: String,
+        context: Context? = null,
+        listenWindowMs: Long = 1400L
+    ): Map<String, ResolvedLanIdentity> = withContext(Dispatchers.IO) {
+        if (localIp.isBlank() || localIp == "0.0.0.0") return@withContext emptyMap()
+        val found = ConcurrentHashMap<String, ResolvedLanIdentity>()
+        val wifiMgr = context?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = runCatching {
+            wifiMgr?.createMulticastLock("rc_jmdns_lock")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+
+        var jmdns: JmDNS? = null
+        try {
+            val addr = InetAddress.getByName(localIp)
+            jmdns = runCatching { JmDNS.create(addr, "RouterControl") }.getOrNull() ?: return@withContext emptyMap()
+
+            val serviceTypes = listOf(
+                "_airplay._tcp.local." to DeviceCategory.SMART_TV,
+                "_googlecast._tcp.local." to DeviceCategory.STREAMING_BOX,
+                "_companion-link._tcp.local." to DeviceCategory.PHONE,
+                "_device-info._tcp.local." to null,
+                "_printer._tcp.local." to DeviceCategory.PRINTER,
+                "_ipp._tcp.local." to DeviceCategory.PRINTER,
+                "_smb._tcp.local." to DeviceCategory.LAPTOP,
+                "_hap._tcp.local." to DeviceCategory.IOT,
+                "_spotify-connect._tcp.local." to null,
+                "_http._tcp.local." to null
+            )
+
+            serviceTypes.forEach { (svcType, defaultCat) ->
+                val listener = object : ServiceListener {
+                    override fun serviceAdded(event: ServiceEvent) {
+                        runCatching { jmdns.requestServiceInfo(event.type, event.name, 600) }
+                    }
+
+                    override fun serviceRemoved(event: ServiceEvent) {}
+
+                    override fun serviceResolved(event: ServiceEvent) {
+                        val info = event.info ?: return
+                        val ip = info.inet4Addresses.firstOrNull()?.hostAddress ?: return
+                        val friendlyFromTxt = listOfNotNull(
+                            info.getPropertyString("fn"),
+                            info.getPropertyString("n"),
+                            info.getPropertyString("md"),
+                            info.getPropertyString("model")
+                        ).firstOrNull { isMeaningfulHostname(it) }.orEmpty()
+                        val rawName = friendlyFromTxt
+                            .ifBlank { info.name.orEmpty() }
+                            .ifBlank { info.server?.removeSuffix(".")?.removeSuffix(".local").orEmpty() }
+                            .trim()
+                        if (!isMeaningfulHostname(rawName)) return
+
+                        val vendorHint = listOfNotNull(
+                            info.getPropertyString("manufacturer"),
+                            info.getPropertyString("vendor"),
+                            info.getPropertyString("model")
+                        ).firstOrNull { it.isNotBlank() }.orEmpty().ifBlank {
+                            when {
+                                svcType.contains("airplay") || svcType.contains("companion-link") -> "Apple"
+                                svcType.contains("googlecast") -> "Google Chromecast"
+                                svcType.contains("smb") -> "Windows / Samba PC"
+                                else -> ""
+                            }
+                        }
+
+                        val macProp = listOfNotNull(
+                            info.getPropertyString("deviceid"),
+                            info.getPropertyString("mac"),
+                            info.getPropertyString("id")
+                        ).firstOrNull { MAC_ADDR_REGEX.matches(it.trim()) }
+                            ?.let { DeviceDeduplicator.normalizeMac(it) }
+
+                        val prev = found[ip]
+                        // Prefer entries with a cleaner friendly name or hardware MAC
+                        if (prev == null || (prev.realMac == null && macProp != null) ||
+                            (isGenericDhcpPlaceholder(prev.hostname) && !isGenericDhcpPlaceholder(rawName))
+                        ) {
+                            found[ip] = ResolvedLanIdentity(
+                                hostname = rawName.take(48),
+                                realMac = macProp ?: prev?.realMac,
+                                vendorHint = vendorHint.ifBlank { prev?.vendorHint.orEmpty() },
+                                categoryHint = defaultCat ?: prev?.categoryHint
+                            )
+                        }
+                    }
+                }
+                runCatching { jmdns.addServiceListener(svcType, listener) }
+            }
+
+            delay(listenWindowMs)
+        } finally {
+            runCatching { jmdns?.close() }
+            runCatching { if (lock?.isHeld == true) lock.release() }
+        }
+        found.toMap()
+    }
 
     /**
      * Performs a quick LAN-wide SSDP M-SEARCH (100% offline multicast) to harvest
@@ -210,12 +323,44 @@ object LanNameResolver {
             )
         }
 
-        // 5. Windows PC / SMB (:445 or :3389)
+        // 5. LG webOS Smart TV (:3000 / :3001)
+        if (isTcpOpen(ip, 3000, 110) || isTcpOpen(ip, 3001, 110)) {
+            return ResolvedLanIdentity(hostname = "LG webOS Smart TV", vendorHint = "LG Electronics", categoryHint = DeviceCategory.SMART_TV)
+        }
+
+        // 6. Roku Streaming Device (:8060)
+        if (isTcpOpen(ip, 8060, 120)) {
+            val xml = fetchLocalText("http://$ip:8060/query/device-info", 320)
+            if (!xml.isNullOrBlank()) {
+                val model = extractXmlTag(xml, "model-name").ifBlank { extractXmlTag(xml, "friendly-device-name") }
+                if (model.isNotBlank()) {
+                    return ResolvedLanIdentity(hostname = model, vendorHint = "Roku", categoryHint = DeviceCategory.STREAMING_BOX)
+                }
+            }
+            return ResolvedLanIdentity(hostname = "Roku Player", vendorHint = "Roku", categoryHint = DeviceCategory.STREAMING_BOX)
+        }
+
+        // 7. Sony PlayStation Remote Play (:9295)
+        if (isTcpOpen(ip, 9295, 110)) {
+            return ResolvedLanIdentity(hostname = "Sony PlayStation", vendorHint = "Sony PlayStation", categoryHint = DeviceCategory.CONSOLE)
+        }
+
+        // 8. IP Camera / RTSP Stream (:554)
+        if (isTcpOpen(ip, 554, 110)) {
+            val title = fetchHttpTitle(ip, 80)
+            return ResolvedLanIdentity(
+                hostname = title.ifBlank { "IP Camera" },
+                vendorHint = "Camera / IoT",
+                categoryHint = DeviceCategory.IOT
+            )
+        }
+
+        // 9. Windows PC / SMB (:445 or :3389)
         if (isTcpOpen(ip, 445, 120) || isTcpOpen(ip, 3389, 120)) {
             return ResolvedLanIdentity(hostname = "", vendorHint = "Windows PC", categoryHint = DeviceCategory.LAPTOP)
         }
 
-        // 6. Local Web Interface (:80) — APs, Cameras, IoT, Routers
+        // 10. Local Web Interface (:80) — APs, Cameras, IoT, Routers
         if (isTcpOpen(ip, 80, 120)) {
             val title = fetchHttpTitle(ip, 80)
             if (title.isNotBlank()) {

@@ -441,4 +441,81 @@
     <string name="more_row_updates_available">Update %1$s available</string>
     <string name="more_row_general">General settings</string>
     <string name="more_row_general_sub">Theme, language, security</string>
+
+    <!-- Preferences Modal & Dynamic Theme -->
+    <string name="calm_cd_preferences">Preferences</string>
+    <string name="prefs_title">Preferences</string>
+    <string name="prefs_subtitle">Theme, language &amp; app color</string>
+    <string name="prefs_accent_color">App color theme</string>
+    <string name="prefs_preview_banner">Live color preview</string>
+    <string name="prefs_live_badge">Dynamic M3</string>
+    <string name="prefs_custom_color">Custom color wheel</string>
+    <string name="prefs_hide_custom_picker">Hide color wheel</string>
+    <string name="prefs_reset_color">Reset</string>
+    <string name="prefs_apply_color">Apply</string>
+
+    <!-- Home Enhancements -->
+    <string name="home_card_family_shield">Family Shield</string>
+    <string name="home_card_active">Active</string>
+    <string name="home_card_off">Off</string>
+    <string name="home_card_guest_tap_to_start">Tap to enable</string>
+    <string name="home_quota_sub">%1$s GB left • Renews in %2$d days</string>
+    <string name="home_tip_issues_title">%1$d security tip(s) ready</string>
+    <string name="home_tip_issues_body">Tap Protection to review solutions and fix with one click.</string>
+    <string name="home_tip_new_dev_title">%1$d new device(s) waiting</string>
+    <string name="home_tip_new_dev_body">Tap Devices to trust or pause unknown devices.</string>
+    <string name="home_tip_ap_title">Extend your Wi-Fi coverage</string>
+    <string name="home_tip_ap_body">Scan for Access Points and optimize placement.</string>
+    <string name="home_tip_all_good_title">Everything looks healthy</string>
+    <string name="home_tip_all_good_body">Your router and %1$d AP(s) are running smoothly.</string>
+    <string name="home_recent_activity">Recent activity</string>
+    <string name="home_see_all">See all</string>
+
+    <!-- Devices Groups Separation & Identity -->
+    <string name="device_groups_button_short">Groups</string>
+    <string name="device_group_new_short">New</string>
+    <string name="device_group_pick_members">Pick devices for \"%1$s\":</string>
+    <string name="device_groups_empty">No groups yet. Tap New to organize devices and pause them together.</string>
+    <string name="device_group_no_members">No devices in this group yet.</string>
+    <string name="device_group_remove_member">Remove</string>
+    <string name="device_group_manage_members">Add / remove devices</string>
+    <string name="device_vendor_label">Manufacturer: %1$s</string>
+    <string name="device_hostname_label">Hostname: %1$s</string>
+
+    <!-- Guest Wi-Fi Speed Limit -->
+    <string name="guest_speed_limit_title">Guest speed limit</string>
+    <string name="guest_speed_limit_badge">Limit %1$d Mbps</string>
+    <string name="guest_update_settings">Update Guest Wi-Fi</string>
+
+    <!-- Protection 1-Click Solutions -->
+    <string name="protection_issues_found">%1$d issue(s) to fix</string>
+    <string name="protection_issues_sub">Tap a solution to apply it immediately</string>
+    <string name="protection_fix_all">Fix All Safe</string>
+    <string name="protection_fix_now">Fix Now</string>
+    <string name="protection_fix_apply_dns">Apply Fastest DNS (1-Click)</string>
+    <string name="protection_fix_disable_wps">Disable WPS (1-Click)</string>
+    <string name="protection_fix_switch_channel">Switch to Best Channel (1-Click)</string>
+    <string name="protection_fix_disable_upnp">Disable UPnP (1-Click)</string>
+    <string name="protection_fix_disable_remote">Disable Remote Mgmt (1-Click)</string>
+    <string name="protection_fix_enable_reboot">Enable Weekly Auto-Reboot</string>
+    <string name="protection_fix_open_router">Open Router to Fix</string>
+    <string name="protection_fix_view_steps">View Check Steps</string>
+    <string name="protection_all_resolved">All scanned checks passed — great job!</string>
+
+    <!-- Monthly Plan Editor & Sync -->
+    <string name="quota_source_router">Auto-tracked from router WAN</string>
+    <string name="quota_source_hybrid">Baseline + router live tracking</string>
+    <string name="quota_source_manual">Manual baseline (tap Sync)</string>
+    <string name="more_quota_renews_date">Renews %1$s (%2$dd)</string>
+    <string name="quota_last_cycle">Previous cycle: %1$s GB</string>
+    <string name="quota_sync_now">Sync Router</string>
+    <string name="quota_configure">Edit Plan</string>
+    <string name="quota_sheet_title">Monthly Plan</string>
+    <string name="quota_sheet_subtitle">Auto-resets every month on renewal day</string>
+    <string name="quota_day_badge">Day %1$d</string>
+    <string name="quota_cap_label">Package Quota (GB)</string>
+    <string name="quota_renewal_day_label">Monthly Renewal Day (1–31)</string>
+    <string name="quota_used_label">Current Used (GB)</string>
+    <string name="quota_used_hint">Optional: enter your ISP app usage to calibrate baseline</string>
+    <string name="quota_reset_now">Reset to 0</string>
 </resources>

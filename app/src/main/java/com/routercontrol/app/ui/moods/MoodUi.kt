@@ -4,12 +4,12 @@
 package com.routercontrol.app.ui.moods
 
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.SportsEsports
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Gamepad2
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Smartphone
+import com.composables.icons.lucide.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.routercontrol.app.R
@@ -34,7 +34,7 @@ data class MoodSpec(
 val moodSpecs: List<MoodSpec> = listOf(
     MoodSpec(
         type = SmartModeType.NORMAL,
-        icon = Icons.Rounded.Home,
+        icon = Lucide.House,
         colorKind = MoodColorKind.GREEN,
         nameRes = R.string.mood_normal,
         descRes = R.string.mood_normal_desc,
@@ -42,7 +42,7 @@ val moodSpecs: List<MoodSpec> = listOf(
     ),
     MoodSpec(
         type = SmartModeType.GAME,
-        icon = Icons.Rounded.SportsEsports,
+        icon = Lucide.Gamepad2,
         colorKind = MoodColorKind.ORANGE,
         nameRes = R.string.mood_gaming,
         descRes = R.string.mood_gaming_desc,
@@ -50,7 +50,7 @@ val moodSpecs: List<MoodSpec> = listOf(
     ),
     MoodSpec(
         type = SmartModeType.STREAMING,
-        icon = Icons.Rounded.LiveTv,
+        icon = Lucide.Tv,
         colorKind = MoodColorKind.BLUE,
         nameRes = R.string.mood_streaming,
         descRes = R.string.mood_streaming_desc,
@@ -58,7 +58,7 @@ val moodSpecs: List<MoodSpec> = listOf(
     ),
     MoodSpec(
         type = SmartModeType.DOWNLOADING,
-        icon = Icons.Rounded.Download,
+        icon = Lucide.Download,
         colorKind = MoodColorKind.PURPLE,
         nameRes = R.string.mood_downloading,
         descRes = R.string.mood_downloading_desc,
@@ -66,7 +66,7 @@ val moodSpecs: List<MoodSpec> = listOf(
     ),
     MoodSpec(
         type = SmartModeType.BROWSING,
-        icon = Icons.Rounded.Smartphone,
+        icon = Lucide.Smartphone,
         colorKind = MoodColorKind.SAND,
         nameRes = R.string.mood_browsing,
         descRes = R.string.mood_browsing_desc,
