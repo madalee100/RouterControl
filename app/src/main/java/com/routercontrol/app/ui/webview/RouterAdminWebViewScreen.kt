@@ -1,0 +1,383 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.ui.webview
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.net.http.SslError
+import android.webkit.HttpAuthHandler
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.routercontrol.app.R
+import com.routercontrol.app.domain.model.RouterAdminWebViewRequest
+import com.routercontrol.app.ui.components.CompactButtonPadding
+import com.routercontrol.app.ui.theme.AuraAmberWarn
+import com.routercontrol.app.ui.theme.BrandCyanGlow
+import com.routercontrol.app.ui.theme.BrandElectricBlue
+import org.json.JSONObject
+import java.util.Locale
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun RouterAdminWebViewScreen(
+    request: RouterAdminWebViewRequest,
+    onClose: () -> Unit
+) {
+    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val context = LocalContext.current
+
+    var currentUrl by remember(request.url) { mutableStateOf(request.url) }
+    var progress by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val toggleSchemeUrl: () -> Unit = {
+        val next = if (currentUrl.startsWith("https://", ignoreCase = true)) {
+            "http://" + currentUrl.removePrefix("https://")
+        } else {
+            "https://" + currentUrl.removePrefix("http://")
+        }
+        currentUrl = next
+        loadError = null
+        webViewRef?.loadUrl(next)
+    }
+
+    val injectAutofill: () -> Unit = {
+        val userJs = JSONObject.quote(request.username)
+        val passJs = JSONObject.quote(request.password)
+        val script = """
+            (function() {
+                var u = $userJs;
+                var p = $passJs;
+                function setVal(el, val) {
+                    if (!el) return;
+                    el.focus();
+                    el.value = val;
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                var passInputs = Array.from(document.querySelectorAll('input[type="password"]'))
+                    .filter(function(el) { return el.offsetParent !== null; });
+                if (passInputs.length > 0 && p) {
+                    setVal(passInputs[0], p);
+                }
+                var userSelectors = [
+                    'input[name*="user" i]', 'input[id*="user" i]',
+                    'input[name*="login" i]', 'input[id*="login" i]',
+                    'input[name*="name" i]', 'input[type="text"]'
+                ];
+                if (u) {
+                    for (var i = 0; i < userSelectors.length; i++) {
+                        var candidates = Array.from(document.querySelectorAll(userSelectors[i]))
+                            .filter(function(el) { return el.offsetParent !== null && el.type !== 'password' && !el.disabled && !el.readOnly; });
+                        if (candidates.length > 0) {
+                            setVal(candidates[0], u);
+                            break;
+                        }
+                    }
+                }
+            })();
+        """.trimIndent()
+        webViewRef?.evaluateJavascript(script, null)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
+        // Top Header Bar
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 2.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            val wv = webViewRef
+                            if (wv != null && wv.canGoBack()) {
+                                wv.goBack()
+                            } else {
+                                onClose()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.webview_close)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isArabic) request.titleAr else request.titleEn,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = currentUrl,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandCyanGlow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = {
+                        loadError = null
+                        webViewRef?.reload()
+                    }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+                    }
+                    IconButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
+                        }
+                    }) {
+                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = stringResource(R.string.webview_open_browser))
+                    }
+                }
+
+                // Helpful Action Hint + Quick Auto-Fill & HTTP/HTTPS Switcher
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isArabic) request.hintAr else request.hintEn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (request.username.isNotBlank() || request.password.isNotBlank()) {
+                        Button(
+                            onClick = injectAutofill,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = CompactButtonPadding,
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.webview_autofill),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = toggleSchemeUrl,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (currentUrl.startsWith("https://", true)) "HTTP" else "HTTPS",
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onClose,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Text(stringResource(R.string.webview_close), maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        if (progress in 1..99) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth(),
+                color = BrandCyanGlow
+            )
+        }
+
+        loadError?.let { err ->
+            Surface(
+                color = AuraAmberWarn.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AuraAmberWarn,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = toggleSchemeUrl,
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Text(
+                            text = if (currentUrl.startsWith("https://", true)) "Try HTTP" else "Try HTTPS",
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        @Suppress("DEPRECATION")
+                        settings.saveFormData = false
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                progress = newProgress
+                            }
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                if (!url.isNullOrBlank()) currentUrl = url
+                            }
+
+                            override fun onReceivedHttpAuthRequest(
+                                view: WebView?,
+                                handler: HttpAuthHandler?,
+                                host: String?,
+                                realm: String?
+                            ) {
+                                if (isPrivateLanHost(host) && request.username.isNotBlank()) {
+                                    handler?.proceed(request.username, request.password)
+                                } else {
+                                    super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                                }
+                            }
+
+                            @SuppressLint("WebViewClientOnReceivedSslError")
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                val host = error?.url?.let { Uri.parse(it).host }
+                                if (isPrivateLanHost(host)) {
+                                    handler?.proceed()
+                                } else {
+                                    handler?.cancel()
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                req: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (req?.isForMainFrame == true) {
+                                    loadError = error?.description?.toString()
+                                        ?: if (isArabic) "تعذر فتح صفحة الراوتر — جرّب التبديل بين HTTP و HTTPS"
+                                        else "Could not load router page — try switching HTTP/HTTPS"
+                                }
+                            }
+                        }
+                        webViewRef = this
+                        loadUrl(request.url)
+                    }
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Allows self-signed local router HTTPS certs ONLY on RFC1918 private LAN IPs or localhost.
+ * External internet domains are strictly rejected if they present an invalid SSL certificate.
+ */
+fun isPrivateLanHost(host: String?): Boolean {
+    if (host.isNullOrBlank()) return false
+    val clean = host.trim().lowercase()
+    if (clean == "localhost" || clean == "127.0.0.1") return true
+    val parts = clean.split(".")
+    if (parts.size != 4) return false
+    val octets = parts.map { it.toIntOrNull() ?: return false }
+    if (octets.any { it !in 0..255 }) return false
+    return when (octets[0]) {
+        10 -> true
+        192 -> octets[1] == 168
+        172 -> octets[1] in 16..31
+        else -> false
+    }
+}

@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 enum class RouterDriverType(val displayName: String) {
     AUTO("Auto-Detect"),
-    WE_HUAWEI("WE / Huawei (HG630 / HG633 / DG8045 / DN8245V)"),
+    WE_HUAWEI("WE / Huawei (HG8145V5 / HG630 / DG8045 / DN8245V)"),
     WE_ZTE("WE / ZTE (H168N / H188A / H108N)"),
     TP_LINK("TP-Link / Mercusys"),
     OPENWRT("OpenWrt (LuCI)"),
@@ -298,6 +298,19 @@ data class NetworkStatusSummary(
     val gatewayIp: String = "192.168.1.1",
     val ssid: String = "",
     val routerModel: String = "Home Router",
+    val activeDriverName: String = "AUTO",
+    val isRouterAuthenticated: Boolean = false,
+    val routerAuthMessage: String = "",
     val isReconnectingAfterReboot: Boolean = false,
     val rebootElapsedSeconds: Int = 0
+)
+
+data class RouterAdminWebViewRequest(
+    val url: String,
+    val titleEn: String,
+    val titleAr: String,
+    val hintEn: String,
+    val hintAr: String,
+    val username: String = "",
+    val password: String = ""
 )

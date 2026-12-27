@@ -29,8 +29,11 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > routercontrol-release.jks
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > routercontrol-release.jks
+            ls -lh routercontrol-release.jks
             echo "KEYSTORE_FILE=routercontrol-release.jks" >> $GITHUB_ENV
+          else
+            echo "::warning::KEYSTORE_BASE64 secret is NOT configured! Release APK will fall back to an ephemeral debug key, which causes Android 'App not installed' on in-place updates. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repo Secrets."
           fi
 
       - name: Grant execute permission for gradlew
@@ -55,6 +58,7 @@ jobs:
           cp "$APK_SRC" "$APK_DEST"
           cp "$APK_SRC" "release_out/RouterControl-latest.apk"
           sha256sum "$APK_DEST" | awk '{print $1}' > "${APK_DEST}.sha256"
+          keytool -printcert -jarfile "$APK_DEST" | grep -E "Owner:|SHA256:" || true
           ls -lh release_out/
 
       - name: Publish GitHub Release

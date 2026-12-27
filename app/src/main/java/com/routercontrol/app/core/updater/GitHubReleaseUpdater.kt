@@ -5,6 +5,7 @@ package com.routercontrol.app.core.updater
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -21,6 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed class UpdateCheckResult {
@@ -141,9 +143,62 @@ class GitHubReleaseUpdater(
                     error("SHA-256 verification failed! Expected $expectedSha, got $actualSha")
                 }
             }
+
+            // Pre-flight check: detect signing certificate mismatch before Android fails with "App not installed"
+            val sigIssue = checkSigningCompatibility(apkFile)
+            if (sigIssue != null) {
+                error(sigIssue)
+            }
             apkFile
         }
     }
+
+    /**
+     * Compares the downloaded APK's signing certificate against the currently installed app.
+     * Prevents Android's cryptic "App not installed" failure by explaining the exact cause.
+     */
+    private fun checkSigningCompatibility(apkFile: File): String? = runCatching {
+        val pm = context.packageManager
+        val isArabic = Locale.getDefault().language.startsWith("ar")
+        val installedSigs = getInstalledSigningDigests(pm, context.packageName)
+        val archiveSigs = getArchiveSigningDigests(pm, apkFile.absolutePath)
+        if (installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() && installedSigs.intersect(archiveSigs).isEmpty()) {
+            if (isArabic) {
+                "اختلاف توقيع التطبيق (سبب App not installed): النسخة المثبتة موقّعة بمفتاح مختلف عن التحديث. احذف التطبيق مرة واحدة ثم ثبّت آخر إصدار — وبعد إضافة مفتاح التوقيع الدائم في GitHub ستعمل كل التحديثات مباشرة بدون حذف."
+            } else {
+                "Signing key mismatch (causes 'App not installed'): this release was signed with a different certificate than the installed app. Uninstall once and install the new APK — configure KEYSTORE_BASE64 in GitHub Secrets for permanent in-place updates."
+            }
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledSigningDigests(pm: PackageManager, packageName: String): Set<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signers = info.signingInfo?.apkContentsSigners.orEmpty()
+            signers.map { sha256Bytes(it.toByteArray()) }.toSet()
+        } else {
+            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            info.signatures.orEmpty().map { sha256Bytes(it.toByteArray()) }.toSet()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchiveSigningDigests(pm: PackageManager, apkPath: String): Set<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signers = info?.signingInfo?.apkContentsSigners.orEmpty()
+            signers.map { sha256Bytes(it.toByteArray()) }.toSet()
+        } else {
+            val info = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+            info?.signatures.orEmpty().map { sha256Bytes(it.toByteArray()) }.toSet()
+        }
+    }
+
+    private fun sha256Bytes(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     fun canRequestPackageInstalls(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

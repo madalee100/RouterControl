@@ -100,8 +100,15 @@ class OpenWrtDriver(
     }
 
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
+        if (authToken.isBlank() && credentials.password.isNotBlank()) {
+            login(credentials)
+        }
         val out = rpcExec(credentials, "reboot")
-        DriverActionResult(out != "ERROR", "OpenWrt reboot initiated")
+        if (out != "ERROR") {
+            DriverActionResult(true, "OpenWrt reboot initiated")
+        } else {
+            DriverActionResult(false, "OpenWrt RPC reboot failed — opening router admin WebView", fallbackRequired = true)
+        }
     }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {

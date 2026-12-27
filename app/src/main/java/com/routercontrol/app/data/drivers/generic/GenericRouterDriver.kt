@@ -46,7 +46,7 @@ class GenericRouterDriver(
     override suspend fun getConnectedDevices(credentials: RouterCredentials): List<ClientDevice> = withContext(Dispatchers.IO) {
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
         val subnet = hostIp.substringBeforeLast('.', "192.168.1")
-        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 64)
+        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 
     override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =

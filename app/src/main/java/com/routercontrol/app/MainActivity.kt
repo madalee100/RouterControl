@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.routercontrol.app.core.security.BiometricGate
 import com.routercontrol.app.core.smarthome.GoogleAppActionHandler
 import com.routercontrol.app.core.smarthome.VoiceAppAction
@@ -55,6 +56,7 @@ import com.routercontrol.app.ui.guest.TimelineScreen
 import com.routercontrol.app.ui.onboarding.OnboardingScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
 import com.routercontrol.app.ui.theme.RouterControlTheme
+import com.routercontrol.app.ui.webview.RouterAdminWebViewScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -205,6 +207,7 @@ private fun RouterControlRootScaffold(
     val alexaBridgeEnabled by repo.alexaBridgeEnabled.collectAsState()
     val speedThreshold by repo.speedThresholdMbps.collectAsState()
     val banner by repo.lastActionBanner.collectAsState()
+    val webViewRequest by repo.webViewFallbackRequest.collectAsState()
     val availableUpdate by repo.availableUpdate.collectAsState()
     val updateDismissedTag by repo.updateDismissedTag.collectAsState()
     val updateDownloadProgress by repo.updateDownloadProgress.collectAsState()
@@ -226,8 +229,16 @@ private fun RouterControlRootScaffold(
         PillNavItem("settings", stringResource(R.string.nav_settings), Icons.Rounded.Settings)
     )
 
+    val showBottomBar = webViewRequest == null &&
+        currentRoute in setOf("dashboard", "devices", "aps", "audit", "settings")
+
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = if (showBottomBar) 88.dp else 0.dp)
+            )
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -235,7 +246,13 @@ private fun RouterControlRootScaffold(
                 .statusBarsPadding()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            when (currentRoute) {
+            val activeWebView = webViewRequest
+            if (activeWebView != null) {
+                RouterAdminWebViewScreen(
+                    request = activeWebView,
+                    onClose = { repo.clearWebViewFallback() }
+                )
+            } else when (currentRoute) {
                 "dashboard" -> DashboardScreen(
                     status = status,
                     bandwidth = bandwidth,
@@ -301,6 +318,10 @@ private fun RouterControlRootScaffold(
 
                 "settings" -> SettingsScreen(
                     profile = profile,
+                    savedUsername = repo.getSavedRouterUsername(),
+                    hasSavedPassword = repo.hasSavedRouterPassword(),
+                    routerAuthMessage = status.routerAuthMessage,
+                    isRouterAuthenticated = status.isRouterAuthenticated,
                     themeMode = themeMode,
                     biometricEnabled = biometricEnabled,
                     speedThresholdMbps = speedThreshold,
@@ -310,6 +331,7 @@ private fun RouterControlRootScaffold(
                     onSaveProfile = { name, ip, drv, user, pass, remMode, remUrl ->
                         scope.launch { repo.saveRouterProfile(name, ip, drv, user, pass, remMode, remUrl) }
                     },
+                    onOpenRouterAdmin = { repo.openRouterAdminWebView() },
                     onThemeChange = { mode -> scope.launch { repo.setThemeMode(mode) } },
                     onBiometricChange = { enabled -> scope.launch { repo.setBiometricLock(enabled) } },
                     onSpeedThresholdChange = { mbps -> scope.launch { repo.setSpeedThreshold(mbps) } },
@@ -352,7 +374,7 @@ private fun RouterControlRootScaffold(
                 )
             }
 
-            if (currentRoute in setOf("dashboard", "devices", "aps", "audit", "settings")) {
+            if (showBottomBar) {
                 FloatingPillNavBar(
                     items = navItems,
                     selectedRoute = currentRoute,

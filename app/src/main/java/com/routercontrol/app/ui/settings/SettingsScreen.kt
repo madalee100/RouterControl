@@ -66,6 +66,10 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     profile: RouterProfile,
+    savedUsername: String,
+    hasSavedPassword: Boolean,
+    routerAuthMessage: String,
+    isRouterAuthenticated: Boolean,
     themeMode: AppThemeMode,
     biometricEnabled: Boolean,
     speedThresholdMbps: Double,
@@ -73,6 +77,7 @@ fun SettingsScreen(
     updater: GitHubReleaseUpdater,
     onAutoDetectIp: suspend () -> String,
     onSaveProfile: (String, String, RouterDriverType, String, String, RemoteAccessMode, String) -> Unit,
+    onOpenRouterAdmin: () -> Unit,
     onThemeChange: (AppThemeMode) -> Unit,
     onBiometricChange: (Boolean) -> Unit,
     onSpeedThresholdChange: (Double) -> Unit,
@@ -86,7 +91,7 @@ fun SettingsScreen(
 
     var gatewayIp by remember(profile.gatewayIp) { mutableStateOf(profile.gatewayIp) }
     var driverType by remember(profile.driverType) { mutableStateOf(profile.driverType) }
-    var username by remember { mutableStateOf("admin") }
+    var username by remember(savedUsername) { mutableStateOf(savedUsername) }
     var password by remember { mutableStateOf("") }
     var saveToSystemPass by remember { mutableStateOf(true) }
     var remoteMode by remember(profile.remoteMode) { mutableStateOf(profile.remoteMode) }
@@ -113,7 +118,33 @@ fun SettingsScreen(
 
         // 1. Router Connection Profile + Auto Gateway IP + Encrypted Credentials
         BentoGlassCard(accentGlow = BrandElectricBlue) {
-            Text(stringResource(R.string.router_profile), style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.router_profile), style = MaterialTheme.typography.titleMedium)
+                SignalBadgePill(
+                    text = if (isRouterAuthenticated) "${profile.driverType.name} ✓" else profile.driverType.name,
+                    color = if (isRouterAuthenticated) AuraEmeraldSafe else AuraAmberWarn
+                )
+            }
+            if (routerAuthMessage.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = routerAuthMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isRouterAuthenticated) AuraEmeraldSafe else AuraAmberWarn
+                )
+            }
+            if (hasSavedPassword) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (isArabic) "كلمة المرور محفوظة ومشفّرة (اترك الحقل فارغاً للإبقاء عليها)" else "Password saved & encrypted (leave blank to keep current)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -205,6 +236,14 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text(stringResource(R.string.test_and_save), maxLines = 1)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenRouterAdmin,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(stringResource(R.string.open_router_admin), maxLines = 1)
             }
         }
 

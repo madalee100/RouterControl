@@ -16,9 +16,10 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
- * 100% Offline LAN Scanner inspired by usamaiqb/network-scanner.
- * Performs parallel ICMP reachability sweeps, ARP cache parsing (when permitted),
- * reverse DNS hostname lookup, and OUI vendor classification with zero external calls.
+ * 100% Offline LAN Scanner with Multi-Protocol Device Name Resolution.
+ * Performs fast parallel ICMP/TCP reachability sweeps across the full /24 subnet,
+ * ARP / `ip neigh` lookup (when permitted), plus mDNS PTR, NetBIOS NBNS, SSDP/UPnP,
+ * and Smart TV/Cast/Apple/Printer port fingerprinting with zero external calls.
  */
 class OfflineLanScanner {
 
@@ -27,42 +28,147 @@ class OfflineLanScanner {
         gatewayIp: String,
         maxHosts: Int = 254
     ): List<ClientDevice> = withContext(Dispatchers.IO) {
-        val arpMap = readArpTableBestEffort()
-        val batches = (1..maxHosts).chunked(32)
-        val discovered = mutableListOf<ClientDevice>()
+        coroutineScope {
+            val arpDeferred = async { readArpTableBestEffort() }
+            val ssdpDeferred = async { LanNameResolver.discoverSsdpDevices(listenWindowMs = 700L) }
 
-        for (batch in batches) {
-            val found = coroutineScope {
-                batch.map { host ->
+            val arpMap = arpDeferred.await()
+            val liveIps = mutableListOf<String>()
+            val batches = (1..maxHosts).chunked(64)
+
+            for (batch in batches) {
+                val found = batch.map { host ->
                     async {
                         val ip = "$subnetPrefix.$host"
                         if (ip == gatewayIp) return@async null
                         val reachable = isHostReachable(ip)
-                        val mac = arpMap[ip]
-                        if (!reachable && mac == null) return@async null
-
-                        val hostname = runCatching {
-                            val name = InetAddress.getByName(ip).canonicalHostName
-                            if (name == ip) "" else name
-                        }.getOrDefault("")
-
-                        val resolvedMac = mac ?: syntheticMacForIp(ip)
-                        val vendorMatch = OuiVendorDatabase.lookup(resolvedMac, hostname)
-                        ClientDevice(
-                            mac = resolvedMac,
-                            ip = ip,
-                            hostname = hostname,
-                            vendor = vendorMatch.vendor,
-                            category = vendorMatch.defaultCategory,
-                            isOnline = true,
-                            lastSeenMillis = System.currentTimeMillis()
-                        )
+                        if (reachable || ip in arpMap) ip else null
                     }
                 }.awaitAll().filterNotNull()
+                liveIps.addAll(found)
             }
-            discovered.addAll(found)
+
+            val ssdpMap = ssdpDeferred.await()
+            // Include any SSDP responder on this subnet that blocked ICMP/TCP
+            val allIps = (liveIps + ssdpMap.keys.filter { it.startsWith("$subnetPrefix.") && it != gatewayIp })
+                .distinct()
+
+            allIps.map { ip ->
+                async {
+                    val identity = LanNameResolver.resolveHost(ip, ssdpMap[ip])
+                    val resolvedMac = identity.realMac
+                        ?: arpMap[ip]
+                        ?: syntheticMacForIp(ip)
+                    val hostname = identity.hostname
+                    val vendorMatch = OuiVendorDatabase.lookup(resolvedMac, hostname)
+                    val vendor = when {
+                        vendorMatch.vendor != "Unknown Vendor" -> vendorMatch.vendor
+                        identity.vendorHint.isNotBlank() -> identity.vendorHint
+                        else -> "Wi-Fi Device"
+                    }
+                    val category = when {
+                        vendorMatch.defaultCategory != DeviceCategory.UNKNOWN -> vendorMatch.defaultCategory
+                        identity.categoryHint != null -> identity.categoryHint
+                        else -> DeviceCategory.UNKNOWN
+                    }
+                    val displayHost = hostname.ifBlank {
+                        when {
+                            identity.vendorHint == "Apple" && category == DeviceCategory.PHONE -> "Apple iPhone / iPad"
+                            identity.vendorHint == "Windows PC" -> "Windows PC"
+                            category == DeviceCategory.PRINTER -> "Network Printer"
+                            else -> ""
+                        }
+                    }
+
+                    ClientDevice(
+                        mac = resolvedMac.uppercase(),
+                        ip = ip,
+                        hostname = displayHost,
+                        vendor = vendor,
+                        category = category,
+                        isOnline = true,
+                        lastSeenMillis = System.currentTimeMillis()
+                    )
+                }
+            }.awaitAll()
         }
-        discovered
+    }
+
+    /**
+     * Enriches any device list (including router-API results with empty HostName fields)
+     * with local device self-ID, SSDP, mDNS, NetBIOS, and smart-port names.
+     */
+    suspend fun enrichDevicesWithNames(
+        devices: List<ClientDevice>,
+        localIp: String,
+        localDeviceName: String
+    ): List<ClientDevice> = withContext(Dispatchers.IO) {
+        if (devices.isEmpty()) return@withContext emptyList()
+        val needsLookup = devices.filter { it.hostname.isBlank() && it.ip != localIp }
+        val ssdpMap = if (needsLookup.isNotEmpty()) {
+            LanNameResolver.discoverSsdpDevices(listenWindowMs = 550L)
+        } else {
+            emptyMap()
+        }
+
+        coroutineScope {
+            devices.map { dev ->
+                async {
+                    if (localIp.isNotBlank() && dev.ip == localIp) {
+                        val cleanedSelf = localDeviceName.trim().ifBlank { "This Phone" }
+                        return@async dev.copy(
+                            hostname = dev.hostname.ifBlank { "$cleanedSelf (This Phone)" },
+                            vendor = if (dev.vendor == "Unknown Vendor" || dev.vendor == "Wi-Fi Device") {
+                                cleanedSelf.substringBefore(" ")
+                            } else {
+                                dev.vendor
+                            },
+                            category = DeviceCategory.PHONE,
+                            isTrusted = true
+                        )
+                    }
+
+                    if (dev.hostname.isNotBlank() && !isSyntheticMac(dev.mac) && dev.vendor != "Unknown Vendor") {
+                        return@async dev
+                    }
+
+                    val identity = LanNameResolver.resolveHost(dev.ip, ssdpMap[dev.ip])
+                    val upgradedMac = if (isSyntheticMac(dev.mac) && !identity.realMac.isNullOrBlank()) {
+                        identity.realMac.uppercase()
+                    } else {
+                        dev.mac
+                    }
+                    val upgradedHost = dev.hostname.ifBlank {
+                        identity.hostname.ifBlank {
+                            when {
+                                identity.vendorHint == "Apple" && identity.categoryHint == DeviceCategory.PHONE -> "Apple iPhone / iPad"
+                                identity.vendorHint == "Windows PC" -> "Windows PC"
+                                else -> ""
+                            }
+                        }
+                    }
+                    val vendorMatch = OuiVendorDatabase.lookup(upgradedMac, upgradedHost)
+                    val upgradedVendor = when {
+                        vendorMatch.vendor != "Unknown Vendor" -> vendorMatch.vendor
+                        identity.vendorHint.isNotBlank() -> identity.vendorHint
+                        dev.vendor != "Unknown Vendor" && dev.vendor.isNotBlank() -> dev.vendor
+                        else -> "Wi-Fi Device"
+                    }
+                    val upgradedCat = when {
+                        dev.category != DeviceCategory.UNKNOWN -> dev.category
+                        vendorMatch.defaultCategory != DeviceCategory.UNKNOWN -> vendorMatch.defaultCategory
+                        identity.categoryHint != null -> identity.categoryHint
+                        else -> DeviceCategory.UNKNOWN
+                    }
+                    dev.copy(
+                        mac = upgradedMac,
+                        hostname = upgradedHost,
+                        vendor = upgradedVendor,
+                        category = upgradedCat
+                    )
+                }
+            }.awaitAll()
+        }
     }
 
     /**
@@ -105,9 +211,14 @@ class OfflineLanScanner {
     }
 
     private fun isHostReachable(ip: String): Boolean {
-        val icmp = runCatching { InetAddress.getByName(ip).isReachable(180) }.getOrDefault(false)
+        val icmp = runCatching { InetAddress.getByName(ip).isReachable(160) }.getOrDefault(false)
         if (icmp) return true
-        return isPortOpen(ip, 80, 120) || isPortOpen(ip, 443, 120) || isPortOpen(ip, 5353, 120)
+        return isPortOpen(ip, 80, 100) ||
+            isPortOpen(ip, 443, 100) ||
+            isPortOpen(ip, 62078, 100) ||
+            isPortOpen(ip, 445, 100) ||
+            isPortOpen(ip, 8008, 100) ||
+            isPortOpen(ip, 8001, 100)
     }
 
     private fun readArpTableBestEffort(): Map<String, String> {
@@ -127,13 +238,35 @@ class OfflineLanScanner {
                 }
             }
         }
+        if (map.isEmpty()) {
+            runCatching {
+                val proc = ProcessBuilder("ip", "neigh", "show").redirectErrorStream(true).start()
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val parts = line.trim().split(Regex("\\s+"))
+                        val lladdrIdx = parts.indexOf("lladdr")
+                        if (lladdrIdx > 0 && lladdrIdx + 1 < parts.size) {
+                            val ip = parts[0]
+                            val mac = parts[lladdrIdx + 1].uppercase()
+                            if (mac != "00:00:00:00:00:00" && mac.length == 17) {
+                                map[ip] = mac
+                            }
+                        }
+                    }
+                }
+                proc.destroy()
+            }
+        }
         return map
     }
 
     private fun syntheticMacForIp(ip: String): String {
         val octets = ip.split(".").mapNotNull { it.toIntOrNull() }
-        if (octets.size != 4) return "02:00:00:00:00:01"
-        return "02:RC:%02X:%02X:%02X:%02X".format(octets[0], octets[1], octets[2], octets[3])
-            .replace("RC", "A1")
+        if (octets.size != 4) return "02:A1:00:00:00:01"
+        return "02:A1:%02X:%02X:%02X:%02X".format(octets[0], octets[1], octets[2], octets[3])
+    }
+
+    companion object {
+        fun isSyntheticMac(mac: String): Boolean = mac.uppercase().startsWith("02:A1:")
     }
 }

@@ -4,6 +4,7 @@
 package com.routercontrol.app.data.drivers.tplink
 
 import com.routercontrol.app.core.network.OfflineLanScanner
+import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
 import com.routercontrol.app.data.drivers.RouterCredentials
 import com.routercontrol.app.data.drivers.RouterDriver
@@ -48,8 +49,11 @@ class TpLinkDriver(
         runCatching {
             client.newCall(Request.Builder().url("${baseUrl.trimEnd('/')}/").build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty().lowercase()
+                val server = resp.header("Server").orEmpty().lowercase()
                 body.contains("tp-link") || body.contains("tplink") || body.contains("mercusys") ||
-                    body.contains("archer")
+                    body.contains("archer") || body.contains("tl-wr") || body.contains("tl-wa") ||
+                    body.contains("webpages/login.html") || body.contains("su.min.js") ||
+                    server.contains("tp-link") || server.contains("router webserver")
             }
         }.getOrDefault(false)
     }
@@ -75,9 +79,27 @@ class TpLinkDriver(
     }
 
     override suspend fun getConnectedDevices(credentials: RouterCredentials): List<ClientDevice> = withContext(Dispatchers.IO) {
+        if (stok.isBlank() && credentials.password.isNotBlank()) {
+            login(credentials)
+        }
+        val apiDevices = runCatching {
+            val base = credentials.baseUrl.trimEnd('/')
+            val endpoint = if (stok.isNotBlank()) "$base/stok=$stok/ds" else "$base/ds"
+            val payload = """{"hosts_info":{"table":"online_host"},"method":"get"}"""
+            val req = Request.Builder()
+                .url(endpoint)
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                parseTpLinkOnlineHosts(resp.body?.string().orEmpty())
+            }
+        }.getOrDefault(emptyList())
+
+        if (apiDevices.isNotEmpty()) return@withContext apiDevices
+
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
         val subnet = hostIp.substringBeforeLast('.', "192.168.0")
-        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 64)
+        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 
     override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
@@ -86,8 +108,12 @@ class TpLinkDriver(
     override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
         postDs(credentials, """{"hosts_info":{"set_block_flag":{"mac":"${mac.uppercase()}","is_blocked":"0"}},"method":"do"}""", "Unblocked $mac")
 
-    override suspend fun reboot(credentials: RouterCredentials): DriverActionResult =
-        postDs(credentials, """{"system":{"reboot":null},"method":"do"}""", "TP-Link rebooting")
+    override suspend fun reboot(credentials: RouterCredentials): DriverActionResult {
+        if (stok.isBlank() && credentials.password.isNotBlank()) {
+            login(credentials)
+        }
+        return postDs(credentials, """{"system":{"reboot":null},"method":"do"}""", "TP-Link rebooting")
+    }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
@@ -133,8 +159,38 @@ class TpLinkDriver(
                     .post(payload.toRequestBody("application/json".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    DriverActionResult(resp.isSuccessful, if (resp.isSuccessful) okMsg else "HTTP ${resp.code}")
+                    if (resp.isSuccessful) {
+                        DriverActionResult(true, okMsg)
+                    } else {
+                        DriverActionResult(false, "HTTP ${resp.code} — opening router admin WebView", fallbackRequired = true)
+                    }
                 }
             }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link command failed", fallbackRequired = true) }
         }
+
+    companion object {
+        fun parseTpLinkOnlineHosts(rawJson: String): List<ClientDevice> {
+            if (rawJson.isBlank()) return emptyList()
+            val hostBlocks = Regex("""\{[^{}]*"mac"[^{}]*\}""", RegexOption.IGNORE_CASE).findAll(rawJson)
+            return hostBlocks.mapNotNull { match ->
+                val obj = match.value
+                val mac = Regex(""""mac"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+                    .find(obj)?.groupValues?.getOrNull(1)?.replace("-", ":")?.uppercase()
+                    ?: return@mapNotNull null
+                val ip = Regex(""""ip"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+                    .find(obj)?.groupValues?.getOrNull(1) ?: "0.0.0.0"
+                val name = Regex(""""hostname"\s*:\s*"([^"]*)"""", RegexOption.IGNORE_CASE)
+                    .find(obj)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                val vendorMatch = OuiVendorDatabase.lookup(mac, name)
+                ClientDevice(
+                    mac = mac,
+                    ip = ip,
+                    hostname = name,
+                    vendor = vendorMatch.vendor,
+                    category = vendorMatch.defaultCategory,
+                    isOnline = true
+                )
+            }.toList()
+        }
+    }
 }

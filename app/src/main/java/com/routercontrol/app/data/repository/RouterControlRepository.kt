@@ -5,6 +5,7 @@ package com.routercontrol.app.data.repository
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -50,6 +51,7 @@ import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.RemoteAccessMode
+import com.routercontrol.app.domain.model.RouterAdminWebViewRequest
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.domain.model.RouterProfile
@@ -151,6 +153,9 @@ class RouterControlRepository(
 
     private val _lastActionBanner = MutableStateFlow<String?>(null)
     val lastActionBanner: StateFlow<String?> = _lastActionBanner.asStateFlow()
+
+    private val _webViewFallbackRequest = MutableStateFlow<RouterAdminWebViewRequest?>(null)
+    val webViewFallbackRequest: StateFlow<RouterAdminWebViewRequest?> = _webViewFallbackRequest.asStateFlow()
 
     private val _availableUpdate = MutableStateFlow<GitHubReleaseInfo?>(null)
     val availableUpdate: StateFlow<GitHubReleaseInfo?> = _availableUpdate.asStateFlow()
@@ -287,23 +292,37 @@ class RouterControlRepository(
     }
 
     suspend fun refreshAll() {
-        val profile = _activeProfile.value
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val gw = gatewayDiscovery.discover()
-        val driver = driverRegistry.getDriver(profile.driverType)
         val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
 
-        if (profile.encryptedPassword.isNotBlank()) {
+        val loginResult = if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) {
+            DriverActionResult(false, "Generic offline mode — select your router brand in Settings")
+        } else if (profile.encryptedPassword.isNotBlank()) {
             driver.login(creds)
+        } else {
+            DriverActionResult(false, "Router password not saved — enter credentials in Settings")
         }
 
-        val fetchedDevices = driver.getConnectedDevices(creds)
-        val knownMap = db.deviceDao().getAll().associateBy { it.mac.uppercase() }
+        val rawDevices = driver.getConnectedDevices(creds)
+        val selfName = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .replaceFirstChar { it.uppercase() }
+        val fetchedDevices = lanScanner.enrichDevicesWithNames(
+            devices = rawDevices,
+            localIp = gw.localIp,
+            localDeviceName = selfName
+        )
+        val knownList = db.deviceDao().getAll()
+        val knownByMac = knownList.associateBy { it.mac.uppercase() }
+        val knownByIp = knownList.associateBy { it.ip }
         val mergedDevices = fetchedDevices.map { d ->
-            val saved = knownMap[d.mac.uppercase()]
+            val saved = knownByMac[d.mac.uppercase()] ?: knownByIp[d.ip]
             if (saved != null) {
                 d.copy(
                     customName = saved.customName.ifBlank { d.customName },
-                    isTrusted = saved.isTrusted,
+                    isTrusted = saved.isTrusted || d.isTrusted,
                     isBlocked = saved.isBlocked || d.isBlocked,
                     parentalGroup = saved.parentalGroup ?: d.parentalGroup
                 )
@@ -313,7 +332,7 @@ class RouterControlRepository(
         }
 
         // Detect new unknown devices & fire instant notification
-        val newUnknowns = anomalyDetector.detectNewUnknownDevices(knownMap.keys, mergedDevices)
+        val newUnknowns = anomalyDetector.detectNewUnknownDevices(knownByMac.keys, mergedDevices)
         newUnknowns.forEach { intruder ->
             notifications.notifyNewUnknownDevice(intruder.mac, intruder.displayLabel, intruder.ip)
             logEvent(
@@ -385,7 +404,10 @@ class RouterControlRepository(
             connectionMode = if (!gw.isOnWifi && !resolved.isRemote) "OFFLINE" else resolved.modeLabel,
             gatewayIp = profile.gatewayIp,
             ssid = gw.ssid,
-            routerModel = config.modelName
+            routerModel = config.modelName,
+            activeDriverName = profile.driverType.name,
+            isRouterAuthenticated = loginResult.success,
+            routerAuthMessage = loginResult.message
         )
     }
 
@@ -433,16 +455,20 @@ class RouterControlRepository(
         val encUser = if (username.isNotBlank()) crypto.encrypt(username) else _activeProfile.value.encryptedUsername
         val encPass = if (password.isNotBlank()) crypto.encrypt(password) else _activeProfile.value.encryptedPassword
 
-        val resolvedDriver = if (driverType == RouterDriverType.AUTO) {
-            driverRegistry.autoDetectDriver("http://$gatewayIp").type
+        val targetIp = gatewayIp.ifBlank { gw.gatewayIp }
+        val (resolvedDriver, resolvedUseHttps) = if (driverType == RouterDriverType.AUTO) {
+            val detected = driverRegistry.autoDetect(targetIp, _activeProfile.value.useHttps)
+            detected.driver.type to detected.useHttps
         } else {
-            driverType
+            driverType to _activeProfile.value.useHttps
         }
 
         db.routerProfileDao().clearActiveFlags()
         val updated = _activeProfile.value.copy(
             name = name.ifBlank { "Home Router" },
-            gatewayIp = gatewayIp.ifBlank { gw.gatewayIp },
+            gatewayIp = targetIp,
+            port = if (resolvedUseHttps) 443 else 80,
+            useHttps = resolvedUseHttps,
             driverType = resolvedDriver,
             wifiSsid = gw.ssid,
             encryptedUsername = encUser,
@@ -468,21 +494,31 @@ class RouterControlRepository(
     }
 
     suspend fun toggleBlockDevice(mac: String, block: Boolean): DriverActionResult {
-        val profile = _activeProfile.value
-        val driver = driverRegistry.getDriver(profile.driverType)
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
         val res = if (block) driver.blockDevice(creds, mac) else driver.unblockDevice(creds, mac)
-        db.deviceDao().setBlocked(mac, block)
-        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isBlocked = block) else it }
-        logEvent(
-            category = "Device",
-            titleEn = if (block) "Disconnected $mac" else "Reconnected $mac",
-            titleAr = if (block) "تم فصل الجهاز $mac" else "تمت إعادة توصيل $mac",
-            detailEn = res.message,
-            detailAr = res.message,
-            severity = if (block) AuditSeverity.WARNING else AuditSeverity.INFO
-        )
-        postBanner(res.message)
+        if (res.success) {
+            db.deviceDao().setBlocked(mac, block)
+            _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isBlocked = block) else it }
+            logEvent(
+                category = "Device",
+                titleEn = if (block) "Disconnected $mac" else "Reconnected $mac",
+                titleAr = if (block) "تم فصل الجهاز $mac" else "تمت إعادة توصيل $mac",
+                detailEn = res.message,
+                detailAr = res.message,
+                severity = if (block) AuditSeverity.WARNING else AuditSeverity.INFO
+            )
+            postBanner(res.message)
+        } else if (res.fallbackRequired) {
+            openRouterAdminWebView(
+                titleEn = if (block) "Block Device ($mac)" else "Unblock Device ($mac)",
+                titleAr = if (block) "فصل الجهاز ($mac)" else "إعادة توصيل ($mac)",
+                hintEn = "Your router requires applying MAC filter directly in its admin page. Tap Auto-Fill to sign in.",
+                hintAr = "راوترك يتطلب تطبيق حظر الـ MAC من لوحة التحكم. اضغط «ملء البيانات» لتسجيل الدخول."
+            )
+        } else {
+            postBanner(res.message)
+        }
         return res
     }
 
@@ -509,9 +545,24 @@ class RouterControlRepository(
     }
 
     suspend fun rebootMainRouter(): DriverActionResult {
-        val profile = _activeProfile.value
-        val driver = driverRegistry.getDriver(profile.driverType)
-        val res = driver.reboot(buildCredentials(profile, _networkStatus.value.ssid, true))
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        val res = driver.reboot(creds)
+
+        if (!res.success) {
+            if (res.fallbackRequired) {
+                openRouterAdminWebView(
+                    titleEn = "Router Admin — Reboot",
+                    titleAr = "لوحة الراوتر — إعادة التشغيل",
+                    hintEn = "Direct API reboot isn't supported on this router model/firmware (${profile.driverType.name}). Sign in below to reboot, or choose your router brand in Settings.",
+                    hintAr = "الريستارت التلقائي غير مدعوم لهذا الموديل (${profile.driverType.name}). سجّل الدخول أدناه لعمل ريستارت أو اختر نوع الراوتر من الإعدادات."
+                )
+            } else {
+                postBanner(res.message)
+            }
+            return res
+        }
+
         logEvent(
             category = "Router",
             titleEn = "Router Reboot Initiated",
@@ -522,7 +573,7 @@ class RouterControlRepository(
         )
         postBanner(res.message)
 
-        // Smart Reconnect Tracker
+        // Smart Reconnect Tracker (runs only when reboot actually succeeded)
         scope.launch {
             _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = true, rebootElapsedSeconds = 0)
             for (sec in 1..75) {
@@ -691,16 +742,33 @@ class RouterControlRepository(
             crypto.decrypt(ap.encryptedPassword)
         }
         val driver = driverRegistry.getDriver(ap.driverType)
-        val res = driver.reboot(RouterCredentials("http://${ap.ipAddress}", user, pass))
-        logEvent(
-            category = "Access Point",
-            titleEn = "Rebooted AP: ${ap.name}",
-            titleAr = "تمت إعادة تشغيل الـ AP: ${ap.name}",
-            detailEn = "IP ${ap.ipAddress} — ${res.message}",
-            detailAr = "العنوان ${ap.ipAddress} — ${res.message}",
-            severity = AuditSeverity.INFO
-        )
-        postBanner("Rebooted ${ap.name}")
+        val apUrl = "http://${ap.ipAddress}"
+        val res = driver.reboot(RouterCredentials(apUrl, user, pass))
+        if (!res.success && res.fallbackRequired) {
+            _webViewFallbackRequest.value = RouterAdminWebViewRequest(
+                url = apUrl,
+                titleEn = "AP Admin — ${ap.name}",
+                titleAr = "لوحة نقطة الوصول — ${ap.name}",
+                hintEn = "Sign in below to reboot ${ap.name} directly.",
+                hintAr = "سجّل الدخول أدناه لإعادة تشغيل ${ap.name}.",
+                username = user,
+                password = pass
+            )
+            return res
+        }
+        if (res.success) {
+            logEvent(
+                category = "Access Point",
+                titleEn = "Rebooted AP: ${ap.name}",
+                titleAr = "تمت إعادة تشغيل الـ AP: ${ap.name}",
+                detailEn = "IP ${ap.ipAddress} — ${res.message}",
+                detailAr = "العنوان ${ap.ipAddress} — ${res.message}",
+                severity = AuditSeverity.INFO
+            )
+            postBanner("Rebooted ${ap.name}")
+        } else {
+            postBanner(res.message)
+        }
         return res
     }
 
@@ -963,8 +1031,59 @@ class RouterControlRepository(
         return gw.rssiDbm to gw.linkSpeedMbps
     }
 
+    fun getSavedRouterUsername(): String =
+        crypto.decrypt(_activeProfile.value.encryptedUsername).ifBlank { "admin" }
+
+    fun hasSavedRouterPassword(): Boolean =
+        _activeProfile.value.encryptedPassword.isNotBlank()
+
     fun clearBanner() {
         _lastActionBanner.value = null
+    }
+
+    fun clearWebViewFallback() {
+        _webViewFallbackRequest.value = null
+    }
+
+    fun openRouterAdminWebView(
+        titleEn: String = "Router Admin Panel",
+        titleAr: String = "لوحة تحكم الراوتر",
+        hintEn: String = "Sign in below to manage your router directly inside Router Control.",
+        hintAr: String = "سجّل الدخول أدناه للتحكم المباشر في الراوتر من داخل التطبيق."
+    ) {
+        val profile = _activeProfile.value
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        _webViewFallbackRequest.value = RouterAdminWebViewRequest(
+            url = creds.baseUrl,
+            titleEn = titleEn,
+            titleAr = titleAr,
+            hintEn = hintEn,
+            hintAr = hintAr,
+            username = creds.username,
+            password = creds.password
+        )
+    }
+
+    /**
+     * When the profile is on AUTO or GENERIC, attempts live vendor fingerprinting (HTTP + HTTPS)
+     * and persists any newly detected vendor driver automatically.
+     */
+    private suspend fun ensureBestDriverForProfile(profile: RouterProfile): Pair<RouterProfile, com.routercontrol.app.data.drivers.RouterDriver> {
+        if (profile.driverType != RouterDriverType.AUTO && profile.driverType != RouterDriverType.GENERIC) {
+            return profile to driverRegistry.getDriver(profile.driverType)
+        }
+        val detected = driverRegistry.autoDetect(profile.gatewayIp, profile.useHttps)
+        if (detected.driver.type != RouterDriverType.GENERIC) {
+            val upgraded = profile.copy(
+                driverType = detected.driver.type,
+                useHttps = detected.useHttps,
+                port = if (detected.useHttps) 443 else 80
+            )
+            db.routerProfileDao().upsert(upgraded.toEntity())
+            _activeProfile.value = upgraded
+            return upgraded to detected.driver
+        }
+        return profile to detected.driver
     }
 
     private suspend fun handleAlexaSwitchCommand(sw: VirtualSmartSwitch, turnOn: Boolean) {

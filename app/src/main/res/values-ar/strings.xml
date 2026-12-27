@@ -152,4 +152,10 @@
     <string name="update_now">تحميل وتحديث الآن</string>
     <string name="encrypted_backup">النسخ الاحتياطي المشفّر</string>
     <string name="about_license">عن التطبيق ورخصة GNU GPLv3</string>
+
+    <!-- لوحة تحكم الراوتر المدمجة -->
+    <string name="open_router_admin">فتح لوحة تحكم الراوتر (WebView)</string>
+    <string name="webview_autofill">ملء البيانات تلقائياً</string>
+    <string name="webview_close">إغلاق</string>
+    <string name="webview_open_browser">فتح في المتصفح</string>
 </resources>

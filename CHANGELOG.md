@@ -5,6 +5,23 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-27
+
+### Fixed
+- **Native Huawei EchoLife HG8145V5 (GPON / Fiber ONT) Support (`WeHuaweiDriver`):**
+  - Added full native Huawei ONT web protocol (`/asp/GetRandCount.asp`, `/login.cgi` with Base64 password + `x.X_HW_Token`, `/html/bbsp/common/GetLanUserDevInfo.asp` with `\xHH` JS hex unescaping for real device hostnames & MACs, `/html/ssmp/reset/set.cgi` `ResetBoard` 1-tap reboot, MAC filtering, and Family DNS).
+- **Router Reboot & Auto-Detection (`GenericRouterDriver` fallback):**
+  - Fixed `AUTO` / `GENERIC` profiles failing reboot with a dead-end `"Open router admin WebView to reboot"` snackbar and starting a false reboot countdown.
+  - Added live HTTP + HTTPS vendor auto-detection (`RouterDriverRegistry.autoDetect`) with stronger WE Huawei (`HG630/HG633/DG8045/DN8245V`), WE ZTE (`H168N/H188A/H108N/H288A`), and TP-Link fingerprinting, plus automatic re-login before reboot.
+  - Built the in-app **Smart Router Admin WebView** (`RouterAdminWebViewScreen`) with RFC1918-only local self-signed HTTPS support, HTTP/HTTPS switcher, HTTP Basic Auth, and 1-tap **Auto-Fill Login**, automatically launched whenever a router requires WebView fallback (and directly accessible from Settings).
+  - Fixed `SnackbarHost` overlapping the bottom `FloatingPillNavBar`.
+- **Real LAN Device Names on Android 10–15 (`LanNameResolver` + `OfflineLanScanner`):**
+  - Added 100% offline multi-protocol device name & hardware MAC discovery: **unicast mDNS reverse PTR (`:5353`)**, **NetBIOS NBNS Node Status (`:137` — hostname + real MAC)**, **SSDP / UPnP XML (`friendlyName`)**, **Samsung Smart TV (`:8001`)**, **Chromecast/Android TV (`:8008`)**, **Apple `lockdownd` (`:62078`)**, **HTTP `<title>`**, **`ip neigh` fallback**, and local phone self-identification (`Build.MANUFACTURER` + `Build.MODEL`).
+  - Expanded LAN scan range from `.1..64` to full `/24` (`.1..254`) so DHCP clients on `.100–.254` are discovered and named cleanly.
+- **In-Place APK Update Signing Verification (`GitHubReleaseUpdater` & CI):**
+  - Added pre-flight signing certificate comparison before launching Android's PackageInstaller so mismatched keys show a clear explanation instead of Android's cryptic `"App not installed"` failure.
+  - Hardened `.github/workflows/release.yml` base64 keystore decoding (`tr -d '\r\n '`) and added certificate SHA-256 verification + missing-keystore warning.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

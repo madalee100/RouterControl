@@ -195,6 +195,27 @@ fun DashboardScreen(
             }
         }
 
+        // 1.25 Router API Auth Warning Banner (transparent when credentials/driver failed)
+        if (!status.isRouterAuthenticated && status.routerAuthMessage.isNotBlank()) {
+            BentoGlassCard(accentGlow = AuraAmberWarn) {
+                Text(
+                    text = if (isArabic) {
+                        "تنبيه ربط الراوتر (${status.activeDriverName})"
+                    } else {
+                        "Router API Not Logged In (${status.activeDriverName})"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AuraAmberWarn
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = status.routerAuthMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         // 1.5 Automatic GitHub Live Update Alert Banner (1-Tap Install directly from Home!)
         availableUpdate?.let { release ->
             BentoGlassCard(accentGlow = AuraEmeraldSafe) {

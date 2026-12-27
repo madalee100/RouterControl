@@ -12,6 +12,12 @@ import com.routercontrol.app.data.drivers.tplink.TpLinkDriver
 import com.routercontrol.app.data.drivers.zte.WeZteDriver
 import com.routercontrol.app.domain.model.RouterDriverType
 
+data class DetectedRouter(
+    val driver: RouterDriver,
+    val useHttps: Boolean,
+    val baseUrl: String
+)
+
 class RouterDriverRegistry(
     lanScanner: OfflineLanScanner = OfflineLanScanner()
 ) {
@@ -35,9 +41,41 @@ class RouterDriverRegistry(
     }
 
     suspend fun autoDetectDriver(baseUrl: String): RouterDriver {
-        for (driver in probeOrder) {
-            if (driver.probe(baseUrl)) return driver
+        val cleanHost = baseUrl
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+        val preferHttps = baseUrl.startsWith("https://", ignoreCase = true)
+        return autoDetect(cleanHost, preferHttps).driver
+    }
+
+    /**
+     * Probes both HTTP and HTTPS endpoints on the router IP to detect both
+     * the vendor driver and whether the router enforces HTTPS.
+     */
+    suspend fun autoDetect(gatewayHost: String, preferredUseHttps: Boolean = false): DetectedRouter {
+        val host = gatewayHost
+            .trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+            .ifBlank { "192.168.1.1" }
+
+        val candidates = if (preferredUseHttps) {
+            listOf(true to "https://$host", false to "http://$host")
+        } else {
+            listOf(false to "http://$host", true to "https://$host")
         }
-        return generic
+
+        for ((isHttps, url) in candidates) {
+            for (driver in probeOrder) {
+                if (driver.probe(url)) {
+                    return DetectedRouter(driver = driver, useHttps = isHttps, baseUrl = url)
+                }
+            }
+        }
+        val fallbackHttps = preferredUseHttps
+        val fallbackUrl = if (fallbackHttps) "https://$host" else "http://$host"
+        return DetectedRouter(driver = generic, useHttps = fallbackHttps, baseUrl = fallbackUrl)
     }
 }

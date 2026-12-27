@@ -155,4 +155,10 @@
     <string name="update_now">Download &amp; Update</string>
     <string name="encrypted_backup">Encrypted Backup &amp; Restore</string>
     <string name="about_license">About &amp; GNU GPLv3 License</string>
+
+    <!-- Smart Router Admin WebView -->
+    <string name="open_router_admin">Open Router Admin Panel (WebView)</string>
+    <string name="webview_autofill">Auto-Fill Login</string>
+    <string name="webview_close">Done</string>
+    <string name="webview_open_browser">Open in Browser</string>
 </resources>

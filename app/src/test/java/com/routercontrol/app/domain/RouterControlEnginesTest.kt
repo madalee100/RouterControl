@@ -3,12 +3,14 @@
  */
 package com.routercontrol.app.domain
 
+import com.routercontrol.app.core.network.LanNameResolver
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.data.drivers.huawei.WeHuaweiDriver
 import com.routercontrol.app.data.drivers.openwrt.OpenWrtDriver
+import com.routercontrol.app.data.drivers.tplink.TpLinkDriver
 import com.routercontrol.app.data.drivers.zte.WeZteDriver
 import com.routercontrol.app.domain.audit.RouterAuditorEngine
 import com.routercontrol.app.domain.backup.EncryptedBackupManager
@@ -30,6 +32,7 @@ import com.routercontrol.app.domain.parental.AdultContentShieldEngine
 import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
 import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
+import com.routercontrol.app.ui.webview.isPrivateLanHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -161,14 +164,20 @@ class RouterControlEnginesTest {
         val remote = switcher.resolveEndpoint(profile, "OfficeWiFi", isOnWifi = true, isLocalGatewayReachable = false)
         assertTrue(remote.isRemote)
 
-        // Driver Parsers (Huawei, ZTE, OpenWrt) & OUI Lookup
+        // Driver Parsers (Huawei, ZTE, TP-Link, OpenWrt) & OUI Lookup
         val huaweiHosts = WeHuaweiDriver.parseHuaweiHostInfo("""[{"MACAddress":"C8:63:F1:AA:BB:CC","IPAddress":"192.168.1.5","HostName":"PS5","Active":true}]""")
         assertEquals(1, huaweiHosts.size)
         assertEquals(DeviceCategory.CONSOLE, huaweiHosts.first().category)
 
-        val zteHosts = WeZteDriver.parseZteLanDevicesXml("<Instance><ParaName>MACAddress</ParaName><ParaValue>48:44:F7:11:22:33</ParaValue><ParaName>IPAddress</ParaName><ParaValue>192.168.1.8</ParaValue><ParaName>HostName</ParaName><ParaValue>SamsungTV</ParaValue></Instance>")
+        val zteHosts = WeZteDriver.parseZteLanDevicesXml("<Instance><ParaName>MacAddr</ParaName><ParaValue>48:44:F7:11:22:33</ParaValue><ParaName>IpAddr</ParaName><ParaValue>192.168.1.8</ParaValue><ParaName>AliasName</ParaName><ParaValue>SamsungTV</ParaValue></Instance>", isWifi = true)
         assertEquals(1, zteHosts.size)
         assertEquals(DeviceCategory.SMART_TV, zteHosts.first().category)
+        assertEquals("SamsungTV", zteHosts.first().hostname)
+
+        val tpLinkHosts = TpLinkDriver.parseTpLinkOnlineHosts("""{"hosts_info":{"online_host":[{"mac":"F0-18-98-11-22-33","ip":"192.168.0.105","hostname":"Mohamed-iPhone"}]}}""")
+        assertEquals(1, tpLinkHosts.size)
+        assertEquals("F0:18:98:11:22:33", tpLinkHosts.first().mac)
+        assertEquals("Mohamed-iPhone", tpLinkHosts.first().hostname)
 
         val openWrtHosts = OpenWrtDriver.parseDhcpLeases("1700000000 f0:18:98:11:22:33 192.168.1.33 iPhone-Mohamed 01:f0")
         assertEquals(1, openWrtHosts.size)
@@ -202,5 +211,108 @@ class RouterControlEnginesTest {
         val (user, host) = PasskeyCredentialHelper.parseAccountId(id)
         assertEquals("admin", user)
         assertEquals("192.168.1.1", host)
+    }
+
+    @Test
+    fun privateLanHostValidation_acceptsOnlyRfc1918AndRejectsExternalHosts() {
+        assertTrue(isPrivateLanHost("192.168.1.1"))
+        assertTrue(isPrivateLanHost("10.0.0.1"))
+        assertTrue(isPrivateLanHost("172.16.0.1"))
+        assertTrue(isPrivateLanHost("172.31.255.254"))
+        assertTrue(isPrivateLanHost("localhost"))
+        assertFalse(isPrivateLanHost("172.32.0.1"))
+        assertFalse(isPrivateLanHost("192.168.1.1.evil.com"))
+        assertFalse(isPrivateLanHost("google.com"))
+        assertFalse(isPrivateLanHost(null))
+        assertFalse(isPrivateLanHost(""))
+    }
+
+    @Test
+    fun lanNameResolver_parsesMdnsNbnsSsdpSamsungAndChromecast() {
+        // 1. mDNS reverse PTR query builder
+        val query = LanNameResolver.buildReversePtrDnsQuery("192.168.1.25")
+        assertNotNull(query)
+        assertTrue(query!!.size > 20)
+
+        // Build a synthetic mDNS PTR response answering "Mohameds-iPhone.local"
+        val ptrResp = byteArrayOf(
+            0x00, 0x00, 0x84.toByte(), 0x00, // ID, Flags (Response)
+            0x00, 0x00, 0x00, 0x01,          // QD=0, AN=1
+            0x00, 0x00, 0x00, 0x00,          // NS=0, AR=0
+            0x00,                            // Empty root owner name
+            0x00, 0x0C, 0x00, 0x01,          // Type PTR, Class IN
+            0x00, 0x00, 0x00, 0x78,          // TTL
+            0x00, 0x17,                      // RDLENGTH = 23
+            15, 'M'.code.toByte(), 'o'.code.toByte(), 'h'.code.toByte(), 'a'.code.toByte(),
+            'm'.code.toByte(), 'e'.code.toByte(), 'd'.code.toByte(), 's'.code.toByte(),
+            '-'.code.toByte(), 'i'.code.toByte(), 'P'.code.toByte(), 'h'.code.toByte(),
+            'o'.code.toByte(), 'n'.code.toByte(), 'e'.code.toByte(),
+            5, 'l'.code.toByte(), 'o'.code.toByte(), 'c'.code.toByte(), 'a'.code.toByte(), 'l'.code.toByte(),
+            0x00
+        )
+        assertEquals("Mohameds-iPhone", LanNameResolver.parsePtrResponseHostname(ptrResp, ptrResp.size))
+
+        // 2. NetBIOS NBNS Node Status response (hostname + real MAC)
+        val nbns = ByteArray(57 + 18 + 6)
+        nbns[56] = 1 // 1 name entry
+        val pcName = "DESKTOP-MADA   ".toByteArray(Charsets.US_ASCII)
+        System.arraycopy(pcName, 0, nbns, 57, 15)
+        nbns[57 + 15] = 0x00 // Workstation suffix
+        nbns[57 + 16] = 0x04 // Unique (non-group)
+        nbns[57 + 17] = 0x00
+        val macBytes = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0x11, 0x22, 0x33)
+        System.arraycopy(macBytes, 0, nbns, 57 + 18, 6)
+        val parsedNbns = LanNameResolver.parseNbnsNodeStatusResponse(nbns, nbns.size)
+        assertNotNull(parsedNbns)
+        assertEquals("DESKTOP-MADA", parsedNbns!!.hostname)
+        assertEquals("AA:BB:CC:11:22:33", parsedNbns.realMac)
+
+        // 3. SSDP XML parser
+        val ssdpXml = "<root><device><friendlyName>Living Room LG TV</friendlyName><manufacturer>LG Electronics</manufacturer><modelName>OLED55C3</modelName></device></root>"
+        val parsedSsdp = LanNameResolver.parseSsdpXml(ssdpXml)
+        assertNotNull(parsedSsdp)
+        assertEquals("Living Room LG TV", parsedSsdp!!.hostname)
+        assertEquals(DeviceCategory.SMART_TV, parsedSsdp.categoryHint)
+
+        // 4. Samsung Smart TV JSON parser
+        val samsung = LanNameResolver.parseSamsungTvInfo("""{"name":"[TV] Samsung QLED","device":{"wifiMac":"48:44:F7:AA:BB:CC"}}""")
+        assertNotNull(samsung)
+        assertEquals("[TV] Samsung QLED", samsung!!.hostname)
+        assertEquals("48:44:F7:AA:BB:CC", samsung.realMac)
+
+        // 5. Chromecast JSON parser
+        val cast = LanNameResolver.parseChromecastInfo("""{"name":"Bedroom TV","mac_address":"54:60:09:11:22:33"}""")
+        assertNotNull(cast)
+        assertEquals("Bedroom TV", cast!!.hostname)
+        assertEquals("54:60:09:11:22:33", cast.realMac)
+    }
+
+    @Test
+    fun huaweiHg8145v5OntParsers_unescapeHexAndExtractDevicesAndTokens() {
+        // UTF-8 BOM + random token from /asp/GetRandCount.asp
+        assertEquals("a1b2c3d4e5f60718293a4b5c6d7e8f90", WeHuaweiDriver.cleanOntToken("\uFEFFa1b2c3d4e5f60718293a4b5c6d7e8f90\r\n"))
+
+        // hwonttoken extraction from /html/ssmp/reset/reset.asp
+        val resetHtml = """<input type="hidden" name="onttoken" id="hwonttoken" value="9f8e7d6c5b4a3210fedcba9876543210">"""
+        assertEquals("9f8e7d6c5b4a3210fedcba9876543210", WeHuaweiDriver.extractOntPageToken(resetHtml))
+
+        // Hex-escaped USERDevice() array from /html/bbsp/common/GetLanUserDevInfo.asp
+        val ontAsp = """
+            var UserDevices = new Array(
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.1","192.168.100.5","48\x3a44\x3aF7\x3a11\x3a22\x3a33","SSID\x2d5","802.11","WIFI","Online","2026\x2d12\x2d27","1","Samsung\x2dTV\x2dLiving","TV",""),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.2","192.168.100.8","F0\x3a18\x3a98\x3aAA\x3aBB\x3aCC","SSID\x2d1","802.11","WIFI","Online","2026\x2d12\x2d27","1","Mohamed\x2diPhone","Phone",""),
+                null
+            );
+        """.trimIndent()
+        val parsed = WeHuaweiDriver.parseHuaweiOntUserDevices(ontAsp)
+        assertEquals(2, parsed.size)
+        assertEquals("48:44:F7:11:22:33", parsed[0].mac)
+        assertEquals("Samsung-TV-Living", parsed[0].hostname)
+        assertEquals("5 GHz", parsed[0].band)
+        assertEquals(DeviceCategory.SMART_TV, parsed[0].category)
+
+        assertEquals("F0:18:98:AA:BB:CC", parsed[1].mac)
+        assertEquals("Mohamed-iPhone", parsed[1].hostname)
+        assertEquals("Apple", parsed[1].vendor)
     }
 }

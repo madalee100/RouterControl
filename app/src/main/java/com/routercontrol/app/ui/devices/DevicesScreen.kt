@@ -222,7 +222,12 @@ fun DevicesScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${dev.mac} • ${dev.band}",
+                            text = if (dev.mac.startsWith("02:A1:", ignoreCase = true)) {
+                                if (isArabic) "الـ MAC مخفي بواسطة Android • ${dev.band}"
+                                else "MAC hidden by Android • ${dev.band}"
+                            } else {
+                                "${dev.mac} • ${dev.band}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

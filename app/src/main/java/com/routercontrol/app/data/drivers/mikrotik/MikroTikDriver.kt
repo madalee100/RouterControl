@@ -112,9 +112,15 @@ class MikroTikDriver(
             val req = authedRequest(credentials, "/rest/system/reboot")
                 .post("{}".toRequestBody("application/json".toMediaType())).build()
             client.newCall(req).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, "MikroTik rebooting")
+                if (resp.isSuccessful) {
+                    DriverActionResult(true, "MikroTik rebooting")
+                } else {
+                    DriverActionResult(false, "MikroTik reboot failed (HTTP ${resp.code}) — opening WebFig", fallbackRequired = true)
+                }
             }
-        }.getOrElse { DriverActionResult(false, it.message ?: "MikroTik reboot failed") }
+        }.getOrElse {
+            DriverActionResult(false, "${it.message ?: "MikroTik reboot failed"} — opening WebFig", fallbackRequired = true)
+        }
     }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {

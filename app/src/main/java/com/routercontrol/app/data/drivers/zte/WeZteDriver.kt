@@ -48,13 +48,30 @@ class WeZteDriver(
     )
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url("${baseUrl.trimEnd('/')}/").build()
+        val base = baseUrl.trimEnd('/')
+        val rootMatched = runCatching {
+            val req = Request.Builder().url("$base/").build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty().lowercase()
+                val server = resp.header("Server").orEmpty().lowercase()
                 body.contains("zxhn") || body.contains("h168n") || body.contains("h188a") ||
-                    body.contains("h108n") || body.contains("zte") || body.contains("login_entry.lua")
+                    body.contains("h108n") || body.contains("h288a") || body.contains("h3600") ||
+                    body.contains("f660") || body.contains("f670") || body.contains("zte") ||
+                    body.contains("login_entry") || body.contains("getpage.gch") ||
+                    body.contains("template.gch") || body.contains("frm_username") ||
+                    body.contains("_sessiontoken") || body.contains("common_page/login") ||
+                    server.contains("mini web server") || server.contains("zte")
             }
+        }.getOrDefault(false)
+        if (rootMatched) return@withContext true
+
+        // Secondary definitive ZTE Lua firmware probe (WE H168N V3.5 / H188A / H288A)
+        runCatching {
+            client.newCall(Request.Builder().url("$base/?_type=loginData&_tag=login_token").build())
+                .execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    resp.isSuccessful && body.contains("<ajax_response_xml_root>", ignoreCase = true)
+                }
         }.getOrDefault(false)
     }
 
@@ -77,14 +94,19 @@ class WeZteDriver(
 
             val req = Request.Builder()
                 .url("$base/?_type=loginData&_tag=login_entry")
+                .header("Referer", "$base/")
+                .header("X-Requested-With", "XMLHttpRequest")
                 .post(form)
                 .build()
 
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                sessionToken = Regex("""_sessionTOKEN\s*=\s*["']([^"']+)""")
-                    .find(body)?.groupValues?.getOrNull(1) ?: sessionToken
-                if (resp.isSuccessful && !body.contains("login_error", ignoreCase = true)) {
+                extractSessionToken(body)?.let { sessionToken = it }
+                val loginFailed = body.contains("login_error", ignoreCase = true) ||
+                    body.contains("\"login_need_refresh\":1") ||
+                    body.contains("\"loginErrMsg\"") && !body.contains("\"loginErrMsg\":\"\"")
+                if (resp.isSuccessful && !loginFailed) {
+                    refreshSessionToken(base, "devmgr_restartmgr_lua.lua")
                     DriverActionResult(true, "Logged in to ZTE ZXHN router")
                 } else {
                     DriverActionResult(false, "ZTE authentication failed (HTTP ${resp.code})")
@@ -95,18 +117,35 @@ class WeZteDriver(
 
     override suspend fun getConnectedDevices(credentials: RouterCredentials): List<ClientDevice> = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val xmlDevices = runCatching {
-            val req = Request.Builder()
-                .url("$base/?_type=menuData&_tag=accessdev_landev_lua.lua")
-                .build()
-            client.newCall(req).execute().use { parseZteLanDevicesXml(it.body?.string().orEmpty()) }
-        }.getOrDefault(emptyList())
+        // Query Wi-Fi clients, wired LAN clients, and DHCP lease table on ZTE Lua firmware
+        val tags = listOf(
+            "accessdev_wlandev_lua.lua",
+            "accessdev_landev_lua.lua",
+            "localnet_lan_dhcps_lua.lua"
+        )
+        val combined = LinkedHashMap<String, ClientDevice>()
+        for (tag in tags) {
+            val parsed = runCatching {
+                val req = Request.Builder()
+                    .url("$base/?_type=menuData&_tag=$tag")
+                    .header("Referer", "$base/")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .build()
+                client.newCall(req).execute().use { parseZteLanDevicesXml(it.body?.string().orEmpty(), isWifi = tag.contains("wlan")) }
+            }.getOrDefault(emptyList())
+            parsed.forEach { dev ->
+                val existing = combined[dev.mac]
+                if (existing == null || (existing.hostname.isBlank() && dev.hostname.isNotBlank())) {
+                    combined[dev.mac] = dev
+                }
+            }
+        }
 
-        if (xmlDevices.isNotEmpty()) return@withContext xmlDevices
+        if (combined.isNotEmpty()) return@withContext combined.values.toList()
 
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
         val subnet = hostIp.substringBeforeLast('.', "192.168.1")
-        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 64)
+        lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 
     override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
@@ -140,18 +179,72 @@ class WeZteDriver(
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
         runCatching {
             val base = credentials.baseUrl.trimEnd('/')
+            if (credentials.password.isNotBlank()) {
+                val auth = login(credentials)
+                if (!auth.success) {
+                    return@runCatching DriverActionResult(
+                        success = false,
+                        message = "${auth.message} — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
+            }
+            refreshSessionToken(base, "devmgr_restartmgr_lua.lua")
             val form = FormBody.Builder()
                 .add("IF_ACTION", "devrestart")
                 .add("_sessionTOKEN", sessionToken)
                 .build()
             val req = Request.Builder()
                 .url("$base/?_type=menuData&_tag=devmgr_restartmgr_lua.lua")
+                .header("Referer", "$base/")
+                .header("X-Requested-With", "XMLHttpRequest")
                 .post(form)
                 .build()
             client.newCall(req).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, "ZTE reboot command sent")
+                val body = resp.body?.string().orEmpty()
+                val rejected = !resp.isSuccessful ||
+                    body.contains("login_entry", ignoreCase = true) ||
+                    body.contains("IF_ERRORSTR>SUCC", ignoreCase = true).not() &&
+                    body.contains("IF_ERRORSTR", ignoreCase = true)
+                if (!rejected) {
+                    DriverActionResult(true, "ZTE reboot command sent")
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "ZTE reboot rejected (HTTP ${resp.code}) — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
             }
-        }.getOrElse { DriverActionResult(false, it.message ?: "ZTE reboot failed") }
+        }.getOrElse {
+            DriverActionResult(
+                success = false,
+                message = "${it.message ?: "ZTE reboot failed"} — opening router admin WebView",
+                fallbackRequired = true
+            )
+        }
+    }
+
+    private fun refreshSessionToken(base: String, tag: String) {
+        runCatching {
+            client.newCall(Request.Builder().url("$base/?_type=menuView&_tag=$tag").build())
+                .execute().use { resp ->
+                    extractSessionToken(resp.body?.string().orEmpty())?.let { sessionToken = it }
+                }
+        }
+    }
+
+    private fun extractSessionToken(body: String): String? {
+        val patterns = listOf(
+            Regex("""_sessionTOKEN\s*=\s*["']([^"']+)"""),
+            Regex("""_sessionTmpToken\s*=\s*["']([^"']+)"""),
+            Regex("""name=["']_sessionTOKEN["']\s+value=["']([^"']+)""")
+        )
+        for (regex in patterns) {
+            val match = regex.find(body)?.groupValues?.getOrNull(1)
+            if (!match.isNullOrBlank()) return match
+        }
+        return null
     }
 
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
@@ -160,8 +253,21 @@ class WeZteDriver(
         BandwidthSnapshot(pingMs = ping, jitterMs = 2)
     }
 
-    override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot =
-        RouterConfigSnapshot(modelName = "ZTE ZXHN WE Gateway", firmwareVersion = "V3.5")
+    override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot = withContext(Dispatchers.IO) {
+        val base = credentials.baseUrl.trimEnd('/')
+        val statusXml = runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("$base/?_type=menuData&_tag=devmgr_statusmgr_lua.lua")
+                    .header("Referer", "$base/")
+                    .build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+
+        val model = extractPara(statusXml, "ModelName")?.takeIf { it.isNotBlank() } ?: "ZTE ZXHN WE Gateway"
+        val fw = extractPara(statusXml, "SoftwareVer")?.takeIf { it.isNotBlank() } ?: "V3.5"
+        RouterConfigSnapshot(modelName = model, firmwareVersion = fw)
+    }
 
     override suspend fun setWifiEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
         withContext(Dispatchers.IO) {
@@ -236,14 +342,27 @@ class WeZteDriver(
     }
 
     companion object {
-        fun parseZteLanDevicesXml(xml: String): List<ClientDevice> {
+        fun parseZteLanDevicesXml(xml: String, isWifi: Boolean = false): List<ClientDevice> {
             if (xml.isBlank()) return emptyList()
             val instances = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL).findAll(xml)
             return instances.mapNotNull { match ->
                 val block = match.groupValues[1]
-                val mac = extractPara(block, "MACAddress") ?: return@mapNotNull null
-                val ip = extractPara(block, "IPAddress") ?: "0.0.0.0"
-                val name = extractPara(block, "HostName").orEmpty()
+                val mac = (extractPara(block, "MACAddress")
+                    ?: extractPara(block, "MacAddr")
+                    ?: extractPara(block, "MACAddr"))
+                    ?.trim()
+                    ?.takeIf { it.length >= 12 }
+                    ?: return@mapNotNull null
+                val ip = (extractPara(block, "IPAddress")
+                    ?: extractPara(block, "IpAddr")
+                    ?: extractPara(block, "IPAddr"))
+                    ?.trim()
+                    ?.ifBlank { "0.0.0.0" }
+                    ?: "0.0.0.0"
+                val name = (extractPara(block, "HostName")
+                    ?: extractPara(block, "AliasName")
+                    ?: extractPara(block, "DevName")
+                    ?: "").trim()
                 val vendorMatch = OuiVendorDatabase.lookup(mac, name)
                 ClientDevice(
                     mac = mac.uppercase(),
@@ -251,6 +370,7 @@ class WeZteDriver(
                     hostname = name,
                     vendor = vendorMatch.vendor,
                     category = vendorMatch.defaultCategory,
+                    band = if (isWifi) "Wi-Fi" else "LAN / Wi-Fi",
                     isOnline = true
                 )
             }.toList()
