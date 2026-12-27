@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
@@ -41,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +68,8 @@ import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
+import com.routercontrol.app.domain.parental.AdultContentShieldState
+import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.ui.components.BentoGlassCard
 import com.routercontrol.app.ui.components.HealthScoreRing
 import com.routercontrol.app.ui.components.LiveSpeedWaveform
@@ -89,6 +93,8 @@ fun DashboardScreen(
     smartMode: SmartModeState,
     guestWifi: GuestWifiState,
     quota: QuotaState,
+    adultShield: AdultContentShieldState,
+    onToggleAdultShield: (Boolean, FamilyShieldProvider) -> Unit,
     onRefresh: () -> Unit,
     onRebootRouter: () -> Unit,
     onSelectSmartMode: (SmartModeType) -> Unit,
@@ -381,6 +387,71 @@ fun DashboardScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        // 5.5 Adult Content Blocker (1-Tap Family Shield) Bento Card
+        BentoGlassCard(accentGlow = if (adultShield.isEnabled) AuraEmeraldSafe else null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = if (adultShield.isEnabled) AuraEmeraldSafe else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.adult_shield_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = stringResource(R.string.adult_shield_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = adultShield.isEnabled,
+                    onCheckedChange = { enabled -> onToggleAdultShield(enabled, adultShield.provider) }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FamilyShieldProvider.entries.forEach { provider ->
+                    FilterChip(
+                        selected = adultShield.provider == provider,
+                        onClick = { onToggleAdultShield(true, provider) },
+                        label = {
+                            Text(
+                                if (isArabic) provider.displayNameAr.substringBefore(" (")
+                                else provider.displayNameEn.substringBefore(" (")
+                            )
+                        }
+                    )
+                }
+            }
+            if (adultShield.isEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                SignalBadgePill(
+                    text = "DNS ${adultShield.activePrimaryDns} / ${adultShield.activeSecondaryDns}",
+                    color = AuraEmeraldSafe
+                )
+            }
         }
 
         // 6. Quick Actions Bento Hub (Reboot, Timed Guest Wi-Fi, Schedules, Alexa/Google, Toolkit, Timeline)

@@ -212,6 +212,29 @@ class WeZteDriver(
         priorityMac: String?
     ): DriverActionResult = DriverActionResult(true, "ZTE QoS / Guard active for $mode")
 
+    override suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = credentials.baseUrl.trimEnd('/')
+            val form = FormBody.Builder()
+                .add("IF_ACTION", "Apply")
+                .add("DNSServer1", primaryDns)
+                .add("DNSServer2", secondaryDns)
+                .add("_sessionTOKEN", sessionToken)
+                .build()
+            client.newCall(
+                Request.Builder().url("$base/?_type=menuData&_tag=localnet_lan_dhcps_lua.lua").post(form).build()
+            ).execute().use { resp ->
+                DriverActionResult(resp.isSuccessful, "ZTE DNS set to $primaryDns / $secondaryDns", fallbackRequired = !resp.isSuccessful)
+            }
+        }.getOrElse {
+            DriverActionResult(false, "Set ZTE DNS to $primaryDns / $secondaryDns", fallbackRequired = true)
+        }
+    }
+
     companion object {
         fun parseZteLanDevicesXml(xml: String): List<ClientDevice> {
             if (xml.isBlank()) return emptyList()

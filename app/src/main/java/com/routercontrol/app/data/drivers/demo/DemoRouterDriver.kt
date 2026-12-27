@@ -42,6 +42,8 @@ class DemoRouterDriver : RouterDriver {
     private var wifiEnabled = true
     private var guestEnabled = false
     private var activeMode = SmartModeType.NORMAL
+    private var dnsPrimary = "197.199.253.253"
+    private var dnsSecondary = "197.199.253.243"
     private var tick = 0
     private var totalRxBytes = 112_400_000_000L
 
@@ -218,8 +220,8 @@ class DemoRouterDriver : RouterDriver {
             upnpEnabled = true,
             remoteManagementEnabled = false,
             usingDefaultAdminPassword = false,
-            currentDnsPrimary = "197.199.253.253", // ISP DNS so Audit recommends Cloudflare/AdGuard
-            currentDnsSecondary = "197.199.253.243",
+            currentDnsPrimary = dnsPrimary,
+            currentDnsSecondary = dnsSecondary,
             wifiChannel24 = 6,
             wifiChannel5 = 36,
             wifiEnabled = wifiEnabled,
@@ -260,5 +262,15 @@ class DemoRouterDriver : RouterDriver {
     ): DriverActionResult {
         activeMode = mode
         return DriverActionResult(true, "Demo QoS switched to $mode")
+    }
+
+    override suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult {
+        dnsPrimary = primaryDns
+        dnsSecondary = secondaryDns
+        return DriverActionResult(true, "Demo Router DNS updated to $primaryDns / $secondaryDns")
     }
 }

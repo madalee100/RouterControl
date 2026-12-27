@@ -165,6 +165,7 @@ private fun RouterControlRootScaffold(
     val smartMode by repo.smartMode.collectAsState()
     val guestWifi by repo.guestWifi.collectAsState()
     val quota by repo.quota.collectAsState()
+    val adultShield by repo.adultShield.collectAsState()
     val profile by repo.activeProfile.collectAsState()
     val schedules by repo.schedules.collectAsState(initial = emptyList())
     val timeline by repo.timeline.collectAsState(initial = emptyList())
@@ -215,6 +216,10 @@ private fun RouterControlRootScaffold(
                     smartMode = smartMode,
                     guestWifi = guestWifi,
                     quota = quota,
+                    adultShield = adultShield,
+                    onToggleAdultShield = { enabled, provider ->
+                        scope.launch { repo.setAdultContentShield(enabled, provider) }
+                    },
                     onRefresh = { scope.launch { repo.refreshAll() } },
                     onRebootRouter = { scope.launch { repo.rebootMainRouter() } },
                     onSelectSmartMode = { mode -> scope.launch { repo.activateSmartMode(mode) } },

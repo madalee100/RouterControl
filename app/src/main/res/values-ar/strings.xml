@@ -87,6 +87,8 @@
     <string name="parental_groups">مجموعات الأطفال والمذاكرة</string>
     <string name="pause_group">إيقاف المجموعة</string>
     <string name="resume_group">استئناف المجموعة</string>
+    <string name="adult_shield_title">حجب محتوى البالغين (درع العائلة)</string>
+    <string name="adult_shield_subtitle">حجب المواقع الإباحية وتفعيل البحث الآمن على جميع الأجهزة عبر Family DNS</string>
 
     <!-- نقاط الوصول ومستشار المكان -->
     <string name="aps_title">نقاط الوصول (Access Points)</string>

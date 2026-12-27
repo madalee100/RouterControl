@@ -39,7 +39,7 @@
 - **Offline Alexa & Google Home Support:** Local-only **Google Assistant App Actions** (`shortcuts.xml`) and an embedded **Alexa Local Smart Bridge** (SSDP/UPnP Hue emulator) supporting the main router, every Access Point, Guest Wi-Fi, and all 4 Smart Modes.
 - **Opt-In Remote Control (From Work / 4G-5G):** Disabled by default; optionally switch automatically between Local LAN and Remote access via WireGuard/Tailscale VPN, HTTPS-only DDNS, or Home Hub Relay Mode.
 - **Monthly Quota Tracker:** Track home broadband data caps (e.g., 140/250/400 GB), forecast exhaustion date, alert at 75%/90%, and rank top consuming devices.
-- **Parental Device Groups & Family Safe DNS:** Group kids' devices for one-tap pause/schedules + one-tap Cloudflare/AdGuard Family DNS presets.
+- **1-Tap Adult Content Blocker (Family Shield) & Parental Groups:** Group kids' devices for one-tap pause/schedules + one-tap Adult Content & SafeSearch blocking across all home devices via AdGuard Family (`94.140.14.15`), Cloudflare Family (`1.1.1.3`), CleanBrowsing Family, or OpenDNS FamilyShield (also controllable via Alexa voice).
 - **Pro Offline Network Toolkit:** Wake-on-LAN (WoL), Ping, Traceroute, Port Scanner, and Local Speed Test.
 - **Security Timeline & Encrypted Backup/Restore:** Chronological network event log + password-protected AES-256-GCM config backup/restore.
 - **2027 Home Screen Widgets & Quick Settings Tiles:** Jetpack Glance Bento widgets + Quick Settings tiles for instant Game Mode, Guest Wi-Fi, or Reboot.

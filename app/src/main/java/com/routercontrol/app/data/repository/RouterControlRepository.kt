@@ -55,6 +55,9 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.modes.SmartModesEngine
 import com.routercontrol.app.domain.monitor.AnomalyDetector
+import com.routercontrol.app.domain.parental.AdultContentShieldEngine
+import com.routercontrol.app.domain.parental.AdultContentShieldState
+import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
 import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
 import com.routercontrol.app.domain.toolkit.PingStats
@@ -125,6 +128,10 @@ class RouterControlRepository(
     private val _quota = MutableStateFlow(QuotaState())
     val quota: StateFlow<QuotaState> = _quota.asStateFlow()
 
+    private val adultShieldEngine = AdultContentShieldEngine()
+    private val _adultShield = MutableStateFlow(AdultContentShieldState())
+    val adultShield: StateFlow<AdultContentShieldState> = _adultShield.asStateFlow()
+
     private val _alexaBridgeEnabled = MutableStateFlow(false)
     val alexaBridgeEnabled: StateFlow<Boolean> = _alexaBridgeEnabled.asStateFlow()
 
@@ -180,6 +187,11 @@ class RouterControlRepository(
             renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1
         )
         _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
+        val savedShieldOn = prefs[KEY_ADULT_SHIELD_ON] ?: false
+        val savedProvider = runCatching {
+            FamilyShieldProvider.valueOf(prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.ADGUARD_FAMILY.name)
+        }.getOrDefault(FamilyShieldProvider.ADGUARD_FAMILY)
+        _adultShield.value = adultShieldEngine.buildState(savedShieldOn, savedProvider, appliedNatively = true)
 
         val savedProfile = db.routerProfileDao().getActive()
         if (savedProfile != null) {
@@ -828,6 +840,33 @@ class RouterControlRepository(
         }
     }
 
+    suspend fun setAdultContentShield(enabled: Boolean, provider: FamilyShieldProvider = _adultShield.value.provider) {
+        val (primaryDns, secondaryDns) = adultShieldEngine.resolveDnsPair(enabled, provider)
+        val profile = _activeProfile.value
+        val driver = driverRegistry.getDriver(profile.driverType)
+        val res = driver.setDnsServers(
+            buildCredentials(profile, _networkStatus.value.ssid, true),
+            primaryDns,
+            secondaryDns
+        )
+        val newState = adultShieldEngine.buildState(enabled, provider, appliedNatively = res.success)
+        _adultShield.value = newState
+        context.appPrefs.edit {
+            it[KEY_ADULT_SHIELD_ON] = enabled
+            it[KEY_ADULT_SHIELD_PROVIDER] = provider.name
+        }
+        logEvent(
+            category = "Family Shield",
+            titleEn = if (enabled) "Adult Content Blocker ON (${provider.primaryDns})" else "Adult Content Blocker OFF",
+            titleAr = if (enabled) "تم تفعيل حجب محتوى البالغين (${provider.primaryDns})" else "تم إيقاف حجب محتوى البالغين",
+            detailEn = newState.statusNoteEn,
+            detailAr = newState.statusNoteAr,
+            severity = if (enabled) AuditSeverity.PASS else AuditSeverity.INFO
+        )
+        postBanner(newState.statusNoteEn)
+        refreshAll()
+    }
+
     suspend fun sendWakeOnLan(mac: String): Result<Unit> {
         val res = toolkit.sendWakeOnLan(mac)
         postBanner(if (res.isSuccess) "Wake-on-LAN packet sent to $mac" else "WoL failed: ${res.exceptionOrNull()?.message}")
@@ -879,6 +918,7 @@ class RouterControlRepository(
                 if (turnOn) startGuestWifi(_guestWifi.value.ssid, _guestWifi.value.password, 120, true, 15)
                 else disableGuestWifi()
             }
+            "TOGGLE_ADULT_SHIELD" -> setAdultContentShield(turnOn)
             "SMART_MODE" -> {
                 val mode = if (turnOn) {
                     runCatching { SmartModeType.valueOf(sw.targetId.orEmpty()) }.getOrDefault(SmartModeType.NORMAL)
@@ -956,6 +996,8 @@ class RouterControlRepository(
         private val KEY_QUOTA_CAP = doublePreferencesKey("quota_cap_gb")
         private val KEY_QUOTA_RENEWAL = intPreferencesKey("quota_renewal_day")
         private val KEY_ALEXA_BRIDGE = booleanPreferencesKey("alexa_bridge_enabled")
+        private val KEY_ADULT_SHIELD_ON = booleanPreferencesKey("adult_shield_enabled")
+        private val KEY_ADULT_SHIELD_PROVIDER = stringPreferencesKey("adult_shield_provider")
     }
 }
 

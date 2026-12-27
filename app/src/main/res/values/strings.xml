@@ -87,6 +87,8 @@
     <string name="parental_groups">Parental Groups</string>
     <string name="pause_group">Pause Group</string>
     <string name="resume_group">Resume Group</string>
+    <string name="adult_shield_title">Adult Content Blocker</string>
+    <string name="adult_shield_subtitle">Block adult sites &amp; enforce SafeSearch across all devices via Family DNS</string>
 
     <!-- Access Points & Placement Advisor -->
     <string name="aps_title">Access Points &amp; Mesh</string>

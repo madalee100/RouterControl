@@ -5,6 +5,17 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-27
+
+### Added
+- **1-Tap Adult Content Blocker (Family Shield)** on the main Dashboard with instant toggle & 4 trusted zero-account Family DNS providers:
+  - **AdGuard Family (`94.140.14.15` / `94.140.15.16`)** — Adult block + Ad block + SafeSearch enforcement.
+  - **Cloudflare Family (`1.1.1.3` / `1.0.0.3`)** — Fastest global Adult + Malware block.
+  - **CleanBrowsing Family (`185.228.168.168` / `185.228.169.168`)** — Strict Adult + SafeSearch filter.
+  - **OpenDNS FamilyShield (`208.67.222.123` / `208.67.220.123`)**.
+- Added `setDnsServers()` support across `RouterDriver` implementations (WE Huawei, WE ZTE, OpenWrt, MikroTik, Demo) with graceful manual DNS guidance fallback.
+- Exposed **"Family Shield"** switch inside the offline **Alexa Local Smart Bridge**.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

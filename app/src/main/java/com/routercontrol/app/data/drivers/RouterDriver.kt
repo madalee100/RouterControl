@@ -58,4 +58,14 @@ interface RouterDriver {
         mode: SmartModeType,
         priorityMac: String?
     ): DriverActionResult
+
+    suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Manual DNS setup required ($primaryDns / $secondaryDns)",
+        fallbackRequired = true
+    )
 }

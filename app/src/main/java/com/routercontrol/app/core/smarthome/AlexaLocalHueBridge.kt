@@ -219,7 +219,8 @@ class AlexaLocalHueBridge(
                 VirtualSmartSwitch("4", "Game Mode", activeMode == SmartModeType.GAME, "SMART_MODE", SmartModeType.GAME.name),
                 VirtualSmartSwitch("5", "Streaming Mode", activeMode == SmartModeType.STREAMING, "SMART_MODE", SmartModeType.STREAMING.name),
                 VirtualSmartSwitch("6", "Downloading Mode", activeMode == SmartModeType.DOWNLOADING, "SMART_MODE", SmartModeType.DOWNLOADING.name),
-                VirtualSmartSwitch("7", "Browsing Mode", activeMode == SmartModeType.BROWSING, "SMART_MODE", SmartModeType.BROWSING.name)
+                VirtualSmartSwitch("7", "Browsing Mode", activeMode == SmartModeType.BROWSING, "SMART_MODE", SmartModeType.BROWSING.name),
+                VirtualSmartSwitch("8", "Family Shield", false, "TOGGLE_ADULT_SHIELD")
             )
             var nextId = 10
             accessPoints.forEach { ap ->

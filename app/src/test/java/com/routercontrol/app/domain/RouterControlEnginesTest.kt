@@ -25,6 +25,8 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.VdslLineStats
 import com.routercontrol.app.domain.modes.SmartModesEngine
 import com.routercontrol.app.domain.monitor.AnomalyDetector
+import com.routercontrol.app.domain.parental.AdultContentShieldEngine
+import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
 import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
 import org.junit.Assert.assertEquals
@@ -170,5 +172,25 @@ class RouterControlEnginesTest {
         val openWrtHosts = OpenWrtDriver.parseDhcpLeases("1700000000 f0:18:98:11:22:33 192.168.1.33 iPhone-Mohamed 01:f0")
         assertEquals(1, openWrtHosts.size)
         assertEquals("Apple", OuiVendorDatabase.lookup("F0:18:98:11:22:33").vendor)
+    }
+
+    @Test
+    fun adultContentShield_resolvesFamilyDnsAndRestoresStandardDns() {
+        val shield = AdultContentShieldEngine()
+        val (pOn, sOn) = shield.resolveDnsPair(true, FamilyShieldProvider.ADGUARD_FAMILY)
+        assertEquals("94.140.14.15", pOn)
+        assertEquals("94.140.15.16", sOn)
+
+        val (pCf, sCf) = shield.resolveDnsPair(true, FamilyShieldProvider.CLOUDFLARE_FAMILY)
+        assertEquals("1.1.1.3", pCf)
+        assertEquals("1.0.0.3", sCf)
+
+        val (pOff, sOff) = shield.resolveDnsPair(false, FamilyShieldProvider.ADGUARD_FAMILY)
+        assertEquals("1.1.1.1", pOff)
+        assertEquals("1.0.0.1", sOff)
+
+        val state = shield.buildState(true, FamilyShieldProvider.CLEANBROWSING_FAMILY, appliedNatively = true)
+        assertTrue(state.isEnabled)
+        assertEquals("185.228.168.168", state.activePrimaryDns)
     }
 }

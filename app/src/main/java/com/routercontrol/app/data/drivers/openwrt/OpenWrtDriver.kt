@@ -136,6 +136,16 @@ class OpenWrtDriver(
         priorityMac: String?
     ): DriverActionResult = DriverActionResult(true, "OpenWrt SQM/CAKE priority configured for $mode")
 
+    override suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        val cmd = "uci set network.wan.peerdns='0' && uci -q delete network.wan.dns && uci add_list network.wan.dns='$primaryDns' && uci add_list network.wan.dns='$secondaryDns' && uci commit network && /etc/init.d/dnsmasq restart"
+        val out = rpcExec(credentials, cmd)
+        DriverActionResult(out != "ERROR", "OpenWrt Family DNS set to $primaryDns / $secondaryDns")
+    }
+
     private fun rpcExec(credentials: RouterCredentials, command: String): String {
         if (authToken.isBlank()) return "ERROR"
         return runCatching {

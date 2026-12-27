@@ -143,6 +143,21 @@ class MikroTikDriver(
         priorityMac: String?
     ): DriverActionResult = DriverActionResult(true, "MikroTik Simple Queue priority applied for $mode")
 
+    override suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = """{"servers":"$primaryDns,$secondaryDns","allow-remote-requests":"yes"}"""
+            val req = authedRequest(credentials, "/rest/ip/dns/set")
+                .post(body.toRequestBody("application/json".toMediaType())).build()
+            client.newCall(req).execute().use { resp ->
+                DriverActionResult(resp.isSuccessful, "MikroTik DNS set to $primaryDns / $secondaryDns")
+            }
+        }.getOrElse { DriverActionResult(false, "MikroTik DNS update failed", fallbackRequired = true) }
+    }
+
     private fun authedRequest(credentials: RouterCredentials, path: String): Request.Builder {
         val auth = Credentials.basic(credentials.username, credentials.password)
         return Request.Builder()

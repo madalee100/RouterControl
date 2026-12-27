@@ -214,6 +214,31 @@ class WeHuaweiDriver(
         message = "Applied Huawei QoS / Bandwidth Guard profile for $mode"
     )
 
+    override suspend fun setDnsServers(
+        credentials: RouterCredentials,
+        primaryDns: String,
+        secondaryDns: String
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = credentials.baseUrl.trimEnd('/')
+            fetchCsrf(base)
+            val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"DNSServers":"$primaryDns,$secondaryDns","UseStaticDNS":1}}"""
+            val req = Request.Builder()
+                .url("$base/api/ntwk/LanDhcp")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                DriverActionResult(
+                    success = resp.isSuccessful,
+                    message = "Huawei DNS set to $primaryDns / $secondaryDns",
+                    fallbackRequired = !resp.isSuccessful
+                )
+            }
+        }.getOrElse {
+            DriverActionResult(false, "Set Huawei DNS to $primaryDns / $secondaryDns", fallbackRequired = true)
+        }
+    }
+
     private fun fetchCsrf(baseUrl: String) {
         runCatching {
             val req = Request.Builder().url("$baseUrl/").build()
