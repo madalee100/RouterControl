@@ -677,9 +677,16 @@ class RouterControlRepository(
 
     suspend fun pauseDevice(mac: String, durationMinutes: Int?): DriverActionResult {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
+        if (OfflineLanScanner.isSyntheticMac(normMac)) {
+            val msg = "Real MAC address unavailable for this device — save router admin credentials in Settings and refresh devices first."
+            postBanner(msg)
+            return DriverActionResult(false, msg, fallbackRequired = false)
+        }
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        if (profile.encryptedPassword.isNotBlank()) driver.login(creds)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
         val res = driver.blockDevice(creds, normMac)
         val blockedUntil = if (durationMinutes != null && durationMinutes > 0) {
             System.currentTimeMillis() + durationMinutes * 60_000L
@@ -715,8 +722,8 @@ class RouterControlRepository(
             openRouterAdminWebView(
                 titleEn = "Pause Device ($normMac)",
                 titleAr = "إيقاف الجهاز ($normMac)",
-                hintEn = "Your router requires applying MAC filter directly in its admin page. Tap Auto-Fill to sign in.",
-                hintAr = "راوترك يتطلب تطبيق حظر الـ MAC من لوحة التحكم. اضغط «ملء البيانات» لتسجيل الدخول."
+                hintEn = "${res.message.ifBlank { "Your router requires applying MAC filter directly in its admin page." }} Tap Auto-Fill to sign in.",
+                hintAr = "تعذّر تفعيل الحظر تلقائياً (${res.message.ifBlank { "تحقق من إعدادات MAC Filter" }}). اضغط «ملء البيانات» لتسجيل الدخول."
             )
         } else {
             postBanner(res.message)
@@ -726,9 +733,19 @@ class RouterControlRepository(
 
     suspend fun resumeDevice(mac: String, fromAutoTimer: Boolean = false): DriverActionResult {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
+        if (OfflineLanScanner.isSyntheticMac(normMac)) {
+            db.deviceDao().setBlockedWithTimer(normMac, blocked = false, blockedUntilMillis = null)
+            _devices.value = _devices.value.map {
+                if (it.mac.equals(normMac, true)) it.copy(isBlocked = false, blockedUntilMillis = null) else it
+            }
+            cancelAutoResume("dev_$normMac")
+            return DriverActionResult(true, "Cleared local pause state for $normMac")
+        }
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        if (profile.encryptedPassword.isNotBlank()) driver.login(creds)
+        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+            driver.login(creds)
+        }
         val res = driver.unblockDevice(creds, normMac)
         val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel
             ?: db.deviceDao().findByMac(normMac)?.let { it.customName.ifBlank { it.hostname.ifBlank { normMac } } }
@@ -756,8 +773,8 @@ class RouterControlRepository(
             openRouterAdminWebView(
                 titleEn = "Reconnect Device ($normMac)",
                 titleAr = "إعادة توصيل الجهاز ($normMac)",
-                hintEn = "Your router requires removing the MAC filter in its admin page. Tap Auto-Fill to sign in.",
-                hintAr = "راوترك يتطلب إزالة حظر الـ MAC من لوحة التحكم. اضغط «ملء البيانات» لتسجيل الدخول."
+                hintEn = "${res.message.ifBlank { "Your router requires removing the MAC filter in its admin page." }} Tap Auto-Fill to sign in.",
+                hintAr = "تعذّر إزالة الحظر تلقائياً (${res.message.ifBlank { "تحقق من إعدادات MAC Filter" }}). اضغط «ملء البيانات» لتسجيل الدخول."
             )
         } else if (!fromAutoTimer) {
             postBanner(res.message)

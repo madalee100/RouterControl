@@ -87,17 +87,24 @@ class OpenWrtDriver(
     }
 
     override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult = withContext(Dispatchers.IO) {
-        val cleanMac = mac.uppercase()
+        if (authToken.isBlank() && credentials.password.isNotBlank()) {
+            login(credentials)
+        }
+        val cleanMac = DeviceDeduplicator.normalizeMac(mac)
         val ruleName = "rc_block_${cleanMac.replace(":", "")}"
         val cmd = "uci set firewall.$ruleName=rule && uci set firewall.$ruleName.name='RouterControl Block $cleanMac' && uci set firewall.$ruleName.src='lan' && uci set firewall.$ruleName.dest='wan' && uci set firewall.$ruleName.src_mac='$cleanMac' && uci set firewall.$ruleName.target='REJECT' && uci commit firewall && /etc/init.d/firewall reload"
         val out = rpcExec(credentials, cmd)
-        DriverActionResult(out != "ERROR", "OpenWrt firewall rule added for $cleanMac")
+        DriverActionResult(out != "ERROR", "OpenWrt firewall rule added for $cleanMac", fallbackRequired = out == "ERROR")
     }
 
     override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult = withContext(Dispatchers.IO) {
-        val ruleName = "rc_block_${mac.uppercase().replace(":", "")}"
+        if (authToken.isBlank() && credentials.password.isNotBlank()) {
+            login(credentials)
+        }
+        val cleanMac = DeviceDeduplicator.normalizeMac(mac)
+        val ruleName = "rc_block_${cleanMac.replace(":", "")}"
         val out = rpcExec(credentials, "uci delete firewall.$ruleName && uci commit firewall && /etc/init.d/firewall reload")
-        DriverActionResult(out != "ERROR", "OpenWrt firewall rule removed for $mac")
+        DriverActionResult(out != "ERROR", "OpenWrt firewall rule removed for $cleanMac", fallbackRequired = out == "ERROR")
     }
 
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {

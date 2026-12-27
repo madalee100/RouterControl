@@ -103,11 +103,23 @@ class TpLinkDriver(
         lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 
-    override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
-        postDs(credentials, """{"hosts_info":{"set_block_flag":{"mac":"${mac.uppercase()}","is_blocked":"1"}},"method":"do"}""", "Blocked $mac")
+    override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        return postDs(
+            credentials,
+            """{"hosts_info":{"set_block_flag":{"mac":"$normMac","is_blocked":"1"}},"method":"do"}""",
+            "Blocked $normMac"
+        )
+    }
 
-    override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
-        postDs(credentials, """{"hosts_info":{"set_block_flag":{"mac":"${mac.uppercase()}","is_blocked":"0"}},"method":"do"}""", "Unblocked $mac")
+    override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        return postDs(
+            credentials,
+            """{"hosts_info":{"set_block_flag":{"mac":"$normMac","is_blocked":"0"}},"method":"do"}""",
+            "Unblocked $normMac"
+        )
+    }
 
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult {
         if (stok.isBlank() && credentials.password.isNotBlank()) {
@@ -153,6 +165,9 @@ class TpLinkDriver(
     private suspend fun postDs(credentials: RouterCredentials, payload: String, okMsg: String): DriverActionResult =
         withContext(Dispatchers.IO) {
             runCatching {
+                if (stok.isBlank() && credentials.password.isNotBlank()) {
+                    login(credentials)
+                }
                 val base = credentials.baseUrl.trimEnd('/')
                 val endpoint = if (stok.isNotBlank()) "$base/stok=$stok/ds" else "$base/ds"
                 val req = Request.Builder()
@@ -160,10 +175,17 @@ class TpLinkDriver(
                     .post(payload.toRequestBody("application/json".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    val errorCode = Regex(""""error_code"\s*:\s*(-?\d+)""").find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    val rejected = !resp.isSuccessful || (errorCode != null && errorCode != 0)
+                    if (!rejected) {
                         DriverActionResult(true, okMsg)
                     } else {
-                        DriverActionResult(false, "HTTP ${resp.code} — opening router admin WebView", fallbackRequired = true)
+                        DriverActionResult(
+                            success = false,
+                            message = "TP-Link rejected command (HTTP ${resp.code}${if (errorCode != null) ", code $errorCode" else ""}) — opening router admin WebView",
+                            fallbackRequired = true
+                        )
                     }
                 }
             }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link command failed", fallbackRequired = true) }

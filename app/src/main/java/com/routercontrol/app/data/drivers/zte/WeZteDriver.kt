@@ -158,17 +158,55 @@ class WeZteDriver(
     ): DriverActionResult = withContext(Dispatchers.IO) {
         runCatching {
             val base = credentials.baseUrl.trimEnd('/')
-            val form = FormBody.Builder()
+            val normalizedMac = DeviceDeduplicator.normalizeMac(mac)
+            if (sessionToken.isBlank() && credentials.password.isNotBlank()) {
+                val auth = login(credentials)
+                if (!auth.success) {
+                    return@runCatching DriverActionResult(
+                        success = false,
+                        message = "${auth.message} — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
+            }
+            refreshSessionToken(base, "wlan_macfilter_lua.lua")
+
+            val formBuilder = FormBody.Builder()
                 .add("IF_ACTION", if (block) "Apply" else "Delete")
-                .add("MacAddr", mac.uppercase())
+                .add("MACAddress", normalizedMac)
+                .add("MacAddr", normalizedMac)
                 .add("_sessionTOKEN", sessionToken)
-                .build()
+            if (block) {
+                formBuilder
+                    .add("_InstID", "-1")
+                    .add("Enable", "1")
+                    .add("Policy", "Discard")
+                    .add("FilterMode", "Discard")
+                    .add("Name", "RC_${normalizedMac.replace(":", "").takeLast(6)}")
+            }
+
             val req = Request.Builder()
                 .url("$base/?_type=menuData&_tag=wlan_macfilter_lua.lua")
-                .post(form)
+                .header("Referer", "$base/")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .post(formBuilder.build())
                 .build()
             client.newCall(req).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, if (block) "Blocked $mac on ZTE" else "Unblocked $mac on ZTE")
+                val body = resp.body?.string().orEmpty()
+                val rejected = !resp.isSuccessful ||
+                    body.contains("login_entry", ignoreCase = true) ||
+                    body.contains("login_error", ignoreCase = true) ||
+                    (body.contains("IF_ERRORSTR", ignoreCase = true) &&
+                        !body.contains("IF_ERRORSTR>SUCC", ignoreCase = true))
+                if (!rejected) {
+                    DriverActionResult(true, if (block) "Blocked $normalizedMac on ZTE" else "Reconnected $normalizedMac on ZTE")
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "ZTE MAC filter rejected (HTTP ${resp.code}) — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
             }
         }.getOrElse { DriverActionResult(false, it.message ?: "ZTE MAC filter failed", fallbackRequired = true) }
     }

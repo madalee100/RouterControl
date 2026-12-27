@@ -577,4 +577,59 @@ class RouterControlEnginesTest {
         )
         assertEquals(1f, reconnected.rebootProgress, 0.001f)
     }
+
+    @Test
+    fun huaweiOntMacFilterPageParser_extractsEnableFlagModeSsidsAndRules() {
+        val disabledWifiHtml = """
+            <script>
+            var enableFilter = '0';
+            var Mode = '0';
+            var SsidList = new Array(
+                new stSsidBandInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","2.4G"),
+                new stSsidBandInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","5G"),
+                null
+            );
+            var MacFilter = new Array(
+                new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.1","SSID-1","KidsTablet","48\x3a44\x3aF7\x3a11\x3a22\x3a33"),
+                null
+            );
+            </script>
+            <input type="hidden" name="onttoken" id="hwonttoken" value="abcdef0123456789abcdef0123456789">
+        """.trimIndent()
+
+        val state = WeHuaweiDriver.parseHuaweiOntMacFilterPage(disabledWifiHtml)
+        assertTrue(state.hasStateVars)
+        assertFalse(state.enabled)
+        assertFalse(state.isWhitelistMode)
+        assertEquals("0", state.modeRaw)
+        assertEquals("abcdef0123456789abcdef0123456789", state.token)
+        assertEquals(listOf("SSID-1", "SSID-5"), state.ssids)
+        assertEquals(1, state.entries.size)
+        assertEquals("48:44:F7:11:22:33", state.entries[0].mac)
+        assertEquals("SSID-1", state.entries[0].ssid)
+
+        // Wired/LAN macfilter.asp with 2-arg stMacFilter and whitelist detection
+        val lanWhitelistHtml = """
+            var enableFilter = '1';
+            var Mode = '1';
+            var MacFilter = new Array(
+                new stMacFilter("InternetGatewayDevice.X_HW_Security.MacFilter.1","04:17:b6:66:3a:85"),
+                null
+            );
+        """.trimIndent()
+        val lanState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(lanWhitelistHtml)
+        assertTrue(lanState.hasStateVars)
+        assertTrue(lanState.enabled)
+        assertTrue(lanState.isWhitelistMode)
+        assertEquals(1, lanState.entries.size)
+        assertEquals("04:17:B6:66:3A:85", lanState.entries[0].mac)
+        assertEquals("", lanState.entries[0].ssid)
+    }
+
+    @Test
+    fun huaweiVdslMacFilterParser_findsMatchingRouterControlRules() {
+        val vdslJson = """while(1); /*[{"ID":"7","RuleName":"rcblock-AABBCC112233","Enable":1,"Devices":[{"MACAddress":"AA:BB:CC:11:22:33"}]},{"ID":"9","RuleName":"OtherRule","Enable":1,"Devices":[{"MACAddress":"AA:BB:CC:11:22:33"}]}]*/"""
+        val ids = WeHuaweiDriver.parseHuaweiVdslMacFilterRuleIds(vdslJson, "aa-bb-cc-11-22-33")
+        assertEquals(listOf("7"), ids)
+    }
 }

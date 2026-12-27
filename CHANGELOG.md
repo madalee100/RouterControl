@@ -5,6 +5,19 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.6] - 2026-12-27
+
+### Fixed
+- **Device Pause Actually Cuts Internet (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `OpenWrtDriver`, `RouterControlRepository`):**
+  - **Huawei EchoLife ONT (`HG8145V5`, `EG8145V5`, `HG8245H`, `DN8245V-56`):**
+    - Fixed the root cause where `add.cgi` added a MAC rule while the router's global MAC filter switch (`WlanMacFilterRight` / `MacFilterRight`) remained OFF (`0`), causing paused devices to keep full internet access.
+    - Now explicitly enables the global MAC filter switch in Blacklist mode (`0`) while safely refusing to overwrite Whitelist (Allow-list) mode (`1`).
+    - Blocks across **all active Wi-Fi SSIDs** (both 2.4 GHz `SSID-1` and 5 GHz `SSID-5`, parsed dynamically from the router) with `x.Enable=1` and a fresh one-time `hwonttoken` per write, **and** applies the Layer-2 LAN/Bridge MAC filter (`macfilter.asp`) so wired Ethernet devices and clients behind external Access Points are cut off immediately too.
+    - Adds mandatory **read-back verification** after every block/unblock so the app never falsely displays "Paused" if the router rejected the rule or hit its rule limit; cleanly turns the filter switch back off when the last blocked device is resumed.
+    - Eliminates back-to-back double login on Huawei ONTs by checking session liveness before re-authenticating.
+  - **Huawei VDSL JSON (`HG630 V2`, `HG633`, `DG8045`):** Uses native `/api/ntwk/macfilter` rules with CSRF refresh, JSON error checking, and read-back verification.
+  - **WE ZTE (`H168N`, `H188A`, `H108N`) & TP-Link / OpenWrt:** Refreshes session tokens, sends required `Enable=1` / `Policy=Discard` / `MACAddress` fields, validates router error responses (`IF_ERRORSTR`, `error_code`), and guards against pausing placeholder synthetic MACs.
+
 ## [1.3.5] - 2026-12-27
 
 ### Fixed
