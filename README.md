@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.3` (Build `10` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.4` (Build `11` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.3`:**
-> - **Family Shield DNS Refresh for Already-Connected Devices (`AdultContentShieldEngine`, `RouterControlRepository`, `DashboardScreen`, `OpenWrtDriver`, `MikroTikDriver`):**
-> - Fixed satellite receivers, Smart TVs, and other already-connected devices staying stuck on stale Family Shield DNS after disabling or changing Family Shield.
-> - `setAdultContentShield` now auto-detects the router driver and re-authenticates before applying DNS changes, flushes router DNS cache / conntrack on MikroTik and OpenWrt, and immediately prompts with a 1-tap **Apply New DNS to All Devices (Reboot Router)** dialog & inline card action to clear all active DHCP DNS leases and NAT sessions.
-> - **Zero Duplicate Devices When IP Changes (`DeviceDeduplicator`, `OfflineLanScanner`, `RouterControlRepository`, All Drivers):**
+> **What's New in `v1.3.4`:**
+> - **Group Dropdown Picker (`DevicesScreen`, `RouterControlRepository`):**
+> - Pick an existing group from a clean dropdown menu (or quick chips) when editing any device — zero retyping — or choose **+ Create new group** whenever you need a new one. Empty saved groups stay persisted in the dropdown.
+> - **Timed Pause & Guaranteed Auto-Resume for Devices and Groups (`DeviceResumeWorker`, `RouterControlDatabase` v2, `WeHuaweiDriver`, `MikroTikDriver`):**
+> - Tap **Pause** on any individual device or group and choose **15 min / 30 min / 1h / 2h / 4h** or **Pause until I turn it back on**.
 <!-- AUTO-SYNC:END -->
 
 ---

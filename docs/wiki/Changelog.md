@@ -7,6 +7,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.4] - 2026-12-27
+
+### Added
+- **Group Dropdown Picker (`DevicesScreen`, `RouterControlRepository`):**
+  - Pick an existing group from a clean dropdown menu (or quick chips) when editing any device — zero retyping — or choose **+ Create new group** whenever you need a new one. Empty saved groups stay persisted in the dropdown.
+- **Timed Pause & Guaranteed Auto-Resume for Devices and Groups (`DeviceResumeWorker`, `RouterControlDatabase` v2, `WeHuaweiDriver`, `MikroTikDriver`):**
+  - Tap **Pause** on any individual device or group and choose **15 min / 30 min / 1h / 2h / 4h** or **Pause until I turn it back on**.
+  - Persists `blockedUntilMillis` in Room (with safe non-destructive `MIGRATION_1_2`) and schedules both an in-app coroutine timer and a background **`WorkManager` (`DeviceResumeWorker`)** job with automatic retry so devices reliably reconnect even if the app was closed or the phone briefly left Wi-Fi.
+  - Fixed Huawei EchoLife ONT (`HG8145V5`/`EG8145V5`) and MikroTik `unblockDevice` to actually delete the matching MAC filter / firewall drop rule (`del.cgi` / `DELETE /rest/ip/firewall/filter/{id}`), guaranteeing timed pauses reconnect on real hardware.
+- **Connect Alerts for Any Network (`AnomalyDetector`, `NotificationHelper`, `SettingsScreen`):**
+  - Instant notification whenever a device connects to **any** of your networks (main Wi-Fi, Guest Wi-Fi, or Access Points) or switches between them, with quick **Block** / **Trust** actions and simple Settings toggles for **Alert When Any Device Joins** and **Background Live Guard**.
+
+### Improved
+- **Simplified, Non-Technical Devices UI (`DevicesScreen`):**
+  - Plain-language device types, friendly status pills (`Online`, `New`, `Paused`, `25m left`), live countdown badges, auto-resume notes, and collapsible **More details** for IP, MAC, band, and Wake-on-LAN.
+
 ## [1.3.3] - 2026-12-27
 
 ### Fixed
