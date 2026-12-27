@@ -732,7 +732,7 @@ class RouterControlRepository(
             openRouterAdminWebView(
                 titleEn = "Pause Device ($normMac)",
                 titleAr = "إيقاف الجهاز ($normMac)",
-                hintEn = "${res.message.ifBlank { "Your router requires applying MAC filter directly in its admin page." }} Tap Auto-Fill to sign in.",
+                hintEn = "${res.message.ifBlank { "Your router requires applying MAC filter directly in its admin page" }.trimEnd('.')}. Tap Auto-Fill to sign in.",
                 hintAr = "تعذّر تفعيل الحظر تلقائياً (${res.message.ifBlank { "تحقق من إعدادات MAC Filter" }}). اضغط «ملء البيانات» لتسجيل الدخول."
             )
         } else {

@@ -624,6 +624,17 @@ class RouterControlEnginesTest {
         assertEquals(1, lanState.entries.size)
         assertEquals("04:17:B6:66:3A:85", lanState.entries[0].mac)
         assertEquals("", lanState.entries[0].ssid)
+
+        // Ensure unrelated JS assignments (e.g. mode = 1) never override var Mode = '0'
+        val jsNoiseHtml = """
+            var enableFilter = '0';
+            var Mode = '0';
+            function ChangeMode() { if (mode == 1) { FilterMode = 1; } }
+        """.trimIndent()
+        val noiseState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(jsNoiseHtml)
+        assertFalse(noiseState.enabled)
+        assertFalse(noiseState.isWhitelistMode)
+        assertEquals("0", noiseState.modeRaw)
     }
 
     @Test

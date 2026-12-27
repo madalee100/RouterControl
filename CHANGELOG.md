@@ -5,6 +5,13 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.8] - 2026-12-27
+
+### Fixed
+- **Huawei ONT Pause Device "Whitelist Mode" False Warning (`WeHuaweiDriver`):**
+  - Fixed an issue on WE Huawei ONT routers (`HG8145V5` / `DN8245V-56`) where the router's MAC filter is **OFF (`enableFilter = '0'`)** while its unused default policy is `Mode = '1'` (Whitelist), causing Pause Device to open the admin WebView instead of blocking directly.
+  - Now safely switches the unused policy to **Blacklist (`0`)** *before* enabling the filter (with an automatic rollback guard so an active Whitelist is never touched or enabled by accident), and tightens `var enableFilter` / `var Mode` parsing so unrelated JS expressions never falsely trigger Whitelist mode.
+
 ## [1.3.7] - 2026-12-27
 
 ### Improved

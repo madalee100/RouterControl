@@ -756,7 +756,57 @@ class WeHuaweiDriver(
         if (html.isBlank()) return OntFilterOutcome.UNAVAILABLE
         var state = parseHuaweiOntMacFilterPage(html)
         if (!state.hasStateVars && state.token.isBlank()) return OntFilterOutcome.UNAVAILABLE
-        if (state.isWhitelistMode) return OntFilterOutcome.WHITELIST_CONFLICT
+
+        // Only refuse if Whitelist (Allow-list) is CURRENTLY ACTIVE (enabled == true).
+        // On many WE Huawei ONTs, Mode defaults to '1' while the filter is OFF (enableFilter == '0').
+        if (state.enabled && state.isWhitelistMode) return OntFilterOutcome.WHITELIST_CONFLICT
+
+        // 0. If the filter is currently OFF and its unused policy is '1' (Whitelist), switch policy to Blacklist ('0') FIRST!
+        if (!state.enabled && state.isWhitelistMode) {
+            val policyToken = state.token.ifBlank { fetchOntPageToken(base, page) }
+            if (policyToken.isNotBlank()) {
+                postOntCgi(
+                    base = base,
+                    page = page,
+                    cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
+                    fields = listOf("x.$policyParam" to "0"),
+                    token = policyToken
+                )
+                html = fetchOntPageAuthenticated(base, page, credentials)
+                state = parseHuaweiOntMacFilterPage(html)
+            }
+            // Some firmwares only accept policy change together with enabling Right=1
+            if (state.isWhitelistMode) {
+                val combinedToken = state.token.ifBlank { fetchOntPageToken(base, page) }
+                if (combinedToken.isNotBlank()) {
+                    postOntCgi(
+                        base = base,
+                        page = page,
+                        cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
+                        fields = listOf("x.$policyParam" to "0", "x.$rightParam" to "1"),
+                        token = combinedToken
+                    )
+                    html = fetchOntPageAuthenticated(base, page, credentials)
+                    state = parseHuaweiOntMacFilterPage(html)
+                }
+            }
+            // Safety guard: never leave an accidentally enabled Whitelist filter turned on!
+            if (state.isWhitelistMode) {
+                if (state.enabled) {
+                    val rollbackToken = state.token.ifBlank { fetchOntPageToken(base, page) }
+                    if (rollbackToken.isNotBlank()) {
+                        postOntCgi(
+                            base = base,
+                            page = page,
+                            cgiAction = "set.cgi?x=InternetGatewayDevice.X_HW_Security",
+                            fields = listOf("x.$rightParam" to "0"),
+                            token = rollbackToken
+                        )
+                    }
+                }
+                return OntFilterOutcome.WHITELIST_CONFLICT
+            }
+        }
 
         // 1. Add missing MAC rule(s) using a fresh one-time hwonttoken for every POST
         if (isWifi) {
@@ -827,7 +877,7 @@ class WeHuaweiDriver(
         }
 
         // 2. Enable the global MAC filter switch (in Blacklist mode = 0) so the router actually enforces rules!
-        if (!state.enabled) {
+        if (!state.enabled && !state.isWhitelistMode) {
             val enableToken = state.token.ifBlank { fetchOntPageToken(base, page) }
             if (enableToken.isNotBlank()) {
                 val enableFields = if (state.modeRaw == "0") {
@@ -846,7 +896,7 @@ class WeHuaweiDriver(
                 state = parseHuaweiOntMacFilterPage(html)
 
                 // Retry with rightParam alone if combined set.cgi wasn't accepted
-                if (!state.enabled && enableFields.size > 1) {
+                if (!state.enabled && !state.isWhitelistMode && enableFields.size > 1) {
                     val retryToken = state.token.ifBlank { fetchOntPageToken(base, page) }
                     if (retryToken.isNotBlank()) {
                         postOntCgi(
@@ -863,9 +913,9 @@ class WeHuaweiDriver(
             }
         }
 
-        // 3. Ground-truth read-back verification: filter MUST be enabled AND MAC MUST be in the table
+        // 3. Ground-truth read-back verification: filter MUST be enabled in Blacklist mode AND MAC MUST be in the table
         val macSaved = state.entries.any { it.mac == normalizedMac }
-        return if (state.enabled && macSaved) OntFilterOutcome.APPLIED else OntFilterOutcome.FAILED
+        return if (state.enabled && !state.isWhitelistMode && macSaved) OntFilterOutcome.APPLIED else OntFilterOutcome.FAILED
     }
 
     private fun applyOntFilterUnblock(
@@ -1220,15 +1270,19 @@ class WeHuaweiDriver(
                 )
             }
 
-            val enableVal = Regex(
-                """\b(?:var\s+)?(?:enableFilter|(?:X_HW_)?WlanMacFilterRight|(?:X_HW_)?MacFilterRight|FilterEnable)\s*=\s*['"]?([01])['"]?""",
-                RegexOption.IGNORE_CASE
-            ).find(rawHtml)?.groupValues?.getOrNull(1)
+            val enableVal = Regex("""\bvar\s+enableFilter\s*=\s*['"]([01])['"]""")
+                .find(rawHtml)?.groupValues?.getOrNull(1)
+                ?: Regex(
+                    """\bvar\s+(?:enableFilter|(?:X_HW_)?WlanMacFilterRight|(?:X_HW_)?MacFilterRight|FilterEnable)\s*=\s*['"]([01])['"]""",
+                    RegexOption.IGNORE_CASE
+                ).find(rawHtml)?.groupValues?.getOrNull(1)
 
-            val modeVal = Regex(
-                """\b(?:var\s+)?(?:Mode|FilterMode|(?:X_HW_)?WlanMacFilterPolicy|(?:X_HW_)?MacFilterPolicy)\s*=\s*['"]?([01])['"]?""",
-                RegexOption.IGNORE_CASE
-            ).find(rawHtml)?.groupValues?.getOrNull(1).orEmpty()
+            val modeVal = Regex("""\bvar\s+Mode\s*=\s*['"]([01])['"]""")
+                .find(rawHtml)?.groupValues?.getOrNull(1)
+                ?: Regex(
+                    """\bvar\s+(?:FilterMode|(?:X_HW_)?WlanMacFilterPolicy|(?:X_HW_)?MacFilterPolicy)\s*=\s*['"]([01])['"]""",
+                    RegexOption.IGNORE_CASE
+                ).find(rawHtml)?.groupValues?.getOrNull(1).orEmpty()
 
             val entries = mutableListOf<OntMacFilterEntry>()
             val calls = Regex("""new\s+stMacFilter\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawHtml)
