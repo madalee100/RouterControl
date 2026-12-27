@@ -478,4 +478,76 @@ class RouterControlEnginesTest {
         assertEquals("1.1.1.1", toggledOff.activePrimaryDns)
         assertEquals("1.0.0.1", toggledOff.activeSecondaryDns)
     }
+
+    @Test
+    fun timedPause_calculatesRemainingMinutes_andDeduplicatorPreservesTimer() {
+        val now = 1_000_000L
+        val paused = ClientDevice(
+            mac = "AA:BB:CC:DD:EE:01",
+            ip = "192.168.1.30",
+            isBlocked = true,
+            blockedUntilMillis = now + 25 * 60_000L
+        )
+        assertTrue(paused.isTimedPause)
+        assertEquals(25, paused.remainingPauseMinutes(now))
+        assertEquals(0, paused.remainingPauseMinutes(now + 26 * 60_000L))
+
+        val duplicateUnblocked = ClientDevice(
+            mac = "aa-bb-cc-dd-ee-01",
+            ip = "192.168.1.45",
+            isBlocked = false,
+            isOnline = true
+        )
+        val merged = DeviceDeduplicator.deduplicate(listOf(paused, duplicateUnblocked))
+        assertEquals(1, merged.size)
+        assertTrue(merged[0].isBlocked)
+        assertEquals(now + 25 * 60_000L, merged[0].blockedUntilMillis)
+
+        // Permanent block overrides timed pause
+        val permBlocked = paused.copy(ip = "192.168.1.50", blockedUntilMillis = null)
+        val mergedPerm = DeviceDeduplicator.deduplicate(listOf(paused, permBlocked))
+        assertEquals(1, mergedPerm.size)
+        assertTrue(mergedPerm[0].isBlocked)
+        assertEquals(null, mergedPerm[0].blockedUntilMillis)
+    }
+
+    @Test
+    fun anomalyDetector_detectsNewlyConnectedDevicesAfterBaseline() {
+        val detector = AnomalyDetector()
+        val dev1 = ClientDevice(mac = "AA:00:00:00:00:01", ip = "192.168.1.10", isOnline = true, isTrusted = true)
+        val dev2 = ClientDevice(mac = "AA:00:00:00:00:02", ip = "192.168.1.11", isOnline = true, isTrusted = true)
+        val devBlocked = ClientDevice(mac = "AA:00:00:00:00:03", ip = "192.168.1.12", isOnline = true, isBlocked = true)
+
+        // First scan sets baseline -> no spam
+        assertTrue(detector.detectNewlyConnectedDevices(emptySet(), listOf(dev1, dev2), hasBaseline = false).isEmpty())
+
+        // Subsequent scan detects newly connected unblocked device only
+        val joined = detector.detectNewlyConnectedDevices(
+            previouslyOnlineMacs = setOf(dev1.mac),
+            currentDevices = listOf(dev1, dev2, devBlocked),
+            hasBaseline = true
+        )
+        assertEquals(1, joined.size)
+        assertEquals(dev2.mac, joined[0].mac)
+    }
+
+    @Test
+    fun huaweiOntMacFilterParser_findsMatchingDomainsForUnblock() {
+        val html = """
+            var MacFilter = new Array(
+                new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.1","SSID-1","aa:bb:cc:11:22:33"),
+                new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.2","SSID-5","DE:AD:BE:EF:00:01"),
+                new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.3","SSID-5","AA-BB-CC-11-22-33"),
+                null
+            );
+        """.trimIndent()
+        val domains = WeHuaweiDriver.parseHuaweiOntMacFilterDomains(html, "AA:BB:CC:11:22:33")
+        assertEquals(
+            listOf(
+                "InternetGatewayDevice.X_HW_Security.WLANMacFilter.1",
+                "InternetGatewayDevice.X_HW_Security.WLANMacFilter.3"
+            ),
+            domains
+        )
+    }
 }

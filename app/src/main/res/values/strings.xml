@@ -40,6 +40,10 @@
     <string name="notif_action_trust">Trust</string>
     <string name="notif_action_extend_30m">Extend +30m</string>
     <string name="notif_new_device_title">New Device Connected</string>
+    <string name="notif_device_connected_title">Device joined %1$s</string>
+    <string name="notif_device_connected_body">%1$s connected to %2$s (%3$s)</string>
+    <string name="notif_pause_ended_title">Internet Is Back On</string>
+    <string name="notif_pause_ended_body">%1$s pause timer finished and is now allowed online again.</string>
     <string name="notif_speed_spike_title">Abnormal Speed Detected</string>
     <string name="notif_reboot_done_title">Router Back Online</string>
     <string name="notif_guest_expiring_title">Guest Wi-Fi Ending Soon</string>

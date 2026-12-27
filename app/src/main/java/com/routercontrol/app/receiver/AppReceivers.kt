@@ -44,10 +44,14 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Re-initializes local schedules and offline database state after reboot or APK in-place update
+        // Re-initializes local schedules, timed pause timers, and offline database state after reboot or APK in-place update
         val app = context.applicationContext as? RouterControlApp ?: return
         CoroutineScope(Dispatchers.IO).launch {
-            app.container.repository.refreshAll()
+            runCatching {
+                app.container.repository.ensureInitializedForWorker()
+                app.container.repository.checkAndResumeExpiredPauses()
+                app.container.repository.refreshAll()
+            }
         }
     }
 }

@@ -74,10 +74,21 @@ data class ClientDevice(
     val band: String = "2.4 GHz",
     val connectedApBssid: String? = null,
     val parentalGroup: String? = null,
+    val blockedUntilMillis: Long? = null,
     val lastSeenMillis: Long = System.currentTimeMillis()
 ) {
     val displayLabel: String
         get() = customName.ifBlank { hostname.ifBlank { "$vendor ($ip)" } }
+
+    val isTimedPause: Boolean
+        get() = isBlocked && (blockedUntilMillis ?: 0L) > 0L
+
+    fun remainingPauseMinutes(nowMillis: Long = System.currentTimeMillis()): Int {
+        val until = blockedUntilMillis ?: return 0
+        if (!isBlocked || until <= nowMillis) return 0
+        val diffMs = until - nowMillis
+        return ((diffMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+    }
 
     val isGamingConsole: Boolean
         get() = category == DeviceCategory.CONSOLE ||

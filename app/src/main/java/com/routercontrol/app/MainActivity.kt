@@ -205,6 +205,10 @@ private fun RouterControlRootScaffold(
     val schedules by repo.schedules.collectAsState(initial = emptyList())
     val timeline by repo.timeline.collectAsState(initial = emptyList())
     val alexaBridgeEnabled by repo.alexaBridgeEnabled.collectAsState()
+    val liveGuardEnabled by repo.liveGuardEnabled.collectAsState()
+    val notifyAllConnections by repo.notifyAllConnections.collectAsState()
+    val savedGroups by repo.savedGroups.collectAsState()
+    val pausedGroups by repo.pausedGroups.collectAsState()
     val speedThreshold by repo.speedThresholdMbps.collectAsState()
     val banner by repo.lastActionBanner.collectAsState()
     val webViewRequest by repo.webViewFallbackRequest.collectAsState()
@@ -288,11 +292,15 @@ private fun RouterControlRootScaffold(
 
                 "devices" -> DevicesScreen(
                     devices = devices,
-                    onToggleBlock = { mac, block -> scope.launch { repo.toggleBlockDevice(mac, block) } },
+                    savedGroups = savedGroups,
+                    pausedGroups = pausedGroups,
+                    onPauseDevice = { mac, mins -> scope.launch { repo.pauseDevice(mac, mins) } },
+                    onResumeDevice = { mac -> scope.launch { repo.resumeDevice(mac) } },
                     onTrustDevice = { mac -> scope.launch { repo.trustDevice(mac) } },
                     onRenameDevice = { mac, name -> scope.launch { repo.renameDevice(mac, name) } },
                     onAssignParentalGroup = { mac, grp -> scope.launch { repo.assignParentalGroup(mac, grp) } },
-                    onToggleParentalGroup = { grp, pause -> scope.launch { repo.toggleParentalGroup(grp, pause) } },
+                    onPauseGroup = { grp, mins -> scope.launch { repo.pauseParentalGroup(grp, mins) } },
+                    onResumeGroup = { grp -> scope.launch { repo.resumeParentalGroup(grp) } },
                     onWakeOnLan = { mac -> scope.launch { repo.sendWakeOnLan(mac) } }
                 )
 
@@ -325,6 +333,8 @@ private fun RouterControlRootScaffold(
                     isRouterAuthenticated = status.isRouterAuthenticated,
                     themeMode = themeMode,
                     biometricEnabled = biometricEnabled,
+                    notifyAllConnections = notifyAllConnections,
+                    liveGuardEnabled = liveGuardEnabled,
                     speedThresholdMbps = speedThreshold,
                     quota = quota,
                     updater = repo.updater,
@@ -335,6 +345,8 @@ private fun RouterControlRootScaffold(
                     onOpenRouterAdmin = { repo.openRouterAdminWebView() },
                     onThemeChange = { mode -> scope.launch { repo.setThemeMode(mode) } },
                     onBiometricChange = { enabled -> scope.launch { repo.setBiometricLock(enabled) } },
+                    onNotifyAllConnectionsChange = { enabled -> scope.launch { repo.setNotifyAllConnections(enabled) } },
+                    onLiveGuardChange = { enabled -> scope.launch { repo.setLiveGuardEnabled(enabled) } },
                     onSpeedThresholdChange = { mbps -> scope.launch { repo.setSpeedThreshold(mbps) } },
                     onQuotaChange = { cap, day -> scope.launch { repo.updateQuotaSettings(cap, day) } },
                     onExportBackup = { pass -> repo.exportEncryptedBackup(pass) },

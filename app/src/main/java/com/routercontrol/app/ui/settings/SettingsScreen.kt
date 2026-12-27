@@ -72,6 +72,8 @@ fun SettingsScreen(
     isRouterAuthenticated: Boolean,
     themeMode: AppThemeMode,
     biometricEnabled: Boolean,
+    notifyAllConnections: Boolean = true,
+    liveGuardEnabled: Boolean = false,
     speedThresholdMbps: Double,
     quota: QuotaState,
     updater: GitHubReleaseUpdater,
@@ -80,6 +82,8 @@ fun SettingsScreen(
     onOpenRouterAdmin: () -> Unit,
     onThemeChange: (AppThemeMode) -> Unit,
     onBiometricChange: (Boolean) -> Unit,
+    onNotifyAllConnectionsChange: (Boolean) -> Unit = {},
+    onLiveGuardChange: (Boolean) -> Unit = {},
     onSpeedThresholdChange: (Double) -> Unit,
     onQuotaChange: (Double, Int) -> Unit,
     onExportBackup: suspend (String) -> String,
@@ -343,8 +347,56 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Abnormal Speed Alert Threshold & Monthly Quota Cap
+        // 4. Alerts, Background Guard & Monthly Quota Cap
         BentoGlassCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isArabic) "تنبيه عند اتصال أي جهاز" else "Alert When Any Device Joins",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = if (isArabic) {
+                            "يصلك إشعار فور اتصال أي جهاز بأي شبكة من شبكاتك"
+                        } else {
+                            "Get notified whenever a device connects to any of your networks"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(checked = notifyAllConnections, onCheckedChange = onNotifyAllConnectionsChange)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isArabic) "مراقبة الشبكة في الخلفية" else "Background Live Guard",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = if (isArabic) {
+                            "استمرار الإشعارات ومتابعة الأجهزة حتى والتطبيق مغلق"
+                        } else {
+                            "Keep checking connections and timers even when the app is closed"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(checked = liveGuardEnabled, onCheckedChange = onLiveGuardChange)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = if (isArabic) {
                     "حد تنبيه السرعة غير الطبيعية: ${thresholdSlider.toInt()} Mbps"

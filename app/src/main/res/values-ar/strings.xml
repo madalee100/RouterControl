@@ -37,6 +37,10 @@
     <string name="notif_action_trust">موثوق</string>
     <string name="notif_action_extend_30m">تمديد 30 د</string>
     <string name="notif_new_device_title">اتصال جهاز جديد بالشبكة</string>
+    <string name="notif_device_connected_title">جهاز اتصل بشبكة %1$s</string>
+    <string name="notif_device_connected_body">%1$s اتصل بشبكة %2$s (%3$s)</string>
+    <string name="notif_pause_ended_title">تم إعادة تشغيل الإنترنت</string>
+    <string name="notif_pause_ended_body">انتهى وقت الإيقاف المؤقت لـ %1$s وعاد للاتصال الآن.</string>
     <string name="notif_speed_spike_title">سحب سرعة غير طبيعي</string>
     <string name="notif_reboot_done_title">الراوتر عاد للعمل</string>
     <string name="notif_guest_expiring_title">شبكة الضيوف ستنتهي قريباً</string>

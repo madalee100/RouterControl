@@ -118,6 +118,70 @@ class NotificationHelper(private val context: Context) {
         safeNotify(2000 + (mac.hashCode() and 0x0FFF), notification)
     }
 
+    fun notifyDeviceConnected(
+        mac: String,
+        deviceName: String,
+        ip: String,
+        networkName: String,
+        isTrusted: Boolean
+    ) {
+        if (!hasNotificationPermission()) return
+        ensureChannelsCreated()
+
+        val netLabel = networkName.ifBlank { "Wi-Fi" }
+        val openIntent = PendingIntent.getActivity(
+            context,
+            mac.hashCode() + 3,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val blockIntent = PendingIntent.getBroadcast(
+            context,
+            mac.hashCode() + 4,
+            Intent(context, NotificationActionReceiver::class.java).apply {
+                action = ACTION_BLOCK_DEVICE
+                putExtra(EXTRA_MAC, mac)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_SECURITY)
+            .setSmallIcon(if (isTrusted) android.R.drawable.stat_sys_data_bluetooth else android.R.drawable.ic_dialog_alert)
+            .setContentTitle(context.getString(R.string.notif_device_connected_title, netLabel))
+            .setContentText(context.getString(R.string.notif_device_connected_body, deviceName, netLabel, ip))
+            .setPriority(if (isTrusted) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .addAction(0, context.getString(R.string.notif_action_block), blockIntent)
+
+        if (!isTrusted) {
+            val trustIntent = PendingIntent.getBroadcast(
+                context,
+                mac.hashCode() + 5,
+                Intent(context, NotificationActionReceiver::class.java).apply {
+                    action = ACTION_TRUST_DEVICE
+                    putExtra(EXTRA_MAC, mac)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, context.getString(R.string.notif_action_trust), trustIntent)
+        }
+
+        safeNotify(2500 + (mac.hashCode() and 0x0FFF), builder.build())
+    }
+
+    fun notifyPauseEnded(label: String, idSeed: String) {
+        if (!hasNotificationPermission()) return
+        ensureChannelsCreated()
+        val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(context.getString(R.string.notif_pause_ended_title))
+            .setContentText(context.getString(R.string.notif_pause_ended_body, label))
+            .setAutoCancel(true)
+            .build()
+        safeNotify(4500 + (idSeed.hashCode() and 0x0FFF), notification)
+    }
+
     fun notifyAbnormalSpeed(deviceName: String, mac: String, speedMbps: Double, thresholdMbps: Double) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()

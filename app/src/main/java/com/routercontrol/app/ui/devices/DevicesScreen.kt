@@ -3,6 +3,8 @@
  */
 package com.routercontrol.app.ui.devices
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,28 +21,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,21 +80,50 @@ import com.routercontrol.app.ui.theme.AuraCoralDanger
 import com.routercontrol.app.ui.theme.AuraEmeraldSafe
 import com.routercontrol.app.ui.theme.AuraVioletGaming
 import com.routercontrol.app.ui.theme.BrandCyanGlow
+import com.routercontrol.app.ui.theme.BrandElectricBlue
+import kotlinx.coroutines.delay
 import java.util.Locale
+
+private sealed interface PauseTarget {
+    data class Device(val device: ClientDevice) : PauseTarget
+    data class Group(val groupName: String, val memberCount: Int) : PauseTarget
+}
 
 @Composable
 fun DevicesScreen(
     devices: List<ClientDevice>,
-    onToggleBlock: (String, Boolean) -> Unit,
+    savedGroups: List<String> = emptyList(),
+    pausedGroups: Map<String, Long> = emptyMap(),
+    onPauseDevice: (String, Int?) -> Unit,
+    onResumeDevice: (String) -> Unit,
     onTrustDevice: (String) -> Unit,
     onRenameDevice: (String, String) -> Unit,
     onAssignParentalGroup: (String, String?) -> Unit,
-    onToggleParentalGroup: (String, Boolean) -> Unit,
+    onPauseGroup: (String, Int?) -> Unit,
+    onResumeGroup: (String) -> Unit,
     onWakeOnLan: (String) -> Unit
 ) {
     val isArabic = Locale.getDefault().language.startsWith("ar")
     var selectedFilter by remember { mutableStateOf("ALL") }
     var editingDevice by remember { mutableStateOf<ClientDevice?>(null) }
+    var pauseTarget by remember { mutableStateOf<PauseTarget?>(null) }
+    var expandedDetailsMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // Keep countdown badges accurate while the screen is open
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+
+    val allGroups = remember(devices, savedGroups, pausedGroups) {
+        (savedGroups +
+            pausedGroups.keys +
+            devices.mapNotNull { it.parentalGroup?.trim()?.takeIf { g -> g.isNotBlank() } })
+            .distinct()
+    }
 
     val filtered = remember(devices, selectedFilter) {
         when (selectedFilter) {
@@ -87,9 +134,8 @@ fun DevicesScreen(
         }
     }
 
-    val groups = remember(devices) {
-        devices.mapNotNull { it.parentalGroup?.takeIf { g -> g.isNotBlank() } }.distinct()
-    }
+    val pausedCount = remember(devices) { devices.count { it.isBlocked } }
+    val newCount = remember(devices) { devices.count { !it.isTrusted } }
 
     LazyColumn(
         modifier = Modifier
@@ -98,11 +144,22 @@ fun DevicesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.devices_title),
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (isArabic) "أجهزة البيت" else stringResource(R.string.devices_title),
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                Text(
+                    text = if (isArabic) {
+                        "تحكم في أي جهاز أو مجموعة بضغطة واحدة — إيقاف مؤقت أو تشغيل تلقائي"
+                    } else {
+                        "Pause any device or group with a timer — internet turns back on automatically."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -117,46 +174,135 @@ fun DevicesScreen(
                 FilterChip(
                     selected = selectedFilter == "ONLINE",
                     onClick = { selectedFilter = "ONLINE" },
-                    label = { Text(stringResource(R.string.filter_online)) }
+                    label = { Text(if (isArabic) "شغال الآن" else stringResource(R.string.filter_online)) }
                 )
                 FilterChip(
                     selected = selectedFilter == "BLOCKED",
                     onClick = { selectedFilter = "BLOCKED" },
-                    label = { Text(stringResource(R.string.filter_blocked)) }
+                    label = {
+                        Text(
+                            if (isArabic) "موقوف ($pausedCount)"
+                            else "Paused ($pausedCount)"
+                        )
+                    }
                 )
                 FilterChip(
                     selected = selectedFilter == "UNKNOWN",
                     onClick = { selectedFilter = "UNKNOWN" },
-                    label = { Text(stringResource(R.string.filter_unknown)) }
+                    label = {
+                        Text(
+                            if (isArabic) "جديد ($newCount)"
+                            else "New ($newCount)"
+                        )
+                    }
                 )
             }
         }
 
-        if (groups.isNotEmpty()) {
+        // Friendly Groups Management Card
+        if (allGroups.isNotEmpty()) {
             item {
                 BentoGlassCard(accentGlow = AuraAmberWarn) {
-                    Text(stringResource(R.string.parental_groups), style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    groups.forEach { groupName ->
-                        val count = devices.count { it.parentalGroup == groupName }
-                        val allPaused = devices.filter { it.parentalGroup == groupName }.all { it.isBlocked }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BentoIconBadge(
+                            icon = Icons.Rounded.Group,
+                            tint = AuraAmberWarn,
+                            containerSize = 36.dp,
+                            iconSize = 18.dp
+                        )
+                        Column {
+                            Text(
+                                text = if (isArabic) "مجموعات الأجهزة" else "Device Groups",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isArabic) {
+                                    "أوقف أو شغّل كل أجهزة المجموعة معاً بوقت محدد"
+                                } else {
+                                    "Pause or resume all devices in a group together"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    allGroups.forEachIndexed { idx, groupName ->
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                        }
+                        val members = devices.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
+                        val count = members.size
+                        val groupPauseUntil = pausedGroups[groupName]
+                        val allMembersBlocked = members.isNotEmpty() && members.all { it.isBlocked }
+                        val isGroupPaused = groupPauseUntil != null || allMembersBlocked
+                        val remainingMins = when {
+                            groupPauseUntil != null && groupPauseUntil > nowMillis ->
+                                (((groupPauseUntil - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                            allMembersBlocked -> members
+                                .mapNotNull { it.blockedUntilMillis }
+                                .filter { it > nowMillis }
+                                .maxOrNull()
+                                ?.let { (((it - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1) }
+                            else -> null
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("$groupName ($count)", fontWeight = FontWeight.SemiBold)
-                            Button(
-                                onClick = { onToggleParentalGroup(groupName, !allPaused) },
-                                contentPadding = CompactButtonPadding,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (allPaused) AuraEmeraldSafe else AuraAmberWarn
-                                )
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    if (allPaused) stringResource(R.string.resume_group)
-                                    else stringResource(R.string.pause_group)
+                                    text = "$groupName • ${if (isArabic) "$count جهاز" else "$count devices"}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Text(
+                                    text = when {
+                                        !isGroupPaused -> if (isArabic) "الإنترنت شغال عادي" else "Internet is ON"
+                                        remainingMins != null -> if (isArabic) {
+                                            "موقوف مؤقتاً • يرجع بعد ${formatMinutesAr(remainingMins)}"
+                                        } else {
+                                            "Paused • back on in ${formatMinutesEn(remainingMins)}"
+                                        }
+                                        else -> if (isArabic) "موقوف حتى تشغّله" else "Paused until resumed"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isGroupPaused) AuraAmberWarn else AuraEmeraldSafe
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (isGroupPaused) {
+                                Button(
+                                    onClick = { onResumeGroup(groupName) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = CompactButtonPadding,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AuraEmeraldSafe)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (isArabic) "تشغيل" else "Resume", maxLines = 1)
+                                }
+                            } else {
+                                Button(
+                                    onClick = { pauseTarget = PauseTarget.Group(groupName, count) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = CompactButtonPadding,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AuraAmberWarn)
+                                ) {
+                                    Icon(Icons.Rounded.PauseCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (isArabic) "إيقاف مؤقت" else "Pause", maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -164,8 +310,34 @@ fun DevicesScreen(
             }
         }
 
+        // Empty State when filter yields nothing
+        if (filtered.isEmpty()) {
+            item {
+                BentoGlassCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (isArabic) "لا توجد أجهزة في هذه القائمة حالياً" else "No devices in this view right now",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clean, Easy-to-Understand Device Cards
         items(filtered, key = { it.mac }) { dev ->
+            val isTimed = dev.isTimedPause && (dev.blockedUntilMillis ?: 0L) > nowMillis
+            val remMinutes = if (isTimed) dev.remainingPauseMinutes(nowMillis) else 0
+            val showDetails = dev.mac in expandedDetailsMacs
+
             val glow = when {
+                isTimed -> AuraAmberWarn
                 dev.isBlocked -> AuraCoralDanger
                 !dev.isTrusted -> AuraAmberWarn
                 dev.isGamingConsole -> AuraVioletGaming
@@ -181,6 +353,21 @@ fun DevicesScreen(
             }
             val iconTint = glow ?: BrandCyanGlow
 
+            val statusText = when {
+                isTimed -> if (isArabic) "باقي ${formatMinutesAr(remMinutes)}" else "${formatMinutesEn(remMinutes)} left"
+                dev.isBlocked -> if (isArabic) "موقوف" else "Paused"
+                !dev.isTrusted -> if (isArabic) "جهاز جديد" else "New"
+                dev.isOnline -> if (isArabic) "متصل" else "Online"
+                else -> if (isArabic) "غير متصل" else "Offline"
+            }
+            val statusColor = when {
+                isTimed -> AuraAmberWarn
+                dev.isBlocked -> AuraCoralDanger
+                !dev.isTrusted -> AuraAmberWarn
+                dev.isOnline -> AuraEmeraldSafe
+                else -> BrandElectricBlue
+            }
+
             BentoGlassCard(accentGlow = glow) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -189,8 +376,8 @@ fun DevicesScreen(
                     BentoIconBadge(
                         icon = categoryIcon,
                         tint = iconTint,
-                        containerSize = 40.dp,
-                        iconSize = 20.dp
+                        containerSize = 42.dp,
+                        iconSize = 22.dp
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -209,42 +396,46 @@ fun DevicesScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit",
+                                    contentDescription = if (isArabic) "تعديل" else "Edit",
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                         Text(
-                            text = "${dev.ip} • ${dev.vendor}",
+                            text = friendlyDeviceSubtitle(dev, isArabic),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (dev.mac.startsWith("02:A1:", ignoreCase = true)) {
-                                if (isArabic) "الـ MAC مخفي بواسطة Android • ${dev.band}"
-                                else "MAC hidden by Android • ${dev.band}"
-                            } else {
-                                "${dev.mac} • ${dev.band}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    SignalBadgePill(
-                        text = if (dev.isBlocked) {
-                            if (isArabic) "محظور" else "Blocked"
-                        } else if (!dev.isTrusted) {
-                            if (isArabic) "غريب" else "Unknown"
-                        } else {
-                            if (isArabic) "متصل" else "Online"
-                        },
-                        color = if (dev.isBlocked) AuraCoralDanger else if (!dev.isTrusted) AuraAmberWarn else AuraEmeraldSafe
-                    )
+                    SignalBadgePill(text = statusText, color = statusColor)
+                }
+
+                // Clear human-readable auto-resume message when paused
+                if (isTimed) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = AuraAmberWarn
+                        )
+                        Text(
+                            text = if (isArabic) {
+                                "الإنترنت هيرجع يشتغل تلقائياً بعد ${formatMinutesAr(remMinutes)}"
+                            } else {
+                                "Will automatically reconnect in ${formatMinutesEn(remMinutes)}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AuraAmberWarn
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -252,23 +443,38 @@ fun DevicesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = { onToggleBlock(dev.mac, !dev.isBlocked) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = CompactButtonPadding,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (dev.isBlocked) AuraEmeraldSafe else AuraCoralDanger
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (dev.isBlocked) stringResource(R.string.unblock_device)
-                            else stringResource(R.string.block_device),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (dev.isBlocked) {
+                        Button(
+                            onClick = { onResumeDevice(dev.mac) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = CompactButtonPadding,
+                            colors = ButtonDefaults.buttonColors(containerColor = AuraEmeraldSafe)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isArabic) "تشغيل الآن" else "Resume Now",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { pauseTarget = PauseTarget.Device(dev) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = CompactButtonPadding,
+                            colors = ButtonDefaults.buttonColors(containerColor = AuraCoralDanger)
+                        ) {
+                            Icon(Icons.Rounded.PauseCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isArabic) "إيقاف مؤقت" else "Pause",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (!dev.isTrusted) {
@@ -279,17 +485,98 @@ fun DevicesScreen(
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.trust_device), maxLines = 1)
+                            Text(if (isArabic) "موثوق" else "Trust", maxLines = 1)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onWakeOnLan(dev.mac) },
+                            onClick = { editingDevice = dev },
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = CompactButtonPadding
                         ) {
-                            Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("WoL", maxLines = 1)
+                            Text(
+                                text = dev.parentalGroup?.takeIf { it.isNotBlank() }
+                                    ?: if (isArabic) "مجموعة" else "Group",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Expandable technical details so the main card stays friendly for non-technical users
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            expandedDetailsMacs = if (showDetails) {
+                                expandedDetailsMacs - dev.mac
+                            } else {
+                                expandedDetailsMacs + dev.mac
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            if (showDetails) "إخفاء التفاصيل" else "تفاصيل أكثر"
+                        } else {
+                            if (showDetails) "Hide details" else "More details"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                AnimatedVisibility(visible = showDetails) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        Text(
+                            text = if (isArabic) "العنوان (IP): ${dev.ip}" else "IP Address: ${dev.ip}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (dev.mac.startsWith("02:A1:", ignoreCase = true)) {
+                                if (isArabic) "الـ MAC: مخفي بواسطة Android" else "MAC: Hidden by Android"
+                            } else {
+                                "MAC: ${dev.mac}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isArabic) "الاتصال: ${dev.band}" else "Connection: ${dev.band}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = { onWakeOnLan(dev.mac) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = CompactButtonPadding
+                        ) {
+                            Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isArabic) "تشغيل الجهاز عن بُعد (WoL)" else "Wake Device (WoL)",
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -299,42 +586,270 @@ fun DevicesScreen(
         item { Spacer(modifier = Modifier.height(104.dp)) }
     }
 
-    editingDevice?.let { dev ->
-        var nameInput by remember(dev.mac) { mutableStateOf(dev.customName.ifBlank { dev.hostname }) }
-        var groupInput by remember(dev.mac) { mutableStateOf(dev.parentalGroup.orEmpty()) }
+    // 1. Timed Pause Picker Dialog (works for both individual Device & whole Group)
+    pauseTarget?.let { target ->
+        val titleText = when (target) {
+            is PauseTarget.Device -> if (isArabic) {
+                "إيقاف «${target.device.displayLabel}»"
+            } else {
+                "Pause ${target.device.displayLabel}"
+            }
+            is PauseTarget.Group -> if (isArabic) {
+                "إيقاف مجموعة «${target.groupName}» (${target.memberCount})"
+            } else {
+                "Pause Group ${target.groupName} (${target.memberCount})"
+            }
+        }
+
+        val presets = listOf(
+            15 to (if (isArabic) "15 دقيقة" else "15 minutes"),
+            30 to (if (isArabic) "30 دقيقة" else "30 minutes"),
+            60 to (if (isArabic) "ساعة واحدة" else "1 hour"),
+            120 to (if (isArabic) "ساعتين" else "2 hours"),
+            240 to (if (isArabic) "4 ساعات" else "4 hours")
+        )
+
         AlertDialog(
-            onDismissRequest = { editingDevice = null },
-            title = { Text(if (isArabic) "تعديل بيانات الجهاز" else "Edit Device") },
+            onDismissRequest = { pauseTarget = null },
+            title = { Text(titleText) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = { nameInput = it },
-                        label = { Text(if (isArabic) "اسم مخصص" else "Custom Name") },
-                        singleLine = true
+                    Text(
+                        text = if (isArabic) {
+                            "اختار مدة الإيقاف — بعد ما الوقت يخلص هيرجع الإنترنت يشتغل تلقائياً:"
+                        } else {
+                            "Pick how long to pause — internet will automatically turn back on afterward:"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = groupInput,
-                        onValueChange = { groupInput = it },
-                        label = { Text(if (isArabic) "مجموعة الأطفال (مثل: Kids)" else "Parental Group (e.g. Kids)") },
-                        singleLine = true
-                    )
+                    presets.forEach { (mins, label) ->
+                        OutlinedButton(
+                            onClick = {
+                                when (target) {
+                                    is PauseTarget.Device -> onPauseDevice(target.device.mac, mins)
+                                    is PauseTarget.Group -> onPauseGroup(target.groupName, mins)
+                                }
+                                pauseTarget = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(label)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            when (target) {
+                                is PauseTarget.Device -> onPauseDevice(target.device.mac, null)
+                                is PauseTarget.Group -> onPauseGroup(target.groupName, null)
+                            }
+                            pauseTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraCoralDanger)
+                    ) {
+                        Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (isArabic) "إيقاف دائم حتى أشغّله بنفسي"
+                            else "Pause until I turn it back on"
+                        )
+                    }
                 }
             },
-            confirmButton = {
-                Button(onClick = {
-                    onRenameDevice(dev.mac, nameInput)
-                    onAssignParentalGroup(dev.mac, groupInput.ifBlank { null })
-                    editingDevice = null
-                }) {
-                    Text(stringResource(R.string.save))
-                }
-            },
+            confirmButton = {},
             dismissButton = {
-                OutlinedButton(onClick = { editingDevice = null }) {
+                TextButton(onClick = { pauseTarget = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
         )
     }
+
+    // 2. Edit Device & Group Dropdown Picker Dialog
+    editingDevice?.let { dev ->
+        EditDeviceDialog(
+            device = dev,
+            existingGroups = allGroups,
+            isArabic = isArabic,
+            onDismiss = { editingDevice = null },
+            onSave = { newName, groupName ->
+                onRenameDevice(dev.mac, newName)
+                onAssignParentalGroup(dev.mac, groupName)
+                editingDevice = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditDeviceDialog(
+    device: ClientDevice,
+    existingGroups: List<String>,
+    isArabic: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, String?) -> Unit
+) {
+    var nameInput by remember(device.mac) { mutableStateOf(device.customName.ifBlank { device.hostname }) }
+    var selectedGroup by remember(device.mac) { mutableStateOf(device.parentalGroup.orEmpty()) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var creatingNewGroup by remember { mutableStateOf(false) }
+    var newGroupInput by remember { mutableStateOf("") }
+
+    val noGroupLabel = if (isArabic) "بدون مجموعة" else "No group"
+    val createNewLabel = if (isArabic) "+ إنشاء مجموعة جديدة" else "+ Create new group"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isArabic) "تعديل اسم الجهاز والمجموعة" else "Edit Name & Group") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text(if (isArabic) "اسم سهل للجهاز" else "Friendly Device Name") },
+                    placeholder = { Text(if (isArabic) "مثال: موبايل أحمد" else "e.g. Kids Tablet") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                ExposedDropdownMenuBox(
+                    expanded = dropdownExpanded,
+                    onExpandedChange = { dropdownExpanded = !dropdownExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = when {
+                            creatingNewGroup -> createNewLabel
+                            selectedGroup.isBlank() -> noGroupLabel
+                            else -> selectedGroup
+                        },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(if (isArabic) "المجموعة" else "Group") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(noGroupLabel) },
+                            onClick = {
+                                creatingNewGroup = false
+                                selectedGroup = ""
+                                dropdownExpanded = false
+                            }
+                        )
+                        existingGroups.forEach { group ->
+                            DropdownMenuItem(
+                                text = { Text(group) },
+                                onClick = {
+                                    creatingNewGroup = false
+                                    selectedGroup = group
+                                    dropdownExpanded = false
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            text = { Text(createNewLabel, fontWeight = FontWeight.SemiBold) },
+                            onClick = {
+                                creatingNewGroup = true
+                                dropdownExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                if (creatingNewGroup) {
+                    OutlinedTextField(
+                        value = newGroupInput,
+                        onValueChange = { newGroupInput = it },
+                        label = { Text(if (isArabic) "اكتب اسم المجموعة الجديدة" else "New Group Name") },
+                        placeholder = { Text(if (isArabic) "مثال: أولادي أو الريسيفر" else "e.g. Kids or TVs") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+
+                if (existingGroups.isNotEmpty() && !creatingNewGroup) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        existingGroups.forEach { grp ->
+                            FilterChip(
+                                selected = selectedGroup.equals(grp, ignoreCase = true),
+                                onClick = { selectedGroup = grp },
+                                label = { Text(grp) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val finalGroup = if (creatingNewGroup) {
+                    newGroupInput.trim().ifBlank { null }
+                } else {
+                    selectedGroup.trim().ifBlank { null }
+                }
+                onSave(nameInput, finalGroup)
+            }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+private fun friendlyDeviceSubtitle(dev: ClientDevice, isArabic: Boolean): String {
+    val typeLabel = when (dev.category) {
+        DeviceCategory.PHONE -> if (isArabic) "تليفون" else "Phone"
+        DeviceCategory.LAPTOP -> if (isArabic) "كمبيوتر / لاب" else "Computer"
+        DeviceCategory.SMART_TV -> if (isArabic) "تلفزيون ذكي" else "Smart TV"
+        DeviceCategory.STREAMING_BOX -> if (isArabic) "ريسيفر / بث" else "TV Box / Receiver"
+        DeviceCategory.CONSOLE -> if (isArabic) "جهاز ألعاب" else "Game Console"
+        DeviceCategory.ACCESS_POINT -> if (isArabic) "مقوّي شبكة" else "Wi-Fi Extender"
+        DeviceCategory.PRINTER -> if (isArabic) "طابعة" else "Printer"
+        DeviceCategory.IOT -> if (isArabic) "جهاز ذكي" else "Smart Device"
+        else -> dev.vendor.takeIf { it.isNotBlank() && !it.equals("Unknown Vendor", true) && !it.equals("Unknown", true) }
+            ?: if (isArabic) "جهاز متصل" else "Connected Device"
+    }
+    val groupPart = dev.parentalGroup?.takeIf { it.isNotBlank() }?.let {
+        if (isArabic) " • مجموعة: $it" else " • $it"
+    }.orEmpty()
+    return "$typeLabel$groupPart"
+}
+
+private fun formatMinutesEn(minutes: Int): String = when {
+    minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60}h"
+    minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m"
+    else -> "${minutes}m"
+}
+
+private fun formatMinutesAr(minutes: Int): String = when {
+    minutes == 1 -> "دقيقة"
+    minutes == 2 -> "دقيقتين"
+    minutes == 60 -> "ساعة"
+    minutes == 120 -> "ساعتين"
+    minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60} ساعات"
+    minutes >= 60 -> "${minutes / 60} س و ${minutes % 60} د"
+    else -> "$minutes د"
 }

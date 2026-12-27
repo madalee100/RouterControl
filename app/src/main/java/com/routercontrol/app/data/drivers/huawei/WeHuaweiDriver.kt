@@ -562,16 +562,55 @@ class WeHuaweiDriver(
         val base = credentials.baseUrl.trimEnd('/')
         if (credentials.password.isNotBlank()) loginOnt(credentials)
         val page = "html/bbsp/wlanmacfilter/wlanmacfilter.asp"
-        val token = fetchOntPageToken(base, page)
-        if (token.isBlank() || !block) {
+        val pageHtml = runCatching {
+            val getReq = Request.Builder()
+                .url("$base/$page")
+                .header("Referer", "$base/index.asp")
+                .build()
+            client.newCall(getReq).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        val token = extractOntPageToken(pageHtml).ifBlank { fetchOntPageToken(base, page) }
+        if (token.isBlank()) {
             return@runCatching DriverActionResult(
                 success = false,
                 message = "Open Huawei ONT WebView to ${if (block) "block" else "unblock"} $mac",
                 fallbackRequired = true
             )
         }
+
+        val normalizedMac = DeviceDeduplicator.normalizeMac(mac)
+        if (!block) {
+            val matchingDomains = parseHuaweiOntMacFilterDomains(pageHtml, normalizedMac)
+            if (matchingDomains.isEmpty()) {
+                return@runCatching DriverActionResult(true, "Unblocked $normalizedMac on Huawei HG8145V5")
+            }
+            val formBuilder = FormBody.Builder()
+            matchingDomains.forEach { domain ->
+                formBuilder.add(domain, "")
+            }
+            formBuilder.add("x.X_HW_Token", token)
+            val delReq = Request.Builder()
+                .url("$base/html/bbsp/wlanmacfilter/del.cgi?RequestFile=$page")
+                .header("Referer", "$base/$page")
+                .post(formBuilder.build())
+                .build()
+            return@runCatching client.newCall(delReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful && !body.contains("login.cgi", ignoreCase = true)) {
+                    DriverActionResult(true, "Reconnected $normalizedMac on Huawei HG8145V5")
+                } else {
+                    DriverActionResult(false, "Open Huawei ONT WebView to unblock $normalizedMac", fallbackRequired = true)
+                }
+            }
+        }
+
+        // Avoid adding duplicate entries if the MAC is already filtered
+        if (parseHuaweiOntMacFilterDomains(pageHtml, normalizedMac).isNotEmpty()) {
+            return@runCatching DriverActionResult(true, "Blocked $normalizedMac on Huawei HG8145V5")
+        }
+
         val form = FormBody.Builder()
-            .add("x.SourceMACAddress", mac.uppercase())
+            .add("x.SourceMACAddress", normalizedMac)
             .add("x.SSIDName", "SSID-1")
             .add("x.X_HW_Token", token)
             .build()
@@ -583,9 +622,9 @@ class WeHuaweiDriver(
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful && !body.contains("login.cgi", ignoreCase = true)) {
-                DriverActionResult(true, "Blocked $mac on Huawei HG8145V5")
+                DriverActionResult(true, "Blocked $normalizedMac on Huawei HG8145V5")
             } else {
-                DriverActionResult(false, "Open Huawei ONT WebView to block $mac", fallbackRequired = true)
+                DriverActionResult(false, "Open Huawei ONT WebView to block $normalizedMac", fallbackRequired = true)
             }
         }
     }.getOrElse { DriverActionResult(false, "Open Huawei ONT WebView to manage MAC filter", fallbackRequired = true) }
@@ -742,6 +781,26 @@ class WeHuaweiDriver(
                 if (!found.isNullOrBlank()) return found
             }
             return ""
+        }
+
+        /**
+         * Parses Huawei EchoLife ONT `wlanmacfilter.asp` JS output to locate rule domains matching [targetMac]:
+         * `new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.1","SSID-1","AA:BB:CC:DD:EE:FF")`
+         */
+        fun parseHuaweiOntMacFilterDomains(rawHtml: String, targetMac: String): List<String> {
+            if (rawHtml.isBlank()) return emptyList()
+            val normTarget = DeviceDeduplicator.normalizeMac(targetMac)
+            val domains = mutableListOf<String>()
+            val calls = Regex("""new\s+stMacFilter\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawHtml)
+            for (call in calls) {
+                val args = extractQuotedJsArgs(call.groupValues[1])
+                val domain = args.firstOrNull { it.startsWith("InternetGatewayDevice", ignoreCase = true) } ?: continue
+                val macMatch = args.any { candidate ->
+                    DeviceDeduplicator.normalizeMac(candidate) == normTarget
+                }
+                if (macMatch) domains += domain
+            }
+            return domains.distinct()
         }
 
         /**

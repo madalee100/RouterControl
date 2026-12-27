@@ -110,8 +110,38 @@ class MikroTikDriver(
         }.getOrElse { DriverActionResult(false, it.message ?: "MikroTik block failed") }
     }
 
-    override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult =
-        DriverActionResult(true, "MikroTik block rule removal queued for $mac")
+    override suspend fun unblockDevice(credentials: RouterCredentials, mac: String): DriverActionResult = withContext(Dispatchers.IO) {
+        val cleanMac = DeviceDeduplicator.normalizeMac(mac)
+        runCatching {
+            val listReq = authedRequest(credentials, "/rest/ip/firewall/filter").get().build()
+            val body = client.newCall(listReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext DriverActionResult(false, "MikroTik unblock failed (HTTP ${resp.code})")
+                resp.body?.string().orEmpty()
+            }
+            val matchingIds = Regex("""\{[^{}]*\}""").findAll(body).mapNotNull { match ->
+                val obj = match.value
+                val matchesMac = obj.contains(cleanMac, ignoreCase = true)
+                val matchesComment = obj.contains("RouterControl Block", ignoreCase = true)
+                if (!matchesMac || !matchesComment) return@mapNotNull null
+                Regex(""""\.id"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1)
+            }.toList()
+
+            if (matchingIds.isEmpty()) {
+                return@withContext DriverActionResult(true, "Unblocked $cleanMac on MikroTik")
+            }
+
+            var allOk = true
+            matchingIds.forEach { id ->
+                val delReq = authedRequest(credentials, "/rest/ip/firewall/filter/$id").delete().build()
+                val ok = client.newCall(delReq).execute().use { it.isSuccessful }
+                if (!ok) allOk = false
+            }
+            DriverActionResult(
+                allOk,
+                if (allOk) "Reconnected $cleanMac on MikroTik" else "Failed to remove MikroTik block rule for $cleanMac"
+            )
+        }.getOrElse { DriverActionResult(false, it.message ?: "MikroTik unblock failed") }
+    }
 
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
         runCatching {

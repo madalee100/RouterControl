@@ -165,6 +165,15 @@ object DeviceDeduplicator {
             else -> primary.signalDbm ?: secondary.signalDbm
         }
 
+        val mergedIsBlocked = primary.isBlocked || secondary.isBlocked
+        val mergedBlockedUntil = when {
+            !mergedIsBlocked -> null
+            // A permanent block (isBlocked == true, blockedUntilMillis == null) takes priority over a timed pause
+            (primary.isBlocked && primary.blockedUntilMillis == null) ||
+                (secondary.isBlocked && secondary.blockedUntilMillis == null) -> null
+            else -> listOfNotNull(primary.blockedUntilMillis, secondary.blockedUntilMillis).maxOrNull()
+        }
+
         return primary.copy(
             mac = normalizeMac(primary.mac),
             ip = bestIp,
@@ -180,8 +189,9 @@ object DeviceDeduplicator {
             totalConsumedGb = maxOf(primary.totalConsumedGb, secondary.totalConsumedGb),
             isOnline = primary.isOnline || secondary.isOnline,
             isTrusted = primary.isTrusted || secondary.isTrusted,
-            isBlocked = primary.isBlocked || secondary.isBlocked,
+            isBlocked = mergedIsBlocked,
             parentalGroup = primary.parentalGroup ?: secondary.parentalGroup,
+            blockedUntilMillis = mergedBlockedUntil,
             lastSeenMillis = maxOf(primary.lastSeenMillis, secondary.lastSeenMillis)
         )
     }

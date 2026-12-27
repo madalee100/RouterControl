@@ -62,6 +62,7 @@ import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.modes.SmartModesEngine
+import com.routercontrol.app.core.work.DeviceResumeWorker
 import com.routercontrol.app.domain.monitor.AnomalyDetector
 import com.routercontrol.app.domain.parental.AdultContentShieldEngine
 import com.routercontrol.app.domain.parental.AdultContentShieldState
@@ -71,6 +72,7 @@ import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
 import com.routercontrol.app.domain.toolkit.PingStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -80,6 +82,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.appPrefs by preferencesDataStore(name = "router_control_prefs")
 
@@ -146,8 +150,24 @@ class RouterControlRepository(
     private val _alexaBridgeEnabled = MutableStateFlow(false)
     val alexaBridgeEnabled: StateFlow<Boolean> = _alexaBridgeEnabled.asStateFlow()
 
-    private val _liveGuardEnabled = MutableStateFlow(true)
+    private val _liveGuardEnabled = MutableStateFlow(false)
     val liveGuardEnabled: StateFlow<Boolean> = _liveGuardEnabled.asStateFlow()
+
+    private val _notifyAllConnections = MutableStateFlow(true)
+    val notifyAllConnections: StateFlow<Boolean> = _notifyAllConnections.asStateFlow()
+
+    private val _pausedGroups = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val pausedGroups: StateFlow<Map<String, Long>> = _pausedGroups.asStateFlow()
+
+    private val _savedGroups = MutableStateFlow<List<String>>(emptyList())
+    val savedGroups: StateFlow<List<String>> = _savedGroups.asStateFlow()
+
+    private val activeResumeTimers = mutableMapOf<String, Job>()
+    private val previouslyOnlineMacs = mutableSetOf<String>()
+    private val previousDeviceNetworkByMac = mutableMapOf<String, String>()
+    private var hasConnectionBaseline = false
+    @Volatile
+    private var isInitializedForWorker = false
 
     private val _speedThresholdMbps = MutableStateFlow(25.0)
     val speedThresholdMbps: StateFlow<Double> = _speedThresholdMbps.asStateFlow()
@@ -218,6 +238,17 @@ class RouterControlRepository(
         return count
     }
 
+    suspend fun ensureInitializedForWorker() {
+        if (isInitializedForWorker) return
+        val prefs = context.appPrefs.data.first()
+        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
+        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
+        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
+        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
+        db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
+        isInitializedForWorker = true
+    }
+
     suspend fun initialize() {
         notifications.ensureChannelsCreated()
         val prefs = context.appPrefs.data.first()
@@ -227,6 +258,10 @@ class RouterControlRepository(
             renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1
         )
         _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
+        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
+        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
+        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
+        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
         val savedShieldOn = prefs[KEY_ADULT_SHIELD_ON] ?: false
         val savedProvider = runCatching {
             FamilyShieldProvider.valueOf(prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.ADGUARD_FAMILY.name)
@@ -288,6 +323,14 @@ class RouterControlRepository(
             discoverAccessPoints()
         }
 
+        isInitializedForWorker = true
+        // Reschedule any pending timed pause timers persisted before app restart
+        restorePendingPauseTimers()
+        if (_liveGuardEnabled.value || _alexaBridgeEnabled.value) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, RouterMonitorService::class.java))
+            }
+        }
         refreshAll()
         runFullAudit()
     }
@@ -315,6 +358,9 @@ class RouterControlRepository(
             localIp = gw.localIp,
             localDeviceName = selfName
         )
+        // Ensure any expired timed pauses are reconnected right away
+        runCatching { checkAndResumeExpiredPauses() }
+
         val knownList = db.deviceDao().getAll()
         val knownByMac = knownList.associateBy { DeviceDeduplicator.normalizeMac(it.mac) }
         val knownByIp = knownList
@@ -360,7 +406,8 @@ class RouterControlRepository(
                         customName = saved.customName.ifBlank { d.customName },
                         isTrusted = saved.isTrusted || d.isTrusted,
                         isBlocked = saved.isBlocked || d.isBlocked,
-                        parentalGroup = saved.parentalGroup ?: d.parentalGroup
+                        parentalGroup = saved.parentalGroup ?: d.parentalGroup,
+                        blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null
                     )
                 } else {
                     d.copy(mac = normMac)
@@ -372,19 +419,100 @@ class RouterControlRepository(
             db.deviceDao().deleteByMacs(obsoleteSyntheticMacs.toList())
         }
 
-        // Detect new unknown devices & fire instant notification
+        // Sync savedGroups dropdown list with any groups currently on devices
+        val discoveredGroups = mergedDevices
+            .mapNotNull { it.parentalGroup?.trim()?.takeIf { g -> g.isNotBlank() } }
+        if (discoveredGroups.isNotEmpty()) {
+            val combinedGroups = (_savedGroups.value + discoveredGroups).distinct()
+            if (combinedGroups != _savedGroups.value) {
+                persistSavedGroups(combinedGroups)
+            }
+        }
+
+        // Detect new unknown devices AND any device joining/switching any of the user's networks
+        val defaultNetworkLabel = gw.ssid.ifBlank { profile.wifiSsid }.ifBlank { profile.name }.ifBlank { "Wi-Fi" }
+        val apNameByBssid = _accessPoints.value.associate { it.bssid.uppercase() to it.name.ifBlank { it.ssid }.ifBlank { defaultNetworkLabel } }
+        val currentOnlineMacs = mutableSetOf<String>()
+        val notifiedThisCycle = mutableSetOf<String>()
+
+        if (_notifyAllConnections.value) {
+            val newlyConnected = anomalyDetector.detectNewlyConnectedDevices(
+                previouslyOnlineMacs = previouslyOnlineMacs,
+                currentDevices = mergedDevices,
+                hasBaseline = hasConnectionBaseline
+            )
+            newlyConnected.forEach { dev ->
+                if (gw.localIp.isNotBlank() && dev.ip == gw.localIp) return@forEach
+                val normMac = DeviceDeduplicator.normalizeMac(dev.mac)
+                val netLabel = dev.connectedApBssid?.let { apNameByBssid[it.uppercase()] } ?: defaultNetworkLabel
+                notifications.notifyDeviceConnected(
+                    mac = normMac,
+                    deviceName = dev.displayLabel,
+                    ip = dev.ip,
+                    networkName = netLabel,
+                    isTrusted = dev.isTrusted
+                )
+                notifiedThisCycle += normMac
+                logEvent(
+                    category = if (dev.isTrusted) "Device" else "Security",
+                    titleEn = "${dev.displayLabel} joined $netLabel",
+                    titleAr = "اتصال ${dev.displayLabel} بشبكة $netLabel",
+                    detailEn = "IP ${dev.ip} • ${if (dev.isTrusted) "Known device" else "New device"}",
+                    detailAr = "العنوان ${dev.ip} • ${if (dev.isTrusted) "جهاز معروف" else "جهاز جديد"}",
+                    severity = if (dev.isTrusted) AuditSeverity.INFO else AuditSeverity.WARNING
+                )
+            }
+
+            // Also detect a device roaming/switching from one of your networks/APs to another
+            if (hasConnectionBaseline) {
+                mergedDevices.forEach { dev ->
+                    if (!dev.isOnline || dev.isBlocked) return@forEach
+                    if (gw.localIp.isNotBlank() && dev.ip == gw.localIp) return@forEach
+                    val normMac = DeviceDeduplicator.normalizeMac(dev.mac)
+                    if (normMac in notifiedThisCycle) return@forEach
+                    val netLabel = dev.connectedApBssid?.let { apNameByBssid[it.uppercase()] } ?: defaultNetworkLabel
+                    val prevNet = previousDeviceNetworkByMac[normMac]
+                    if (prevNet != null && !prevNet.equals(netLabel, ignoreCase = true)) {
+                        notifications.notifyDeviceConnected(
+                            mac = normMac,
+                            deviceName = dev.displayLabel,
+                            ip = dev.ip,
+                            networkName = netLabel,
+                            isTrusted = dev.isTrusted
+                        )
+                        notifiedThisCycle += normMac
+                    }
+                }
+            }
+        }
+
         val newUnknowns = anomalyDetector.detectNewUnknownDevices(knownByMac.keys, mergedDevices)
         newUnknowns.forEach { intruder ->
-            notifications.notifyNewUnknownDevice(intruder.mac, intruder.displayLabel, intruder.ip)
-            logEvent(
-                category = "Security",
-                titleEn = "New Device Connected: ${intruder.displayLabel}",
-                titleAr = "اتصال جهاز جديد: ${intruder.displayLabel}",
-                detailEn = "IP ${intruder.ip} • MAC ${intruder.mac}",
-                detailAr = "العنوان ${intruder.ip} • الماك ${intruder.mac}",
-                severity = AuditSeverity.WARNING
-            )
+            val normMac = DeviceDeduplicator.normalizeMac(intruder.mac)
+            if (normMac !in notifiedThisCycle) {
+                notifications.notifyNewUnknownDevice(normMac, intruder.displayLabel, intruder.ip)
+                logEvent(
+                    category = "Security",
+                    titleEn = "New Device Connected: ${intruder.displayLabel}",
+                    titleAr = "اتصال جهاز جديد: ${intruder.displayLabel}",
+                    detailEn = "IP ${intruder.ip} • MAC $normMac",
+                    detailAr = "العنوان ${intruder.ip} • الماك $normMac",
+                    severity = AuditSeverity.WARNING
+                )
+            }
         }
+
+        mergedDevices.forEach { dev ->
+            if (dev.isOnline && !dev.isBlocked) {
+                val normMac = DeviceDeduplicator.normalizeMac(dev.mac)
+                currentOnlineMacs += normMac
+                val netLabel = dev.connectedApBssid?.let { apNameByBssid[it.uppercase()] } ?: defaultNetworkLabel
+                previousDeviceNetworkByMac[normMac] = netLabel
+            }
+        }
+        previouslyOnlineMacs.clear()
+        previouslyOnlineMacs.addAll(currentOnlineMacs)
+        hasConnectionBaseline = true
 
         mergedDevices.forEach { db.deviceDao().upsert(it.toEntity()) }
         _devices.value = mergedDevices
@@ -534,26 +662,49 @@ class RouterControlRepository(
         return gw.gatewayIp
     }
 
-    suspend fun toggleBlockDevice(mac: String, block: Boolean): DriverActionResult {
+    suspend fun toggleBlockDevice(mac: String, block: Boolean): DriverActionResult =
+        if (block) pauseDevice(mac, durationMinutes = null) else resumeDevice(mac)
+
+    suspend fun pauseDevice(mac: String, durationMinutes: Int?): DriverActionResult {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        val res = if (block) driver.blockDevice(creds, mac) else driver.unblockDevice(creds, mac)
+        if (profile.encryptedPassword.isNotBlank()) driver.login(creds)
+        val res = driver.blockDevice(creds, normMac)
+        val blockedUntil = if (durationMinutes != null && durationMinutes > 0) {
+            System.currentTimeMillis() + durationMinutes * 60_000L
+        } else {
+            null
+        }
         if (res.success) {
-            db.deviceDao().setBlocked(mac, block)
-            _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isBlocked = block) else it }
+            db.deviceDao().setBlockedWithTimer(normMac, blocked = true, blockedUntilMillis = blockedUntil)
+            _devices.value = _devices.value.map {
+                if (it.mac.equals(normMac, true)) it.copy(isBlocked = true, blockedUntilMillis = blockedUntil) else it
+            }
+            val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel ?: normMac
+            if (blockedUntil != null) {
+                scheduleAutoResume("dev_$normMac", blockedUntil)
+            } else {
+                cancelAutoResume("dev_$normMac")
+            }
+            val durEn = if (durationMinutes != null) "for ${formatDurationEn(durationMinutes)}" else "until resumed"
+            val durAr = if (durationMinutes != null) "لمدة ${formatDurationAr(durationMinutes)}" else "حتى تعيد تشغيله"
             logEvent(
                 category = "Device",
-                titleEn = if (block) "Disconnected $mac" else "Reconnected $mac",
-                titleAr = if (block) "تم فصل الجهاز $mac" else "تمت إعادة توصيل $mac",
+                titleEn = "Paused $label $durEn",
+                titleAr = "تم إيقاف $label $durAr",
                 detailEn = res.message,
                 detailAr = res.message,
-                severity = if (block) AuditSeverity.WARNING else AuditSeverity.INFO
+                severity = AuditSeverity.WARNING
             )
-            postBanner(res.message)
+            postBanner(
+                if (durationMinutes != null) "Paused $label for ${formatDurationEn(durationMinutes)}"
+                else "Paused $label until you resume it"
+            )
         } else if (res.fallbackRequired) {
             openRouterAdminWebView(
-                titleEn = if (block) "Block Device ($mac)" else "Unblock Device ($mac)",
-                titleAr = if (block) "فصل الجهاز ($mac)" else "إعادة توصيل ($mac)",
+                titleEn = "Pause Device ($normMac)",
+                titleAr = "إيقاف الجهاز ($normMac)",
                 hintEn = "Your router requires applying MAC filter directly in its admin page. Tap Auto-Fill to sign in.",
                 hintAr = "راوترك يتطلب تطبيق حظر الـ MAC من لوحة التحكم. اضغط «ملء البيانات» لتسجيل الدخول."
             )
@@ -563,26 +714,245 @@ class RouterControlRepository(
         return res
     }
 
+    suspend fun resumeDevice(mac: String, fromAutoTimer: Boolean = false): DriverActionResult {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank()) driver.login(creds)
+        val res = driver.unblockDevice(creds, normMac)
+        val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel
+            ?: db.deviceDao().findByMac(normMac)?.let { it.customName.ifBlank { it.hostname.ifBlank { normMac } } }
+            ?: normMac
+        if (res.success) {
+            db.deviceDao().setBlockedWithTimer(normMac, blocked = false, blockedUntilMillis = null)
+            _devices.value = _devices.value.map {
+                if (it.mac.equals(normMac, true)) it.copy(isBlocked = false, blockedUntilMillis = null) else it
+            }
+            cancelAutoResume("dev_$normMac")
+            logEvent(
+                category = "Device",
+                titleEn = if (fromAutoTimer) "Auto-Resumed $label" else "Reconnected $label",
+                titleAr = if (fromAutoTimer) "تم إعادة تشغيل $label تلقائياً" else "تمت إعادة توصيل $label",
+                detailEn = if (fromAutoTimer) "Pause timer expired — device is back online." else res.message,
+                detailAr = if (fromAutoTimer) "انتهى وقت الإيقاف المؤقت وعاد الجهاز للاتصال." else res.message,
+                severity = AuditSeverity.INFO
+            )
+            if (fromAutoTimer) {
+                notifications.notifyPauseEnded(label, normMac)
+            } else {
+                postBanner("Reconnected $label")
+            }
+        } else if (res.fallbackRequired && !fromAutoTimer) {
+            openRouterAdminWebView(
+                titleEn = "Reconnect Device ($normMac)",
+                titleAr = "إعادة توصيل الجهاز ($normMac)",
+                hintEn = "Your router requires removing the MAC filter in its admin page. Tap Auto-Fill to sign in.",
+                hintAr = "راوترك يتطلب إزالة حظر الـ MAC من لوحة التحكم. اضغط «ملء البيانات» لتسجيل الدخول."
+            )
+        } else if (!fromAutoTimer) {
+            postBanner(res.message)
+        }
+        return res
+    }
+
     suspend fun trustDevice(mac: String) {
-        db.deviceDao().setTrusted(mac, true)
-        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isTrusted = true) else it }
-        postBanner("Marked $mac as Trusted")
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        db.deviceDao().setTrusted(normMac, true)
+        _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(isTrusted = true) else it }
+        postBanner("Marked $normMac as Trusted")
     }
 
     suspend fun renameDevice(mac: String, newName: String) {
-        db.deviceDao().setCustomName(mac, newName.trim())
-        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(customName = newName.trim()) else it }
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        db.deviceDao().setCustomName(normMac, newName.trim())
+        _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(customName = newName.trim()) else it }
     }
 
     suspend fun assignParentalGroup(mac: String, groupName: String?) {
-        db.deviceDao().setParentalGroup(mac, groupName)
-        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(parentalGroup = groupName) else it }
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        val cleaned = groupName?.trim()?.takeIf { it.isNotBlank() }
+        db.deviceDao().setParentalGroup(normMac, cleaned)
+        _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(parentalGroup = cleaned) else it }
+        if (cleaned != null && _savedGroups.value.none { it.equals(cleaned, ignoreCase = true) }) {
+            persistSavedGroups(_savedGroups.value + cleaned)
+        }
     }
 
     suspend fun toggleParentalGroup(groupName: String, pause: Boolean) {
-        val members = _devices.value.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
-        members.forEach { toggleBlockDevice(it.mac, pause) }
-        postBanner("${if (pause) "Paused" else "Resumed"} group '$groupName' (${members.size} devices)")
+        if (pause) pauseParentalGroup(groupName, durationMinutes = null)
+        else resumeParentalGroup(groupName)
+    }
+
+    suspend fun pauseParentalGroup(groupName: String, durationMinutes: Int?) {
+        val cleaned = groupName.trim()
+        if (cleaned.isBlank()) return
+        val members = _devices.value.filter { it.parentalGroup.equals(cleaned, ignoreCase = true) }
+        val pauseUntil = if (durationMinutes != null && durationMinutes > 0) {
+            System.currentTimeMillis() + durationMinutes * 60_000L
+        } else {
+            0L // 0L denotes paused until manually resumed
+        }
+
+        var anySucceeded = false
+        members.forEach { dev ->
+            val res = pauseDevice(dev.mac, durationMinutes)
+            if (res.success) anySucceeded = true
+        }
+        if (members.isEmpty() || anySucceeded) {
+            val updatedMap = _pausedGroups.value.toMutableMap()
+            updatedMap[cleaned] = pauseUntil
+            persistPausedGroups(updatedMap)
+            if (pauseUntil > 0L) {
+                scheduleAutoResume("grp_$cleaned", pauseUntil)
+            } else {
+                cancelAutoResume("grp_$cleaned")
+            }
+            postBanner(
+                if (durationMinutes != null) "Paused '$cleaned' (${members.size} devices) for ${formatDurationEn(durationMinutes)}"
+                else "Paused '$cleaned' (${members.size} devices) until resumed"
+            )
+        }
+    }
+
+    suspend fun resumeParentalGroup(groupName: String, fromAutoTimer: Boolean = false) {
+        val cleaned = groupName.trim()
+        val members = _devices.value.filter { it.parentalGroup.equals(cleaned, ignoreCase = true) }
+        var allOk = true
+        members.forEach { dev ->
+            if (dev.isBlocked) {
+                val res = resumeDevice(dev.mac, fromAutoTimer = false)
+                if (!res.success) allOk = false
+            }
+        }
+        // Also check persisted DB entries in case a member wasn't in the last live scan
+        db.deviceDao().getAll()
+            .filter { it.parentalGroup.equals(cleaned, ignoreCase = true) && it.isBlocked }
+            .forEach { saved ->
+                if (members.none { it.mac.equals(saved.mac, true) }) {
+                    val res = resumeDevice(saved.mac, fromAutoTimer = false)
+                    if (!res.success) allOk = false
+                }
+            }
+        if (allOk) {
+            val updatedMap = _pausedGroups.value.toMutableMap()
+            updatedMap.remove(cleaned)
+            persistPausedGroups(updatedMap)
+            cancelAutoResume("grp_$cleaned")
+            if (fromAutoTimer) {
+                notifications.notifyPauseEnded(cleaned, "grp_$cleaned")
+            } else {
+                postBanner("Resumed group '$cleaned' (${members.size} devices)")
+            }
+        }
+    }
+
+    /**
+     * Checks all expired device and group pause timers and reconnects them on the router.
+     * Returns true if every expired timer succeeded (or none were expired), false if any
+     * router call failed so WorkManager can retry automatically.
+     */
+    suspend fun checkAndResumeExpiredPauses(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        var allResolved = true
+
+        val expiredDevices = db.deviceDao().getExpiredPausedDevices(nowMillis)
+        for (entity in expiredDevices) {
+            val res = resumeDevice(entity.mac, fromAutoTimer = true)
+            if (!res.success) allResolved = false
+        }
+
+        val expiredGroups = _pausedGroups.value
+            .filter { (_, until) -> until > 0L && until <= nowMillis }
+            .keys
+            .toList()
+        for (groupName in expiredGroups) {
+            val groupMembersStillBlocked = db.deviceDao().getAll()
+                .filter { it.parentalGroup.equals(groupName, ignoreCase = true) && it.isBlocked }
+            var groupOk = true
+            groupMembersStillBlocked.forEach { member ->
+                val res = resumeDevice(member.mac, fromAutoTimer = false)
+                if (!res.success) groupOk = false
+            }
+            if (groupOk) {
+                val updatedMap = _pausedGroups.value.toMutableMap()
+                updatedMap.remove(groupName)
+                persistPausedGroups(updatedMap)
+                cancelAutoResume("grp_$groupName")
+                notifications.notifyPauseEnded(groupName, "grp_$groupName")
+            } else {
+                allResolved = false
+            }
+        }
+
+        return allResolved
+    }
+
+    private suspend fun restorePendingPauseTimers() {
+        val now = System.currentTimeMillis()
+        db.deviceDao().getPausedDevices().forEach { entity ->
+            val until = entity.blockedUntilMillis ?: return@forEach
+            if (until > now) {
+                scheduleAutoResume("dev_${entity.mac}", until)
+            }
+        }
+        _pausedGroups.value.forEach { (groupName, until) ->
+            if (until > now) {
+                scheduleAutoResume("grp_$groupName", until)
+            }
+        }
+    }
+
+    private fun scheduleAutoResume(key: String, resumeAtMillis: Long) {
+        DeviceResumeWorker.schedule(context, key, resumeAtMillis)
+        activeResumeTimers.remove(key)?.cancel()
+        val delayMs = (resumeAtMillis - System.currentTimeMillis()).coerceAtLeast(1_000L)
+        activeResumeTimers[key] = scope.launch {
+            delay(delayMs)
+            val resolved = runCatching { checkAndResumeExpiredPauses() }.getOrDefault(false)
+            if (!resolved) {
+                // Re-schedule a short retry via WorkManager in case the router was briefly unreachable
+                DeviceResumeWorker.schedule(context, key, System.currentTimeMillis() + 30_000L)
+            }
+        }
+    }
+
+    private fun cancelAutoResume(key: String) {
+        DeviceResumeWorker.cancel(context, key)
+        activeResumeTimers.remove(key)?.cancel()
+    }
+
+    private suspend fun persistPausedGroups(map: Map<String, Long>) {
+        _pausedGroups.value = map
+        val json = Json.encodeToString(map)
+        context.appPrefs.edit { it[KEY_PAUSED_GROUPS_JSON] = json }
+    }
+
+    private suspend fun persistSavedGroups(groups: List<String>) {
+        val cleaned = groups.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        _savedGroups.value = cleaned
+        val json = Json.encodeToString(cleaned)
+        context.appPrefs.edit { it[KEY_SAVED_GROUPS_JSON] = json }
+    }
+
+    private fun decodePausedGroups(raw: String?): Map<String, Long> =
+        if (raw.isNullOrBlank()) emptyMap()
+        else runCatching { Json.decodeFromString<Map<String, Long>>(raw) }.getOrDefault(emptyMap())
+
+    private fun decodeSavedGroups(raw: String?): List<String> =
+        if (raw.isNullOrBlank()) emptyList()
+        else runCatching { Json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+
+    private fun formatDurationEn(minutes: Int): String = when {
+        minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60}h"
+        minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m"
+        else -> "${minutes}m"
+    }
+
+    private fun formatDurationAr(minutes: Int): String = when {
+        minutes == 60 -> "ساعة"
+        minutes == 120 -> "ساعتين"
+        minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60} ساعات"
+        minutes >= 60 -> "${minutes / 60} س و ${minutes % 60} د"
+        else -> "$minutes دقيقة"
     }
 
     suspend fun rebootMainRouter(): DriverActionResult {
@@ -957,6 +1327,27 @@ class RouterControlRepository(
         context.appPrefs.edit { it[KEY_SPEED_THRESHOLD] = mbps }
     }
 
+    suspend fun setNotifyAllConnections(enabled: Boolean) {
+        _notifyAllConnections.value = enabled
+        context.appPrefs.edit { it[KEY_NOTIFY_ALL_CONNECTIONS] = enabled }
+    }
+
+    suspend fun setLiveGuardEnabled(enabled: Boolean) {
+        _liveGuardEnabled.value = enabled
+        context.appPrefs.edit { it[KEY_LIVE_GUARD] = enabled }
+        if (enabled) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, RouterMonitorService::class.java))
+            }
+            postBanner("Background network alerts ON")
+        } else if (!_alexaBridgeEnabled.value) {
+            runCatching {
+                context.stopService(Intent(context, RouterMonitorService::class.java))
+            }
+            postBanner("Background network alerts OFF")
+        }
+    }
+
     suspend fun setAlexaBridgeEnabled(enabled: Boolean) {
         _alexaBridgeEnabled.value = enabled
         context.appPrefs.edit { it[KEY_ALEXA_BRIDGE] = enabled }
@@ -968,8 +1359,10 @@ class RouterControlRepository(
             postBanner("Local Smart Bridge ON (${getLocalBridgeEndpoint()}) — say 'Alexa, discover devices'")
         } else {
             alexaBridge.stop()
-            runCatching {
-                context.stopService(Intent(context, RouterMonitorService::class.java))
+            if (!_liveGuardEnabled.value) {
+                runCatching {
+                    context.stopService(Intent(context, RouterMonitorService::class.java))
+                }
             }
             postBanner("Local Smart Bridge stopped")
         }
@@ -1230,6 +1623,10 @@ class RouterControlRepository(
         private val KEY_QUOTA_CAP = doublePreferencesKey("quota_cap_gb")
         private val KEY_QUOTA_RENEWAL = intPreferencesKey("quota_renewal_day")
         private val KEY_ALEXA_BRIDGE = booleanPreferencesKey("alexa_bridge_enabled")
+        private val KEY_LIVE_GUARD = booleanPreferencesKey("live_guard_enabled")
+        private val KEY_NOTIFY_ALL_CONNECTIONS = booleanPreferencesKey("notify_all_connections")
+        private val KEY_PAUSED_GROUPS_JSON = stringPreferencesKey("paused_groups_json")
+        private val KEY_SAVED_GROUPS_JSON = stringPreferencesKey("saved_groups_json")
         private val KEY_ADULT_SHIELD_ON = booleanPreferencesKey("adult_shield_enabled")
         private val KEY_ADULT_SHIELD_PROVIDER = stringPreferencesKey("adult_shield_provider")
     }
@@ -1320,6 +1717,7 @@ private fun ClientDevice.toEntity() = DeviceEntity(
     isBlocked = isBlocked,
     totalConsumedGb = totalConsumedGb,
     parentalGroup = parentalGroup,
+    blockedUntilMillis = blockedUntilMillis,
     lastSeenMillis = lastSeenMillis
 )
 

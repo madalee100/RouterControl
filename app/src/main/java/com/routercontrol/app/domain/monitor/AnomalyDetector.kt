@@ -73,4 +73,19 @@ class AnomalyDetector(
             dev.isOnline && !dev.isTrusted && dev.mac.uppercase() !in knownMacs
         }
     }
+
+    /**
+     * Returns online, unblocked devices that just connected since the previous scan.
+     * Skips firing on the very first baseline scan so app startup doesn't spam notifications.
+     */
+    fun detectNewlyConnectedDevices(
+        previouslyOnlineMacs: Set<String>,
+        currentDevices: List<ClientDevice>,
+        hasBaseline: Boolean
+    ): List<ClientDevice> {
+        if (!hasBaseline) return emptyList()
+        return currentDevices.filter { dev ->
+            dev.isOnline && !dev.isBlocked && dev.mac.uppercase() !in previouslyOnlineMacs
+        }
+    }
 }

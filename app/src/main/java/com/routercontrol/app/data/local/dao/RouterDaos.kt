@@ -69,6 +69,15 @@ interface DeviceDao {
     @Query("UPDATE known_devices SET isBlocked = :blocked WHERE mac = :mac")
     suspend fun setBlocked(mac: String, blocked: Boolean)
 
+    @Query("UPDATE known_devices SET isBlocked = :blocked, blockedUntilMillis = :blockedUntilMillis WHERE mac = :mac")
+    suspend fun setBlockedWithTimer(mac: String, blocked: Boolean, blockedUntilMillis: Long?)
+
+    @Query("SELECT * FROM known_devices WHERE isBlocked = 1 AND blockedUntilMillis IS NOT NULL AND blockedUntilMillis > 0")
+    suspend fun getPausedDevices(): List<DeviceEntity>
+
+    @Query("SELECT * FROM known_devices WHERE isBlocked = 1 AND blockedUntilMillis IS NOT NULL AND blockedUntilMillis > 0 AND blockedUntilMillis <= :nowMillis")
+    suspend fun getExpiredPausedDevices(nowMillis: Long): List<DeviceEntity>
+
     @Query("UPDATE known_devices SET isTrusted = :trusted WHERE mac = :mac")
     suspend fun setTrusted(mac: String, trusted: Boolean)
 
