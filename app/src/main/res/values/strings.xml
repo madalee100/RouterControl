@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Router Control</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_mesh">APs</string>
+    <string name="nav_audit">Audit</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Tiles & Widgets & Shortcuts -->
+    <string name="tile_game_mode">Game Mode</string>
+    <string name="tile_guest_wifi">Guest Wi-Fi</string>
+    <string name="tile_reboot_router">Reboot Router</string>
+    <string name="widget_name">Router Control Bento</string>
+    <string name="widget_description">Live speed, active mode, connected devices, and quick router actions.</string>
+    <string name="shortcut_reboot_short">Reboot Router</string>
+    <string name="shortcut_reboot_long">Restart your home router now</string>
+    <string name="shortcut_game_mode_short">Game Mode</string>
+    <string name="shortcut_game_mode_long">Activate Game Mode and prioritize consoles</string>
+    <string name="shortcut_guest_short">Guest Wi-Fi</string>
+    <string name="shortcut_guest_long">Turn on Timed Guest Wi-Fi for 2 hours</string>
+    <string name="shortcut_aps_short">Access Points</string>
+    <string name="shortcut_aps_long">Inspect Access Points and placement radar</string>
+
+    <!-- Notifications -->
+    <string name="channel_security_name">Security &amp; New Devices</string>
+    <string name="channel_security_desc">Instant alerts when an unknown device connects to your Wi-Fi.</string>
+    <string name="channel_speed_name">Abnormal Speed Alerts</string>
+    <string name="channel_speed_desc">Alerts when a device consumes abnormal bandwidth or spikes ping.</string>
+    <string name="channel_system_name">Updates, Audits &amp; Timers</string>
+    <string name="channel_system_desc">GitHub app updates, Guest Wi-Fi timers, quota warnings, and reboot status.</string>
+    <string name="channel_monitor_name">Live Guard &amp; Alexa Bridge</string>
+    <string name="channel_monitor_desc">Background offline network monitoring and Alexa local smart bridge.</string>
+    <string name="notif_action_block">Block</string>
+    <string name="notif_action_trust">Trust</string>
+    <string name="notif_action_extend_30m">Extend +30m</string>
+    <string name="notif_new_device_title">New Device Connected</string>
+    <string name="notif_speed_spike_title">Abnormal Speed Detected</string>
+    <string name="notif_reboot_done_title">Router Back Online</string>
+    <string name="notif_guest_expiring_title">Guest Wi-Fi Ending Soon</string>
+    <string name="notif_quota_warning_title">Monthly Quota Alert</string>
+    <string name="notif_update_available_title">Update Available on GitHub</string>
+
+    <!-- Dashboard -->
+    <string name="status_connected">Connected Locally</string>
+    <string name="status_remote">Connected Remotely</string>
+    <string name="status_demo">Demo Simulation Mode</string>
+    <string name="status_offline">Not Connected</string>
+    <string name="live_speed">Live Speed</string>
+    <string name="download_label">Down</string>
+    <string name="upload_label">Up</string>
+    <string name="health_score">Health Score</string>
+    <string name="connected_devices">Connected Devices</string>
+    <string name="quick_reboot">Reboot Router</string>
+    <string name="reboot_confirm_title">Restart Router?</string>
+    <string name="reboot_confirm_msg">Internet and Wi-Fi will briefly disconnect for about 45–90 seconds while the router restarts.</string>
+    <string name="confirm">Confirm</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="test_and_save">Test &amp; Save</string>
+    <string name="scan_now">Scan Now</string>
+
+    <!-- Smart Modes -->
+    <string name="smart_modes_title">Smart Network Modes</string>
+    <string name="mode_normal">Standard</string>
+    <string name="mode_game">Game Mode</string>
+    <string name="mode_streaming">Streaming</string>
+    <string name="mode_downloading">Download</string>
+    <string name="mode_browsing">Browsing</string>
+    <string name="mode_game_desc">Auto-detect consoles (PS/Xbox/Switch) for lowest ping &amp; zero bufferbloat.</string>
+    <string name="mode_streaming_desc">Auto-detect Smart TVs &amp; streaming boxes for smooth 4K/IPTV.</string>
+    <string name="mode_downloading_desc">Max throughput for heavy downloads with auto-exit when finished.</string>
+    <string name="mode_browsing_desc">Fair-share bandwidth for smooth video calls &amp; fast DNS.</string>
+
+    <!-- Devices & Parental -->
+    <string name="devices_title">Network Devices</string>
+    <string name="filter_all">All</string>
+    <string name="filter_online">Online</string>
+    <string name="filter_blocked">Blocked</string>
+    <string name="filter_unknown">Unknown</string>
+    <string name="block_device">Disconnect</string>
+    <string name="unblock_device">Reconnect</string>
+    <string name="trust_device">Trust</string>
+    <string name="wake_on_lan">Wake (WoL)</string>
+    <string name="parental_groups">Parental Groups</string>
+    <string name="pause_group">Pause Group</string>
+    <string name="resume_group">Resume Group</string>
+
+    <!-- Access Points & Placement Advisor -->
+    <string name="aps_title">Access Points &amp; Mesh</string>
+    <string name="ap_discover">Discover APs</string>
+    <string name="ap_placement_radar">Placement Radar</string>
+    <string name="ap_login_title">Access Point Credentials</string>
+    <string name="ap_use_main_creds">Use main router credentials</string>
+    <string name="ap_needs_login">Login Required</string>
+    <string name="ap_authenticated">Authenticated</string>
+    <string name="ap_reboot">Reboot AP</string>
+    <string name="ap_sweet_spot">Optimal Sweet Spot (-55 to -67 dBm)</string>
+    <string name="ap_too_far">Too Far — Move Closer to Router</string>
+    <string name="ap_too_close">Very Close — Can Move Further for Coverage</string>
+
+    <!-- Timed Guest Wi-Fi -->
+    <string name="guest_wifi_title">Timed Guest Wi-Fi</string>
+    <string name="guest_enable">Start Guest Wi-Fi</string>
+    <string name="guest_disable">Turn Off Now</string>
+    <string name="guest_extend_30">Extend +30 min</string>
+    <string name="guest_isolation">Client Isolation (Block LAN access)</string>
+    <string name="guest_qr_hint">Scan to join Guest Wi-Fi without sharing your main password</string>
+
+    <!-- Audit & Recommendations -->
+    <string name="audit_title">Router Audit &amp; Radar</string>
+    <string name="run_audit">Run Full Audit</string>
+    <string name="wifi_channels">Wi-Fi Channel Graph</string>
+    <string name="dns_benchmark">DNS &amp; Family Safe DNS</string>
+    <string name="vdsl_line_health">VDSL / Fiber Line Health</string>
+
+    <!-- Quota, Schedules, Toolkit, Timeline, Smart Home -->
+    <string name="quota_title">Monthly Quota Tracker</string>
+    <string name="schedules_title">Smart Schedules</string>
+    <string name="toolkit_title">Pro Network Toolkit</string>
+    <string name="timeline_title">Security Timeline</string>
+    <string name="smarthome_title">Alexa &amp; Google Home</string>
+    <string name="alexa_bridge_toggle">Alexa Local Smart Bridge (Offline LAN)</string>
+    <string name="remote_access_title">Remote Access (From Work)</string>
+    <string name="remote_access_warning">Disabled by default for 100% offline privacy. Prefer WireGuard/Tailscale VPN or HTTPS-only DDNS.</string>
+
+    <!-- Settings & Updates -->
+    <string name="settings_title">Settings</string>
+    <string name="router_profile">Router Connection &amp; Profile</string>
+    <string name="auto_discover_ip">Auto-Detect Gateway IP</string>
+    <string name="router_ip">Router IP Address</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="router_driver">Router Brand / Driver</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">OLED Dark</string>
+    <string name="language">Language</string>
+    <string name="biometric_lock">Biometric App Lock</string>
+    <string name="github_updates">Live Updates (GitHub Releases)</string>
+    <string name="check_updates">Check for Updates</string>
+    <string name="update_now">Download &amp; Update</string>
+    <string name="encrypted_backup">Encrypted Backup &amp; Restore</string>
+    <string name="about_license">About &amp; GNU GPLv3 License</string>
+</resources>

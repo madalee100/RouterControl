@@ -1,0 +1,304 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.domain.model
+
+import kotlinx.serialization.Serializable
+
+enum class RouterDriverType(val displayName: String) {
+    AUTO("Auto-Detect"),
+    WE_HUAWEI("WE / Huawei (HG630 / HG633 / DG8045 / DN8245V)"),
+    WE_ZTE("WE / ZTE (H168N / H188A / H108N)"),
+    TP_LINK("TP-Link / Mercusys"),
+    OPENWRT("OpenWrt (LuCI)"),
+    MIKROTIK("MikroTik (RouterOS)"),
+    GENERIC("Universal / Any Router"),
+    DEMO("Offline Demo Simulation")
+}
+
+enum class DeviceCategory {
+    PHONE, LAPTOP, CONSOLE, SMART_TV, STREAMING_BOX, ACCESS_POINT, IOT, PRINTER, UNKNOWN
+}
+
+enum class SmartModeType {
+    NORMAL, GAME, STREAMING, DOWNLOADING, BROWSING
+}
+
+enum class RemoteAccessMode {
+    DISABLED, VPN_TUNNEL, HTTPS_DDNS, HOME_HUB_RELAY
+}
+
+enum class AppThemeMode {
+    SYSTEM, LIGHT, DARK
+}
+
+enum class AuditSeverity {
+    CRITICAL, WARNING, INFO, PASS
+}
+
+enum class PlacementVerdict {
+    OPTIMAL_SWEET_SPOT, TOO_FAR_MOVE_CLOSER, VERY_WEAK_USE_ETHERNET, TOO_CLOSE_CAN_EXPAND
+}
+
+enum class ScheduleType {
+    WIFI_SLEEP, DEVICE_BEDTIME, AUTO_REBOOT
+}
+
+data class DriverCapabilities(
+    val canListDevices: Boolean = true,
+    val canBlockDevice: Boolean = false,
+    val canReboot: Boolean = false,
+    val canReadPerDeviceSpeed: Boolean = false,
+    val canReadWanStats: Boolean = false,
+    val canReadVdslLine: Boolean = false,
+    val canToggleWifi: Boolean = false,
+    val canManageGuestWifi: Boolean = false,
+    val canApplyQos: Boolean = false,
+    val canSyncNativeSchedule: Boolean = false
+)
+
+@Serializable
+data class ClientDevice(
+    val mac: String,
+    val ip: String,
+    val hostname: String = "",
+    val customName: String = "",
+    val vendor: String = "Unknown",
+    val category: DeviceCategory = DeviceCategory.UNKNOWN,
+    val isOnline: Boolean = true,
+    val isTrusted: Boolean = false,
+    val isBlocked: Boolean = false,
+    val downloadMbps: Double = 0.0,
+    val uploadMbps: Double = 0.0,
+    val totalConsumedGb: Double = 0.0,
+    val signalDbm: Int? = null,
+    val band: String = "2.4 GHz",
+    val connectedApBssid: String? = null,
+    val parentalGroup: String? = null,
+    val lastSeenMillis: Long = System.currentTimeMillis()
+) {
+    val displayLabel: String
+        get() = customName.ifBlank { hostname.ifBlank { "$vendor ($ip)" } }
+
+    val isGamingConsole: Boolean
+        get() = category == DeviceCategory.CONSOLE ||
+            vendor.contains("Sony", ignoreCase = true) && displayLabel.contains("PS", ignoreCase = true) ||
+            displayLabel.contains("PlayStation", ignoreCase = true) ||
+            displayLabel.contains("Xbox", ignoreCase = true) ||
+            displayLabel.contains("Nintendo", ignoreCase = true) ||
+            displayLabel.contains("Steam Deck", ignoreCase = true)
+
+    val isStreamingDevice: Boolean
+        get() = category == DeviceCategory.SMART_TV || category == DeviceCategory.STREAMING_BOX
+}
+
+@Serializable
+data class RouterProfile(
+    val id: Long = 0,
+    val name: String = "Home Router",
+    val gatewayIp: String = "192.168.1.1",
+    val port: Int = 80,
+    val useHttps: Boolean = false,
+    val driverType: RouterDriverType = RouterDriverType.DEMO,
+    val wifiSsid: String = "",
+    val encryptedUsername: String = "",
+    val encryptedPassword: String = "",
+    val remoteMode: RemoteAccessMode = RemoteAccessMode.DISABLED,
+    val remoteEndpoint: String = "",
+    val encryptedRemoteToken: String = "",
+    val isActive: Boolean = true
+)
+
+@Serializable
+data class AccessPointNode(
+    val id: Long = 0,
+    val routerProfileId: Long = 1,
+    val name: String,
+    val bssid: String,
+    val ipAddress: String,
+    val vendor: String = "Unknown",
+    val driverType: RouterDriverType = RouterDriverType.GENERIC,
+    val ssid: String = "",
+    val band: String = "5 GHz",
+    val channel: Int = 36,
+    val rssiDbm: Int = -62,
+    val backhaulType: String = "Wireless",
+    val connectedClientsCount: Int = 0,
+    val useMainRouterCredentials: Boolean = false,
+    val encryptedUsername: String = "",
+    val encryptedPassword: String = "",
+    val isAuthenticated: Boolean = false,
+    val isOnline: Boolean = true,
+    val placementVerdict: PlacementVerdict = PlacementVerdict.OPTIMAL_SWEET_SPOT,
+    val placementAdviceEn: String = "",
+    val placementAdviceAr: String = ""
+) {
+    val needsCredentials: Boolean
+        get() = !useMainRouterCredentials && encryptedUsername.isBlank()
+}
+
+data class BandwidthSnapshot(
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val downloadMbps: Double = 0.0,
+    val uploadMbps: Double = 0.0,
+    val pingMs: Int = 0,
+    val jitterMs: Int = 0,
+    val packetLossPercent: Double = 0.0,
+    val wanRxBytesTotal: Long = 0L,
+    val wanTxBytesTotal: Long = 0L
+)
+
+data class VdslLineStats(
+    val snrDownDb: Double,
+    val snrUpDb: Double,
+    val attenuationDownDb: Double,
+    val attenuationUpDb: Double,
+    val maxRateDownMbps: Double,
+    val actualRateDownMbps: Double,
+    val crcErrors: Int
+)
+
+data class RouterConfigSnapshot(
+    val modelName: String = "Router",
+    val firmwareVersion: String = "Unknown",
+    val uptimeSeconds: Long = 0L,
+    val cpuUsagePercent: Int = 0,
+    val ramUsagePercent: Int = 0,
+    val wifiEncryption: String = "WPA2-AES",
+    val wpsEnabled: Boolean = false,
+    val upnpEnabled: Boolean = true,
+    val remoteManagementEnabled: Boolean = false,
+    val usingDefaultAdminPassword: Boolean = false,
+    val currentDnsPrimary: String = "192.168.1.1",
+    val currentDnsSecondary: String = "8.8.8.8",
+    val wifiChannel24: Int = 6,
+    val wifiChannel5: Int = 36,
+    val wifiEnabled: Boolean = true,
+    val guestWifiEnabled: Boolean = false,
+    val vdslStats: VdslLineStats? = null
+)
+
+data class AuditRecommendation(
+    val id: String,
+    val category: String,
+    val severity: AuditSeverity,
+    val titleEn: String,
+    val titleAr: String,
+    val detailEn: String,
+    val detailAr: String,
+    val actionHintEn: String,
+    val actionHintAr: String
+)
+
+data class AuditReport(
+    val healthScore: Int,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val recommendations: List<AuditRecommendation>,
+    val openGatewayPorts: List<Int> = emptyList(),
+    val recommendedChannel24: Int = 11,
+    val channelCongestion: Map<Int, Int> = emptyMap(),
+    val dnsBenchmarks: List<DnsBenchmarkResult> = emptyList()
+)
+
+data class DnsBenchmarkResult(
+    val name: String,
+    val primaryIp: String,
+    val secondaryIp: String,
+    val latencyMs: Int,
+    val isFamilySafe: Boolean = false,
+    val blocksAds: Boolean = false
+)
+
+data class SmartModeState(
+    val activeMode: SmartModeType = SmartModeType.NORMAL,
+    val targetDeviceMac: String? = null,
+    val targetDeviceName: String? = null,
+    val startedAtMillis: Long = 0L,
+    val expiresAtMillis: Long? = null,
+    val autoRestoreEnabled: Boolean = true,
+    val autoExitWhenIdle: Boolean = true,
+    val pingMs: Int = 18,
+    val jitterMs: Int = 2,
+    val packetLossPercent: Double = 0.0,
+    val statusNoteEn: String = "",
+    val statusNoteAr: String = ""
+)
+
+data class GuestWifiState(
+    val isEnabled: Boolean = false,
+    val ssid: String = "Home_Guest",
+    val password: String = "Guest2027!",
+    val clientIsolation: Boolean = true,
+    val maxSpeedMbps: Int = 15,
+    val durationMinutes: Int = 120,
+    val expiresAtMillis: Long = 0L
+) {
+    fun remainingMinutes(nowMillis: Long = System.currentTimeMillis()): Int {
+        if (!isEnabled || expiresAtMillis <= nowMillis) return 0
+        return ((expiresAtMillis - nowMillis) / 60_000L).toInt().coerceAtLeast(1)
+    }
+
+    fun wifiQrPayload(): String {
+        val escapedSsid = ssid.replace(";", "\\;").replace(":", "\\:")
+        val escapedPass = password.replace(";", "\\;").replace(":", "\\:")
+        return "WIFI:T:WPA;S:$escapedSsid;P:$escapedPass;;"
+    }
+}
+
+data class QuotaState(
+    val monthlyCapGb: Double = 250.0,
+    val consumedGb: Double = 112.4,
+    val renewalDayOfMonth: Int = 1,
+    val alertAt75Enabled: Boolean = true,
+    val alertAt90Enabled: Boolean = true,
+    val estimatedDaysRemaining: Int = 14,
+    val dailyAverageGb: Double = 7.9
+) {
+    val usagePercent: Float
+        get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)
+}
+
+@Serializable
+data class RouterSchedule(
+    val id: Long = 0,
+    val title: String,
+    val type: ScheduleType,
+    val targetId: String? = null, // Device MAC, Group name, AP BSSID, or null for Main Router
+    val startHour: Int,
+    val startMinute: Int,
+    val endHour: Int? = null,
+    val endMinute: Int? = null,
+    val daysOfWeekMask: Int = 0b1111111, // Mon..Sun bitmask
+    val enabled: Boolean = true,
+    val syncToRouterNative: Boolean = true
+)
+
+@Serializable
+data class TimelineEvent(
+    val id: Long = 0,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val category: String,
+    val titleEn: String,
+    val titleAr: String,
+    val detailEn: String,
+    val detailAr: String,
+    val severity: AuditSeverity = AuditSeverity.INFO
+)
+
+data class GitHubReleaseInfo(
+    val tagName: String,
+    val versionCode: Int,
+    val releaseNotes: String,
+    val apkDownloadUrl: String,
+    val sha256Url: String?,
+    val publishedAt: String
+)
+
+data class NetworkStatusSummary(
+    val connectionMode: String = "DEMO", // LOCAL, REMOTE, DEMO, OFFLINE
+    val gatewayIp: String = "192.168.1.1",
+    val ssid: String = "Home_WiFi_5G",
+    val routerModel: String = "Router Control Demo",
+    val isReconnectingAfterReboot: Boolean = false,
+    val rebootElapsedSeconds: Int = 0
+)

@@ -1,0 +1,110 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.routercontrol.app.data.local.entity.AccessPointEntity
+import com.routercontrol.app.data.local.entity.DeviceEntity
+import com.routercontrol.app.data.local.entity.RouterProfileEntity
+import com.routercontrol.app.data.local.entity.ScheduleEntity
+import com.routercontrol.app.data.local.entity.TimelineEventEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface RouterProfileDao {
+    @Query("SELECT * FROM router_profiles ORDER BY isActive DESC, id ASC")
+    fun observeAll(): Flow<List<RouterProfileEntity>>
+
+    @Query("SELECT * FROM router_profiles WHERE isActive = 1 LIMIT 1")
+    suspend fun getActive(): RouterProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: RouterProfileEntity): Long
+
+    @Query("UPDATE router_profiles SET isActive = 0")
+    suspend fun clearActiveFlags()
+}
+
+@Dao
+interface AccessPointDao {
+    @Query("SELECT * FROM access_points ORDER BY rssiDbm DESC")
+    fun observeAll(): Flow<List<AccessPointEntity>>
+
+    @Query("SELECT * FROM access_points")
+    suspend fun getAll(): List<AccessPointEntity>
+
+    @Query("SELECT * FROM access_points WHERE bssid = :bssid LIMIT 1")
+    suspend fun findByBssid(bssid: String): AccessPointEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(ap: AccessPointEntity): Long
+
+    @Delete
+    suspend fun delete(ap: AccessPointEntity)
+}
+
+@Dao
+interface DeviceDao {
+    @Query("SELECT * FROM known_devices ORDER BY lastSeenMillis DESC")
+    fun observeAll(): Flow<List<DeviceEntity>>
+
+    @Query("SELECT * FROM known_devices")
+    suspend fun getAll(): List<DeviceEntity>
+
+    @Query("SELECT * FROM known_devices WHERE mac = :mac LIMIT 1")
+    suspend fun findByMac(mac: String): DeviceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(device: DeviceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(devices: List<DeviceEntity>)
+
+    @Query("UPDATE known_devices SET isBlocked = :blocked WHERE mac = :mac")
+    suspend fun setBlocked(mac: String, blocked: Boolean)
+
+    @Query("UPDATE known_devices SET isTrusted = :trusted WHERE mac = :mac")
+    suspend fun setTrusted(mac: String, trusted: Boolean)
+
+    @Query("UPDATE known_devices SET customName = :name WHERE mac = :mac")
+    suspend fun setCustomName(mac: String, name: String)
+
+    @Query("UPDATE known_devices SET parentalGroup = :group WHERE mac = :mac")
+    suspend fun setParentalGroup(mac: String, group: String?)
+}
+
+@Dao
+interface ScheduleDao {
+    @Query("SELECT * FROM router_schedules ORDER BY startHour ASC, startMinute ASC")
+    fun observeAll(): Flow<List<ScheduleEntity>>
+
+    @Query("SELECT * FROM router_schedules WHERE enabled = 1")
+    suspend fun getEnabled(): List<ScheduleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(schedule: ScheduleEntity): Long
+
+    @Update
+    suspend fun update(schedule: ScheduleEntity)
+
+    @Delete
+    suspend fun delete(schedule: ScheduleEntity)
+}
+
+@Dao
+interface TimelineDao {
+    @Query("SELECT * FROM timeline_events ORDER BY timestampMillis DESC LIMIT 200")
+    fun observeRecent(): Flow<List<TimelineEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: TimelineEventEntity)
+
+    @Query("DELETE FROM timeline_events")
+    suspend fun clearAll()
+}

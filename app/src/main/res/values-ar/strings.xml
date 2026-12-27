@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Router Control</string>
+
+    <!-- التنقل -->
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_devices">الأجهزة</string>
+    <string name="nav_mesh">نقاط الوصول</string>
+    <string name="nav_audit">الفحص</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- الأزرار السريعة والويدجت -->
+    <string name="tile_game_mode">وضع الألعاب</string>
+    <string name="tile_guest_wifi">واي فاي الضيوف</string>
+    <string name="tile_reboot_router">ريستارت الراوتر</string>
+    <string name="widget_name">ويدجت التحكم في الراوتر</string>
+    <string name="widget_description">السرعة الحية، الوضع النشط، عدد الأجهزة، وإجراءات سريعة.</string>
+    <string name="shortcut_reboot_short">ريستارت الراوتر</string>
+    <string name="shortcut_reboot_long">إعادة تشغيل راوتر المنزل الآن</string>
+    <string name="shortcut_game_mode_short">وضع الألعاب</string>
+    <string name="shortcut_game_mode_long">تفعيل وضع الألعاب وإعطاء الأولوية للكونسول</string>
+    <string name="shortcut_guest_short">شبكة الضيوف</string>
+    <string name="shortcut_guest_long">تشغيل شبكة الضيوف المؤقتة لمدة ساعتين</string>
+    <string name="shortcut_aps_short">نقاط الوصول</string>
+    <string name="shortcut_aps_long">فحص الـ Access Points ورادار أفضل مكان</string>
+
+    <!-- الإشعارات -->
+    <string name="channel_security_name">الأمان والأجهزة الجديدة</string>
+    <string name="channel_security_desc">تنبيه فوري عند اتصال جهاز غير معروف بشبكة الواي فاي.</string>
+    <string name="channel_speed_name">تنبيهات السرعة غير الطبيعية</string>
+    <string name="channel_speed_desc">تنبيه عند استهلاك جهاز لسرعة غير طبيعية أو ارتفاع الـ Ping.</string>
+    <string name="channel_system_name">التحديثات والفحص والمؤقتات</string>
+    <string name="channel_system_desc">تحديثات GitHub، مؤقت شبكة الضيوف، تنبيهات الباقة، وعودة الراوتر.</string>
+    <string name="channel_monitor_name">المراقبة الحية وجسر Alexa</string>
+    <string name="channel_monitor_desc">خدمة المراقبة المحلية الأوفلاين وجسر أليكسا المنزلي.</string>
+    <string name="notif_action_block">حظر</string>
+    <string name="notif_action_trust">موثوق</string>
+    <string name="notif_action_extend_30m">تمديد 30 د</string>
+    <string name="notif_new_device_title">اتصال جهاز جديد بالشبكة</string>
+    <string name="notif_speed_spike_title">سحب سرعة غير طبيعي</string>
+    <string name="notif_reboot_done_title">الراوتر عاد للعمل</string>
+    <string name="notif_guest_expiring_title">شبكة الضيوف ستنتهي قريباً</string>
+    <string name="notif_quota_warning_title">تنبيه استهلاك الباقة الشهرية</string>
+    <string name="notif_update_available_title">يتوفر تحديث جديد على GitHub</string>
+
+    <!-- الرئيسية -->
+    <string name="status_connected">متصل محلياً</string>
+    <string name="status_remote">متصل عن بُعد</string>
+    <string name="status_demo">وضع المحاكاة التجريبي</string>
+    <string name="status_offline">غير متصل</string>
+    <string name="live_speed">السرعة الحية</string>
+    <string name="download_label">تحميل</string>
+    <string name="upload_label">رفع</string>
+    <string name="health_score">درجة الأمان والصحة</string>
+    <string name="connected_devices">الأجهزة المتصلة</string>
+    <string name="quick_reboot">إعادة تشغيل الراوتر</string>
+    <string name="reboot_confirm_title">إعادة تشغيل الراوتر؟</string>
+    <string name="reboot_confirm_msg">سينقطع الإنترنت والواي فاي مؤقتاً لمدة 45 إلى 90 ثانية حتى يعود الراوتر للعمل.</string>
+    <string name="confirm">تأكيد</string>
+    <string name="cancel">إلغاء</string>
+    <string name="save">حفظ</string>
+    <string name="test_and_save">اختبار وحفظ</string>
+    <string name="scan_now">فحص الآن</string>
+
+    <!-- الأوضاع الذكية -->
+    <string name="smart_modes_title">أوضاع الشبكة الذكية</string>
+    <string name="mode_normal">عادي</string>
+    <string name="mode_game">وضع الألعاب</string>
+    <string name="mode_streaming">وضع البث</string>
+    <string name="mode_downloading">وضع التحميل</string>
+    <string name="mode_browsing">وضع التصفح</string>
+    <string name="mode_game_desc">اكتشاف الكونسول تلقائياً (PS/Xbox/Switch) لأقل Ping ومنع الـ Lag.</string>
+    <string name="mode_streaming_desc">اكتشاف التلفاز الذكي وأجهزة البث لثبات 4K و IPTV بدون تقطيع.</string>
+    <string name="mode_downloading_desc">أقصى سرعة للجهاز المحمّل مع إيقاف تلقائي فور انتهاء التحميل.</string>
+    <string name="mode_browsing_desc">توزيع عادل للسرعة لمكالمات الفيديو والتصفح مع أسرع DNS.</string>
+
+    <!-- الأجهزة وحماية الأطفال -->
+    <string name="devices_title">أجهزة الشبكة</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_online">متصل</string>
+    <string name="filter_blocked">محظور</string>
+    <string name="filter_unknown">غريب</string>
+    <string name="block_device">فصل</string>
+    <string name="unblock_device">إعادة توصيل</string>
+    <string name="trust_device">موثوق</string>
+    <string name="wake_on_lan">تشغيل عن بُعد</string>
+    <string name="parental_groups">مجموعات الأطفال والمذاكرة</string>
+    <string name="pause_group">إيقاف المجموعة</string>
+    <string name="resume_group">استئناف المجموعة</string>
+
+    <!-- نقاط الوصول ومستشار المكان -->
+    <string name="aps_title">نقاط الوصول (Access Points)</string>
+    <string name="ap_discover">اكتشاف نقاط الوصول</string>
+    <string name="ap_placement_radar">رادار أفضل مكان</string>
+    <string name="ap_login_title">بيانات دخول نقطة الوصول</string>
+    <string name="ap_use_main_creds">استخدام نفس بيانات الراوتر الرئيسي</string>
+    <string name="ap_needs_login">مطلوب بيانات دخول</string>
+    <string name="ap_authenticated">متصل وموثّق</string>
+    <string name="ap_reboot">ريستارت الـ AP</string>
+    <string name="ap_sweet_spot">المنطقة الذهبية المثالية (-55 إلى -67 dBm)</string>
+    <string name="ap_too_far">بعيدة جداً — قرّبها من الراوتر الرئيسي</string>
+    <string name="ap_too_close">قريبة جداً — يمكنك إبعادها لتغطية أوسع</string>
+
+    <!-- شبكة الضيوف المؤقتة -->
+    <string name="guest_wifi_title">شبكة الضيوف المؤقتة</string>
+    <string name="guest_enable">تشغيل شبكة الضيوف</string>
+    <string name="guest_disable">إغلاق الآن</string>
+    <string name="guest_extend_30">تمديد +30 دقيقة</string>
+    <string name="guest_isolation">عزل الضيوف عن أجهزتك الخاصة</string>
+    <string name="guest_qr_hint">امسح الكود للاتصال بشبكة الضيوف بدون كشف باسورد شبكتك الأساسية</string>
+
+    <!-- الفحص والتوصيات -->
+    <string name="audit_title">فحص الراوتر والتوصيات</string>
+    <string name="run_audit">بدء الفحص الشامل</string>
+    <string name="wifi_channels">مخطط قنوات الواي فاي</string>
+    <string name="dns_benchmark">اختبار DNS و Family Safe DNS</string>
+    <string name="vdsl_line_health">جودة خط VDSL / الفايبر</string>
+
+    <!-- الباقة والجدولة والأدوات والسجل والمنزل الذكي -->
+    <string name="quota_title">متتبع الباقة الشهرية</string>
+    <string name="schedules_title">الجدولة الذكية</string>
+    <string name="toolkit_title">أدوات الشبكة الاحترافية</string>
+    <string name="timeline_title">السجل الزمني للأحداث</string>
+    <string name="smarthome_title">دعم Alexa و Google Home</string>
+    <string name="alexa_bridge_toggle">جسر أليكسا المحلي (أوفلاين على الشبكة)</string>
+    <string name="remote_access_title">التحكم عن بُعد (من العمل)</string>
+    <string name="remote_access_warning">مُغلق افتراضياً للحفاظ على الخصوصية الأوفلاين. يُنصح بـ WireGuard/Tailscale VPN أو HTTPS DDNS فقط.</string>
+
+    <!-- الإعدادات والتحديثات -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="router_profile">الاتصال بالراوتر والبروفايل</string>
+    <string name="auto_discover_ip">اكتشاف IP الراوتر تلقائياً</string>
+    <string name="router_ip">عنوان IP الراوتر</string>
+    <string name="username">اسم المستخدم</string>
+    <string name="password">كلمة المرور</string>
+    <string name="router_driver">نوع / شركة الراوتر</string>
+    <string name="appearance">المظهر</string>
+    <string name="theme_system">النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن OLED</string>
+    <string name="language">اللغة</string>
+    <string name="biometric_lock">قفل التطبيق بالبصمة</string>
+    <string name="github_updates">التحديث الحي من GitHub</string>
+    <string name="check_updates">التحقق من التحديثات</string>
+    <string name="update_now">تحميل وتحديث الآن</string>
+    <string name="encrypted_backup">النسخ الاحتياطي المشفّر</string>
+    <string name="about_license">عن التطبيق ورخصة GNU GPLv3</string>
+</resources>

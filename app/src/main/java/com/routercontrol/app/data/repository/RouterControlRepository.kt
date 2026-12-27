@@ -1,0 +1,1087 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.data.repository
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.routercontrol.app.core.network.GatewayDiscovery
+import com.routercontrol.app.core.network.OfflineLanScanner
+import com.routercontrol.app.core.network.OuiVendorDatabase
+import com.routercontrol.app.core.notifications.NotificationHelper
+import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
+import com.routercontrol.app.core.security.KeystoreCryptoManager
+import com.routercontrol.app.core.smarthome.AlexaLocalHueBridge
+import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
+import com.routercontrol.app.core.updater.GitHubReleaseUpdater
+import com.routercontrol.app.core.updater.UpdateCheckResult
+import com.routercontrol.app.data.drivers.DriverActionResult
+import com.routercontrol.app.data.drivers.RouterCredentials
+import com.routercontrol.app.data.drivers.RouterDriverRegistry
+import com.routercontrol.app.data.local.RouterControlDatabase
+import com.routercontrol.app.data.local.entity.AccessPointEntity
+import com.routercontrol.app.data.local.entity.DeviceEntity
+import com.routercontrol.app.data.local.entity.RouterProfileEntity
+import com.routercontrol.app.data.local.entity.ScheduleEntity
+import com.routercontrol.app.data.local.entity.TimelineEventEntity
+import com.routercontrol.app.domain.audit.RouterAuditorEngine
+import com.routercontrol.app.domain.backup.EncryptedBackupManager
+import com.routercontrol.app.domain.backup.RouterBackupPayload
+import com.routercontrol.app.domain.guest.TimedGuestWifiManager
+import com.routercontrol.app.domain.mesh.PlacementAdvisor
+import com.routercontrol.app.domain.model.AccessPointNode
+import com.routercontrol.app.domain.model.AppThemeMode
+import com.routercontrol.app.domain.model.AuditReport
+import com.routercontrol.app.domain.model.AuditSeverity
+import com.routercontrol.app.domain.model.BandwidthSnapshot
+import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.domain.model.GuestWifiState
+import com.routercontrol.app.domain.model.NetworkStatusSummary
+import com.routercontrol.app.domain.model.QuotaState
+import com.routercontrol.app.domain.model.RemoteAccessMode
+import com.routercontrol.app.domain.model.RouterConfigSnapshot
+import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterProfile
+import com.routercontrol.app.domain.model.RouterSchedule
+import com.routercontrol.app.domain.model.ScheduleType
+import com.routercontrol.app.domain.model.SmartModeState
+import com.routercontrol.app.domain.model.SmartModeType
+import com.routercontrol.app.domain.model.TimelineEvent
+import com.routercontrol.app.domain.modes.SmartModesEngine
+import com.routercontrol.app.domain.monitor.AnomalyDetector
+import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
+import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
+import com.routercontrol.app.domain.toolkit.PingStats
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private val Context.appPrefs by preferencesDataStore(name = "router_control_prefs")
+
+class RouterControlRepository(
+    private val context: Context,
+    private val db: RouterControlDatabase,
+    private val crypto: KeystoreCryptoManager,
+    private val gatewayDiscovery: GatewayDiscovery,
+    private val lanScanner: OfflineLanScanner,
+    private val driverRegistry: RouterDriverRegistry,
+    private val remoteSwitcher: LocalRemoteAutoSwitcher,
+    private val notifications: NotificationHelper,
+    val auditor: RouterAuditorEngine,
+    val smartModesEngine: SmartModesEngine,
+    val guestWifiManager: TimedGuestWifiManager,
+    val quotaTracker: MonthlyQuotaTracker,
+    val toolkit: NetworkToolkitEngine,
+    val anomalyDetector: AnomalyDetector,
+    val backupManager: EncryptedBackupManager,
+    val updater: GitHubReleaseUpdater
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _activeProfile = MutableStateFlow(RouterProfile(driverType = RouterDriverType.DEMO))
+    val activeProfile: StateFlow<RouterProfile> = _activeProfile.asStateFlow()
+
+    private val _networkStatus = MutableStateFlow(NetworkStatusSummary())
+    val networkStatus: StateFlow<NetworkStatusSummary> = _networkStatus.asStateFlow()
+
+    private val _devices = MutableStateFlow<List<ClientDevice>>(emptyList())
+    val devices: StateFlow<List<ClientDevice>> = _devices.asStateFlow()
+
+    private val _accessPoints = MutableStateFlow<List<AccessPointNode>>(emptyList())
+    val accessPoints: StateFlow<List<AccessPointNode>> = _accessPoints.asStateFlow()
+
+    private val _bandwidth = MutableStateFlow(BandwidthSnapshot())
+    val bandwidth: StateFlow<BandwidthSnapshot> = _bandwidth.asStateFlow()
+
+    private val _speedHistory = MutableStateFlow<List<Double>>(List(24) { 18.0 })
+    val speedHistory: StateFlow<List<Double>> = _speedHistory.asStateFlow()
+
+    private val _routerConfig = MutableStateFlow(RouterConfigSnapshot())
+    val routerConfig: StateFlow<RouterConfigSnapshot> = _routerConfig.asStateFlow()
+
+    private val _auditReport = MutableStateFlow<AuditReport?>(null)
+    val auditReport: StateFlow<AuditReport?> = _auditReport.asStateFlow()
+
+    private val _smartMode = MutableStateFlow(SmartModeState())
+    val smartMode: StateFlow<SmartModeState> = _smartMode.asStateFlow()
+
+    private val _guestWifi = MutableStateFlow(GuestWifiState())
+    val guestWifi: StateFlow<GuestWifiState> = _guestWifi.asStateFlow()
+
+    private val _quota = MutableStateFlow(QuotaState())
+    val quota: StateFlow<QuotaState> = _quota.asStateFlow()
+
+    private val _alexaBridgeEnabled = MutableStateFlow(false)
+    val alexaBridgeEnabled: StateFlow<Boolean> = _alexaBridgeEnabled.asStateFlow()
+
+    private val _liveGuardEnabled = MutableStateFlow(true)
+    val liveGuardEnabled: StateFlow<Boolean> = _liveGuardEnabled.asStateFlow()
+
+    private val _speedThresholdMbps = MutableStateFlow(25.0)
+    val speedThresholdMbps: StateFlow<Double> = _speedThresholdMbps.asStateFlow()
+
+    private val _lastActionBanner = MutableStateFlow<String?>(null)
+    val lastActionBanner: StateFlow<String?> = _lastActionBanner.asStateFlow()
+
+    val schedules: Flow<List<RouterSchedule>> = db.scheduleDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val timeline: Flow<List<TimelineEvent>> = db.timelineDao().observeRecent().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val themeMode: Flow<AppThemeMode> = context.appPrefs.data.map { prefs ->
+        val raw = prefs[KEY_THEME] ?: AppThemeMode.DARK.name
+        runCatching { AppThemeMode.valueOf(raw) }.getOrDefault(AppThemeMode.DARK)
+    }
+
+    val biometricLockEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_BIOMETRIC] ?: false }
+    val autoCheckUpdates: Flow<Boolean> = context.appPrefs.data.map { it[KEY_AUTO_UPDATES] ?: true }
+    val githubRepoSlug: Flow<String> = context.appPrefs.data.map {
+        it[KEY_GITHUB_REPO] ?: "madalee100/RouterControl"
+    }
+
+    val alexaBridge: AlexaLocalHueBridge by lazy {
+        AlexaLocalHueBridge(
+            localIpProvider = { gatewayDiscovery.discover().localIp },
+            switchesProvider = {
+                AlexaLocalHueBridge.buildDefaultSwitches(
+                    activeMode = _smartMode.value.activeMode,
+                    guestWifiEnabled = _guestWifi.value.isEnabled,
+                    mainWifiEnabled = _routerConfig.value.wifiEnabled,
+                    accessPoints = _accessPoints.value
+                )
+            },
+            onSwitchCommand = { sw, turnOn -> handleAlexaSwitchCommand(sw, turnOn) }
+        )
+    }
+
+    suspend fun initialize() {
+        notifications.ensureChannelsCreated()
+        val prefs = context.appPrefs.data.first()
+        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+        _quota.value = _quota.value.copy(
+            monthlyCapGb = prefs[KEY_QUOTA_CAP] ?: 250.0,
+            renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1
+        )
+        _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
+
+        val savedProfile = db.routerProfileDao().getActive()
+        if (savedProfile != null) {
+            _activeProfile.value = savedProfile.toDomain()
+        } else {
+            val gw = gatewayDiscovery.discover()
+            val defaultProfile = RouterProfile(
+                name = "Home Router",
+                gatewayIp = gw.gatewayIp,
+                wifiSsid = gw.ssid,
+                driverType = RouterDriverType.DEMO,
+                isActive = true
+            )
+            val id = db.routerProfileDao().upsert(defaultProfile.toEntity())
+            _activeProfile.value = defaultProfile.copy(id = id)
+        }
+
+        // Seed realistic default schedules & Access Points on first launch if empty
+        if (db.scheduleDao().getEnabled().isEmpty()) {
+            db.scheduleDao().upsert(
+                ScheduleEntity(
+                    title = "Night Wi-Fi Sleep",
+                    type = ScheduleType.WIFI_SLEEP.name,
+                    targetId = null,
+                    startHour = 1,
+                    startMinute = 30,
+                    endHour = 7,
+                    endMinute = 0,
+                    daysOfWeekMask = 0b1111111,
+                    enabled = false,
+                    syncToRouterNative = true
+                )
+            )
+            db.scheduleDao().upsert(
+                ScheduleEntity(
+                    title = "Weekly Friday 4 AM Reboot",
+                    type = ScheduleType.AUTO_REBOOT.name,
+                    targetId = null,
+                    startHour = 4,
+                    startMinute = 0,
+                    endHour = null,
+                    endMinute = null,
+                    daysOfWeekMask = 0b0010000,
+                    enabled = true,
+                    syncToRouterNative = false
+                )
+            )
+        }
+
+        val savedAps = db.accessPointDao().getAll()
+        if (savedAps.isNotEmpty()) {
+            _accessPoints.value = savedAps.map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
+        } else {
+            discoverAccessPoints()
+        }
+
+        refreshAll()
+        runFullAudit()
+    }
+
+    suspend fun refreshAll() {
+        val profile = _activeProfile.value
+        val gw = gatewayDiscovery.discover()
+        val driver = driverRegistry.getDriver(profile.driverType)
+        val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
+
+        if (profile.driverType != RouterDriverType.DEMO) {
+            driver.login(creds)
+        }
+
+        val fetchedDevices = driver.getConnectedDevices(creds)
+        val knownMap = db.deviceDao().getAll().associateBy { it.mac.uppercase() }
+        val mergedDevices = fetchedDevices.map { d ->
+            val saved = knownMap[d.mac.uppercase()]
+            if (saved != null) {
+                d.copy(
+                    customName = saved.customName.ifBlank { d.customName },
+                    isTrusted = saved.isTrusted,
+                    isBlocked = saved.isBlocked || d.isBlocked,
+                    parentalGroup = saved.parentalGroup ?: d.parentalGroup
+                )
+            } else {
+                d
+            }
+        }
+
+        // Detect new unknown devices & fire instant notification
+        val newUnknowns = anomalyDetector.detectNewUnknownDevices(knownMap.keys, mergedDevices)
+        newUnknowns.forEach { intruder ->
+            notifications.notifyNewUnknownDevice(intruder.mac, intruder.displayLabel, intruder.ip)
+            logEvent(
+                category = "Security",
+                titleEn = "New Device Connected: ${intruder.displayLabel}",
+                titleAr = "اتصال جهاز جديد: ${intruder.displayLabel}",
+                detailEn = "IP ${intruder.ip} • MAC ${intruder.mac}",
+                detailAr = "العنوان ${intruder.ip} • الماك ${intruder.mac}",
+                severity = AuditSeverity.WARNING
+            )
+        }
+
+        mergedDevices.forEach { db.deviceDao().upsert(it.toEntity()) }
+        _devices.value = mergedDevices
+
+        // Speed anomalies detection
+        val anomalies = anomalyDetector.evaluateDevices(mergedDevices, _speedThresholdMbps.value)
+        anomalies.forEach { alert ->
+            notifications.notifyAbnormalSpeed(
+                alert.device.displayLabel,
+                alert.device.mac,
+                alert.speedMbps,
+                alert.thresholdMbps
+            )
+            logEvent(
+                category = "Speed",
+                titleEn = "Abnormal Speed: ${alert.device.displayLabel}",
+                titleAr = "سرعة غير طبيعية: ${alert.device.displayLabel}",
+                detailEn = "${"%.1f".format(alert.speedMbps)} Mbps exceeded limit (${"%.0f".format(alert.thresholdMbps)} Mbps)",
+                detailAr = "استهلاك ${"%.1f".format(alert.speedMbps)} ميجا تجاوز الحد (${"%.0f".format(alert.thresholdMbps)} ميجا)",
+                severity = AuditSeverity.WARNING
+            )
+        }
+
+        // Bandwidth & history
+        val bw = driver.getBandwidthStats(creds)
+        _bandwidth.value = bw
+        _speedHistory.value = (_speedHistory.value.drop(1) + bw.downloadMbps)
+
+        // Update Smart Mode Ping/Jitter HUD + Downloading Mode Auto-Exit check
+        val currentMode = _smartMode.value
+        if (currentMode.activeMode != SmartModeType.NORMAL) {
+            val targetMbps = mergedDevices.firstOrNull { it.mac == currentMode.targetDeviceMac }?.downloadMbps ?: bw.downloadMbps
+            if (smartModesEngine.shouldAutoExitDownloading(currentMode, targetMbps)) {
+                activateSmartMode(SmartModeType.NORMAL)
+                logEvent(
+                    category = "Modes",
+                    titleEn = "Downloading Mode Auto-Exited",
+                    titleAr = "تم إيقاف وضع التحميل تلقائياً",
+                    detailEn = "Download finished — restored normal network profile.",
+                    detailAr = "انتهى التحميل وتمت استعادة الوضع الطبيعي للشبكة.",
+                    severity = AuditSeverity.INFO
+                )
+            } else {
+                _smartMode.value = currentMode.copy(
+                    pingMs = bw.pingMs,
+                    jitterMs = bw.jitterMs,
+                    packetLossPercent = bw.packetLossPercent
+                )
+            }
+        }
+
+        // Check Guest Wi-Fi auto-off timer
+        val guest = _guestWifi.value
+        if (guest.isEnabled && guest.expiresAtMillis > 0L) {
+            val rem = guest.remainingMinutes()
+            if (System.currentTimeMillis() >= guest.expiresAtMillis) {
+                disableGuestWifi()
+            } else if (rem <= 5) {
+                notifications.notifyGuestWifiExpiring(rem)
+            }
+        }
+
+        // Update Quota incrementally
+        val prevPct = _quota.value.usagePercent
+        val deltaGb = (bw.downloadMbps / 8.0) * 0.004 // ~4s sample delta in GB
+        val updatedQuota = quotaTracker.updateUsage(_quota.value, deltaGb)
+        _quota.value = updatedQuota
+        quotaTracker.checkThresholdAlert(prevPct, updatedQuota)?.let { pct ->
+            notifications.notifySystemInfo(
+                5000 + pct,
+                "Monthly Quota Reached $pct%",
+                "${"%.1f".format(updatedQuota.consumedGb)} / ${"%.0f".format(updatedQuota.monthlyCapGb)} GB used"
+            )
+        }
+
+        val config = driver.getRouterConfig(creds)
+        _routerConfig.value = config
+
+        val resolved = remoteSwitcher.resolveEndpoint(profile, gw.ssid, gw.isOnWifi, true)
+        _networkStatus.value = _networkStatus.value.copy(
+            connectionMode = if (profile.driverType == RouterDriverType.DEMO) "DEMO" else resolved.modeLabel,
+            gatewayIp = profile.gatewayIp,
+            ssid = gw.ssid,
+            routerModel = config.modelName
+        )
+    }
+
+    suspend fun saveRouterProfile(
+        name: String,
+        gatewayIp: String,
+        driverType: RouterDriverType,
+        username: String,
+        password: String,
+        remoteMode: RemoteAccessMode = _activeProfile.value.remoteMode,
+        remoteEndpoint: String = _activeProfile.value.remoteEndpoint
+    ): DriverActionResult {
+        val gw = gatewayDiscovery.discover()
+        val encUser = if (username.isNotBlank()) crypto.encrypt(username) else _activeProfile.value.encryptedUsername
+        val encPass = if (password.isNotBlank()) crypto.encrypt(password) else _activeProfile.value.encryptedPassword
+
+        val resolvedDriver = if (driverType == RouterDriverType.AUTO) {
+            driverRegistry.autoDetectDriver("http://$gatewayIp").type
+        } else {
+            driverType
+        }
+
+        db.routerProfileDao().clearActiveFlags()
+        val updated = _activeProfile.value.copy(
+            name = name.ifBlank { "Home Router" },
+            gatewayIp = gatewayIp.ifBlank { gw.gatewayIp },
+            driverType = resolvedDriver,
+            wifiSsid = gw.ssid,
+            encryptedUsername = encUser,
+            encryptedPassword = encPass,
+            remoteMode = remoteMode,
+            remoteEndpoint = remoteEndpoint,
+            isActive = true
+        )
+        val id = db.routerProfileDao().upsert(updated.toEntity())
+        _activeProfile.value = updated.copy(id = id)
+
+        val driver = driverRegistry.getDriver(resolvedDriver)
+        val result = driver.login(buildCredentials(_activeProfile.value, gw.ssid, gw.isOnWifi))
+        postBanner(result.message)
+        refreshAll()
+        return result
+    }
+
+    suspend fun autoDetectGatewayIp(): String {
+        val gw = gatewayDiscovery.discover()
+        postBanner("Gateway detected: ${gw.gatewayIp} (${gw.ssid})")
+        return gw.gatewayIp
+    }
+
+    suspend fun toggleBlockDevice(mac: String, block: Boolean): DriverActionResult {
+        val profile = _activeProfile.value
+        val driver = driverRegistry.getDriver(profile.driverType)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        val res = if (block) driver.blockDevice(creds, mac) else driver.unblockDevice(creds, mac)
+        db.deviceDao().setBlocked(mac, block)
+        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isBlocked = block) else it }
+        logEvent(
+            category = "Device",
+            titleEn = if (block) "Disconnected $mac" else "Reconnected $mac",
+            titleAr = if (block) "تم فصل الجهاز $mac" else "تمت إعادة توصيل $mac",
+            detailEn = res.message,
+            detailAr = res.message,
+            severity = if (block) AuditSeverity.WARNING else AuditSeverity.INFO
+        )
+        postBanner(res.message)
+        return res
+    }
+
+    suspend fun trustDevice(mac: String) {
+        db.deviceDao().setTrusted(mac, true)
+        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(isTrusted = true) else it }
+        postBanner("Marked $mac as Trusted")
+    }
+
+    suspend fun renameDevice(mac: String, newName: String) {
+        db.deviceDao().setCustomName(mac, newName.trim())
+        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(customName = newName.trim()) else it }
+    }
+
+    suspend fun assignParentalGroup(mac: String, groupName: String?) {
+        db.deviceDao().setParentalGroup(mac, groupName)
+        _devices.value = _devices.value.map { if (it.mac.equals(mac, true)) it.copy(parentalGroup = groupName) else it }
+    }
+
+    suspend fun toggleParentalGroup(groupName: String, pause: Boolean) {
+        val members = _devices.value.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
+        members.forEach { toggleBlockDevice(it.mac, pause) }
+        postBanner("${if (pause) "Paused" else "Resumed"} group '$groupName' (${members.size} devices)")
+    }
+
+    suspend fun rebootMainRouter(): DriverActionResult {
+        val profile = _activeProfile.value
+        val driver = driverRegistry.getDriver(profile.driverType)
+        val res = driver.reboot(buildCredentials(profile, _networkStatus.value.ssid, true))
+        logEvent(
+            category = "Router",
+            titleEn = "Router Reboot Initiated",
+            titleAr = "تم بدء إعادة تشغيل الراوتر",
+            detailEn = res.message,
+            detailAr = res.message,
+            severity = AuditSeverity.WARNING
+        )
+        postBanner(res.message)
+
+        // Smart Reconnect Tracker
+        scope.launch {
+            _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = true, rebootElapsedSeconds = 0)
+            val maxSec = if (profile.driverType == RouterDriverType.DEMO) 8 else 75
+            for (sec in 1..maxSec) {
+                delay(1000L)
+                _networkStatus.value = _networkStatus.value.copy(rebootElapsedSeconds = sec)
+                if (sec >= 6 && profile.driverType != RouterDriverType.DEMO) {
+                    if (lanScanner.isPortOpen(profile.gatewayIp, profile.port, 500)) break
+                }
+            }
+            val elapsed = _networkStatus.value.rebootElapsedSeconds
+            _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = false)
+            notifications.notifySystemInfo(
+                6001,
+                "Router Back Online",
+                "Reconnected successfully in ${elapsed}s"
+            )
+            logEvent(
+                category = "Router",
+                titleEn = "Router Back Online (${elapsed}s)",
+                titleAr = "الراوتر عاد للعمل خلال ${elapsed} ثانية",
+                detailEn = "Gateway ${profile.gatewayIp} is responding normally.",
+                detailAr = "الراوتر ${profile.gatewayIp} يستجيب بشكل طبيعي.",
+                severity = AuditSeverity.PASS
+            )
+        }
+        return res
+    }
+
+    // =========================================================================
+    // Multi-Access Point Discovery, Independent Encrypted Login & Placement
+    // =========================================================================
+    suspend fun discoverAccessPoints(): List<AccessPointNode> {
+        val profile = _activeProfile.value
+        val gw = gatewayDiscovery.discover()
+        val scanResults = gatewayDiscovery.getWifiScanResults()
+        val savedByBssid = db.accessPointDao().getAll().associateBy { it.bssid.uppercase() }
+        val discovered = mutableListOf<AccessPointNode>()
+
+        // 1. Discover APs from Wi-Fi BSSID scan matching SSID or repeater patterns
+        scanResults
+            .filter { sr ->
+                val srSsid = sr.SSID.orEmpty()
+                sr.BSSID != null && !sr.BSSID.equals(gw.bssid, ignoreCase = true) && (
+                    (gw.ssid.isNotBlank() && srSsid.equals(gw.ssid, ignoreCase = true)) ||
+                        srSsid.contains("EXT", ignoreCase = true) ||
+                        srSsid.contains("AP", ignoreCase = true) ||
+                        srSsid.contains("Repeater", ignoreCase = true) ||
+                        srSsid.contains("Mesh", ignoreCase = true)
+                    )
+            }
+            .forEachIndexed { index, sr ->
+                val bssid = sr.BSSID.uppercase()
+                val existing = savedByBssid[bssid]
+                val vendor = OuiVendorDatabase.lookup(bssid, sr.SSID.orEmpty()).vendor
+                val band = if (sr.frequency >= 5000) "5 GHz" else "2.4 GHz"
+                val channel = GatewayDiscovery.frequencyToChannel(sr.frequency)
+                val node = AccessPointNode(
+                    id = existing?.id ?: 0,
+                    routerProfileId = profile.id,
+                    name = existing?.name ?: sr.SSID.ifBlank { "Access Point ${index + 1}" },
+                    bssid = bssid,
+                    ipAddress = existing?.ipAddress ?: "${gw.subnetPrefix}.${index + 2}",
+                    vendor = vendor,
+                    driverType = existing?.let { runCatching { RouterDriverType.valueOf(it.driverType) }.getOrNull() }
+                        ?: guessDriverFromVendor(vendor),
+                    ssid = sr.SSID.orEmpty(),
+                    band = band,
+                    channel = channel,
+                    rssiDbm = sr.level,
+                    backhaulType = existing?.backhaulType ?: "Wireless",
+                    connectedClientsCount = existing?.connectedClientsCount ?: 2,
+                    useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
+                    encryptedUsername = existing?.encryptedUsername.orEmpty(),
+                    encryptedPassword = existing?.encryptedPassword.orEmpty(),
+                    isAuthenticated = existing?.isAuthenticated ?: false,
+                    isOnline = true
+                )
+                discovered += PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+            }
+
+        // 2. Demo or fallback realistic AP nodes if in DEMO mode and none scanned
+        if (discovered.isEmpty() && profile.driverType == RouterDriverType.DEMO) {
+            val demoAps = listOf(
+                AccessPointNode(
+                    id = savedByBssid["50:C7:BF:12:44:A1"]?.id ?: 0,
+                    routerProfileId = profile.id,
+                    name = savedByBssid["50:C7:BF:12:44:A1"]?.name ?: "Living Room AP (TP-Link)",
+                    bssid = "50:C7:BF:12:44:A1",
+                    ipAddress = "192.168.1.2",
+                    vendor = "TP-Link",
+                    driverType = RouterDriverType.TP_LINK,
+                    ssid = "Home_WiFi_5G",
+                    band = "5 GHz",
+                    channel = 44,
+                    rssiDbm = -61, // Optimal Sweet Spot!
+                    backhaulType = "Wireless",
+                    connectedClientsCount = 3,
+                    useMainRouterCredentials = savedByBssid["50:C7:BF:12:44:A1"]?.useMainRouterCredentials ?: false,
+                    encryptedUsername = savedByBssid["50:C7:BF:12:44:A1"]?.encryptedUsername.orEmpty(),
+                    encryptedPassword = savedByBssid["50:C7:BF:12:44:A1"]?.encryptedPassword.orEmpty(),
+                    isAuthenticated = savedByBssid["50:C7:BF:12:44:A1"]?.isAuthenticated ?: false
+                ),
+                AccessPointNode(
+                    id = savedByBssid["C8:3A:35:88:10:C9"]?.id ?: 0,
+                    routerProfileId = profile.id,
+                    name = savedByBssid["C8:3A:35:88:10:C9"]?.name ?: "Bedroom Repeater (Tenda)",
+                    bssid = "C8:3A:35:88:10:C9",
+                    ipAddress = "192.168.1.3",
+                    vendor = "Tenda",
+                    driverType = RouterDriverType.GENERIC,
+                    ssid = "Home_WiFi_EXT",
+                    band = "2.4 GHz",
+                    channel = 6,
+                    rssiDbm = -76, // Too far! Triggers clear move-closer recommendation!
+                    backhaulType = "Wireless",
+                    connectedClientsCount = 2,
+                    useMainRouterCredentials = savedByBssid["C8:3A:35:88:10:C9"]?.useMainRouterCredentials ?: false,
+                    encryptedUsername = savedByBssid["C8:3A:35:88:10:C9"]?.encryptedUsername.orEmpty(),
+                    encryptedPassword = savedByBssid["C8:3A:35:88:10:C9"]?.encryptedPassword.orEmpty(),
+                    isAuthenticated = savedByBssid["C8:3A:35:88:10:C9"]?.isAuthenticated ?: false
+                )
+            )
+            discovered += demoAps.map { PlacementAdvisor.enrichAccessPoint(it, _routerConfig.value.wifiChannel24) }
+        }
+
+        val persisted = discovered.map { ap ->
+            val id = db.accessPointDao().upsert(ap.toEntity())
+            ap.copy(id = if (ap.id == 0L) id else ap.id)
+        }
+        _accessPoints.value = persisted
+        return persisted
+    }
+
+    /**
+     * Prompts and stores independent encrypted username & password for each Access Point
+     * (or links to main router credentials for Mesh systems), then verifies login immediately.
+     */
+    suspend fun saveAndTestAccessPointCredentials(
+        ap: AccessPointNode,
+        ipAddress: String,
+        driverType: RouterDriverType,
+        useMainCreds: Boolean,
+        username: String,
+        password: String
+    ): DriverActionResult {
+        val encUser = if (useMainCreds) "" else crypto.encrypt(username)
+        val encPass = if (useMainCreds) "" else crypto.encrypt(password)
+        val actualUser = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedUsername) else username
+        val actualPass = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedPassword) else password
+
+        val driver = if (_activeProfile.value.driverType == RouterDriverType.DEMO) {
+            driverRegistry.getDriver(RouterDriverType.DEMO)
+        } else {
+            driverRegistry.getDriver(driverType)
+        }
+        val loginRes = driver.login(RouterCredentials("http://$ipAddress", actualUser, actualPass))
+
+        val updated = PlacementAdvisor.enrichAccessPoint(
+            ap.copy(
+                ipAddress = ipAddress.trim(),
+                driverType = driverType,
+                useMainRouterCredentials = useMainCreds,
+                encryptedUsername = encUser,
+                encryptedPassword = encPass,
+                isAuthenticated = loginRes.success
+            ),
+            _routerConfig.value.wifiChannel24
+        )
+        db.accessPointDao().upsert(updated.toEntity())
+        _accessPoints.value = _accessPoints.value.map { if (it.bssid == ap.bssid) updated else it }
+        postBanner("AP '${updated.name}': ${loginRes.message}")
+        return loginRes
+    }
+
+    suspend fun rebootAccessPoint(ap: AccessPointNode): DriverActionResult {
+        if (ap.needsCredentials) {
+            return DriverActionResult(false, "Credentials required for ${ap.name}")
+        }
+        val user = if (ap.useMainRouterCredentials) {
+            crypto.decrypt(_activeProfile.value.encryptedUsername)
+        } else {
+            crypto.decrypt(ap.encryptedUsername)
+        }
+        val pass = if (ap.useMainRouterCredentials) {
+            crypto.decrypt(_activeProfile.value.encryptedPassword)
+        } else {
+            crypto.decrypt(ap.encryptedPassword)
+        }
+        val driver = if (_activeProfile.value.driverType == RouterDriverType.DEMO) {
+            driverRegistry.getDriver(RouterDriverType.DEMO)
+        } else {
+            driverRegistry.getDriver(ap.driverType)
+        }
+        val res = driver.reboot(RouterCredentials("http://${ap.ipAddress}", user, pass))
+        logEvent(
+            category = "Access Point",
+            titleEn = "Rebooted AP: ${ap.name}",
+            titleAr = "تمت إعادة تشغيل الـ AP: ${ap.name}",
+            detailEn = "IP ${ap.ipAddress} — ${res.message}",
+            detailAr = "العنوان ${ap.ipAddress} — ${res.message}",
+            severity = AuditSeverity.INFO
+        )
+        postBanner("Rebooted ${ap.name}")
+        return res
+    }
+
+    // =========================================================================
+    // Smart Modes (Game, Streaming, Downloading, Browsing)
+    // =========================================================================
+    suspend fun activateSmartMode(mode: SmartModeType, explicitMac: String? = null) {
+        val state = smartModesEngine.activateMode(mode, _devices.value, explicitMac)
+        _smartMode.value = state
+        val profile = _activeProfile.value
+        val driver = driverRegistry.getDriver(profile.driverType)
+        driver.applySmartModeQos(
+            buildCredentials(profile, _networkStatus.value.ssid, true),
+            mode,
+            state.targetDeviceMac
+        )
+        logEvent(
+            category = "Smart Modes",
+            titleEn = "Activated ${mode.name} Mode",
+            titleAr = "تفعيل وضع ${mode.name}",
+            detailEn = state.statusNoteEn,
+            detailAr = state.statusNoteAr,
+            severity = AuditSeverity.PASS
+        )
+        postBanner(state.statusNoteEn)
+    }
+
+    // =========================================================================
+    // Timed Guest Wi-Fi + QR + Auto-Off + Extend
+    // =========================================================================
+    suspend fun startGuestWifi(
+        ssid: String,
+        password: String,
+        durationMinutes: Int,
+        clientIsolation: Boolean,
+        maxSpeedMbps: Int
+    ) {
+        val state = guestWifiManager.startSession(ssid, password, durationMinutes, clientIsolation, maxSpeedMbps)
+        _guestWifi.value = state
+        val profile = _activeProfile.value
+        driverRegistry.getDriver(profile.driverType).setGuestWifi(
+            buildCredentials(profile, _networkStatus.value.ssid, true),
+            enabled = true,
+            ssid = state.ssid,
+            password = state.password,
+            clientIsolation = state.clientIsolation,
+            maxSpeedMbps = state.maxSpeedMbps
+        )
+        logEvent(
+            category = "Guest Wi-Fi",
+            titleEn = "Guest Wi-Fi Started ($durationMinutes min)",
+            titleAr = "تم تشغيل شبكة الضيوف ($durationMinutes دقيقة)",
+            detailEn = "SSID: ${state.ssid} • Isolation: $clientIsolation",
+            detailAr = "الشبكة: ${state.ssid} • العزل: $clientIsolation",
+            severity = AuditSeverity.INFO
+        )
+        postBanner("Guest Wi-Fi '${state.ssid}' ON for $durationMinutes min")
+    }
+
+    suspend fun extendGuestWifi(extraMinutes: Int = 30) {
+        val extended = guestWifiManager.extendSession(_guestWifi.value, extraMinutes)
+        _guestWifi.value = extended
+        postBanner("Guest Wi-Fi extended by +$extraMinutes min")
+    }
+
+    suspend fun disableGuestWifi() {
+        val stopped = guestWifiManager.stopSession(_guestWifi.value)
+        _guestWifi.value = stopped
+        val profile = _activeProfile.value
+        driverRegistry.getDriver(profile.driverType).setGuestWifi(
+            buildCredentials(profile, _networkStatus.value.ssid, true),
+            enabled = false,
+            ssid = stopped.ssid,
+            password = stopped.password,
+            clientIsolation = stopped.clientIsolation,
+            maxSpeedMbps = stopped.maxSpeedMbps
+        )
+        logEvent(
+            category = "Guest Wi-Fi",
+            titleEn = "Guest Wi-Fi Turned Off",
+            titleAr = "تم إغلاق شبكة الضيوف تلقائياً",
+            detailEn = "Guest timer ended or manually closed.",
+            detailAr = "انتهى مؤقت شبكة الضيوف أو تم إغلاقها يدوياً.",
+            severity = AuditSeverity.INFO
+        )
+        postBanner("Guest Wi-Fi turned OFF")
+    }
+
+    // =========================================================================
+    // Audit, Schedules, Quota, Toolkit, Backup, Alexa, Preferences & Updates
+    // =========================================================================
+    suspend fun runFullAudit(): AuditReport {
+        val scanResults = gatewayDiscovery.getWifiScanResults()
+        val channelCounts = if (scanResults.isNotEmpty()) {
+            scanResults.filter { it.frequency in 2400..2500 }
+                .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
+                .eachCount()
+        } else {
+            mapOf(1 to 2, 6 to 6, 11 to 1)
+        }
+        val report = auditor.runFullAudit(
+            gatewayIp = _activeProfile.value.gatewayIp,
+            config = _routerConfig.value,
+            nearbyChannelCounts = channelCounts,
+            probeLiveNetwork = _activeProfile.value.driverType != RouterDriverType.DEMO
+        )
+        _auditReport.value = report
+        return report
+    }
+
+    suspend fun upsertSchedule(schedule: RouterSchedule) {
+        db.scheduleDao().upsert(schedule.toEntity())
+        postBanner("Saved schedule: ${schedule.title}")
+    }
+
+    suspend fun deleteSchedule(schedule: RouterSchedule) {
+        db.scheduleDao().delete(schedule.toEntity())
+    }
+
+    suspend fun updateQuotaSettings(capGb: Double, renewalDay: Int) {
+        context.appPrefs.edit {
+            it[KEY_QUOTA_CAP] = capGb
+            it[KEY_QUOTA_RENEWAL] = renewalDay
+        }
+        _quota.value = quotaTracker.updateUsage(
+            _quota.value.copy(monthlyCapGb = capGb, renewalDayOfMonth = renewalDay),
+            0.0
+        )
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.appPrefs.edit { it[KEY_THEME] = mode.name }
+    }
+
+    suspend fun setBiometricLock(enabled: Boolean) {
+        context.appPrefs.edit { it[KEY_BIOMETRIC] = enabled }
+    }
+
+    suspend fun setSpeedThreshold(mbps: Double) {
+        _speedThresholdMbps.value = mbps
+        context.appPrefs.edit { it[KEY_SPEED_THRESHOLD] = mbps }
+    }
+
+    suspend fun setAlexaBridgeEnabled(enabled: Boolean) {
+        _alexaBridgeEnabled.value = enabled
+        context.appPrefs.edit { it[KEY_ALEXA_BRIDGE] = enabled }
+        if (enabled) {
+            alexaBridge.start(scope)
+            postBanner("Alexa Local Smart Bridge started on LAN (port 8765)")
+        } else {
+            alexaBridge.stop()
+            postBanner("Alexa Local Smart Bridge stopped")
+        }
+    }
+
+    suspend fun sendWakeOnLan(mac: String): Result<Unit> {
+        val res = toolkit.sendWakeOnLan(mac)
+        postBanner(if (res.isSuccess) "Wake-on-LAN packet sent to $mac" else "WoL failed: ${res.exceptionOrNull()?.message}")
+        return res
+    }
+
+    suspend fun runPingDiagnostic(host: String): PingStats = toolkit.runPingTest(host)
+    suspend fun scanHostPorts(host: String): List<Int> = toolkit.scanCommonPorts(host)
+
+    suspend fun exportEncryptedBackup(passphrase: String): String {
+        val payload = RouterBackupPayload(
+            profiles = listOf(_activeProfile.value),
+            accessPoints = _accessPoints.value,
+            devices = _devices.value,
+            schedules = db.scheduleDao().getEnabled().map { it.toDomain() }
+        )
+        return backupManager.encryptBackup(payload, passphrase)
+    }
+
+    suspend fun importEncryptedBackup(encoded: String, passphrase: String): Result<Unit> = runCatching {
+        val payload = backupManager.decryptBackup(encoded, passphrase)
+        payload.devices.forEach { db.deviceDao().upsert(it.toEntity()) }
+        payload.accessPoints.forEach { db.accessPointDao().upsert(it.toEntity()) }
+        payload.schedules.forEach { db.scheduleDao().upsert(it.toEntity()) }
+        refreshAll()
+        postBanner("Encrypted backup restored successfully")
+    }
+
+    suspend fun checkGitHubUpdate(): UpdateCheckResult = updater.checkForUpdate()
+
+    fun readLiveWifiSignalDbm(): Pair<Int, Int> {
+        val gw = gatewayDiscovery.discover()
+        return gw.rssiDbm to gw.linkSpeedMbps
+    }
+
+    fun clearBanner() {
+        _lastActionBanner.value = null
+    }
+
+    private suspend fun handleAlexaSwitchCommand(sw: VirtualSmartSwitch, turnOn: Boolean) {
+        when (sw.actionType) {
+            "REBOOT_ROUTER" -> if (turnOn) rebootMainRouter()
+            "TOGGLE_WIFI" -> {
+                val profile = _activeProfile.value
+                driverRegistry.getDriver(profile.driverType)
+                    .setWifiEnabled(buildCredentials(profile, _networkStatus.value.ssid, true), turnOn)
+            }
+            "TOGGLE_GUEST_WIFI" -> {
+                if (turnOn) startGuestWifi(_guestWifi.value.ssid, _guestWifi.value.password, 120, true, 15)
+                else disableGuestWifi()
+            }
+            "SMART_MODE" -> {
+                val mode = if (turnOn) {
+                    runCatching { SmartModeType.valueOf(sw.targetId.orEmpty()) }.getOrDefault(SmartModeType.NORMAL)
+                } else {
+                    SmartModeType.NORMAL
+                }
+                activateSmartMode(mode)
+            }
+            "REBOOT_AP" -> if (turnOn) {
+                _accessPoints.value.firstOrNull { it.bssid == sw.targetId }?.let { rebootAccessPoint(it) }
+            }
+            "TOGGLE_AP_WIFI" -> {
+                _accessPoints.value.firstOrNull { it.bssid == sw.targetId }?.let { ap ->
+                    logEvent(
+                        category = "Alexa Voice",
+                        titleEn = "Alexa toggled ${ap.name} Wi-Fi -> ${if (turnOn) "ON" else "OFF"}",
+                        titleAr = "أليكسا غيّرت واي فاي ${ap.name} إلى ${if (turnOn) "تشغيل" else "إيقاف"}",
+                        detailEn = "Executed offline via Local Smart Bridge.",
+                        detailAr = "تم التنفيذ محلياً أوفلاين عبر الجسر الذكي.",
+                        severity = AuditSeverity.INFO
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildCredentials(profile: RouterProfile, currentSsid: String, isOnWifi: Boolean): RouterCredentials {
+        val resolved = remoteSwitcher.resolveEndpoint(profile, currentSsid, isOnWifi, true)
+        return RouterCredentials(
+            baseUrl = resolved.baseUrl,
+            username = crypto.decrypt(profile.encryptedUsername).ifBlank { "admin" },
+            password = crypto.decrypt(profile.encryptedPassword)
+        )
+    }
+
+    private fun guessDriverFromVendor(vendor: String): RouterDriverType = when {
+        vendor.contains("Huawei", true) -> RouterDriverType.WE_HUAWEI
+        vendor.contains("ZTE", true) -> RouterDriverType.WE_ZTE
+        vendor.contains("TP-Link", true) -> RouterDriverType.TP_LINK
+        vendor.contains("MikroTik", true) -> RouterDriverType.MIKROTIK
+        else -> RouterDriverType.GENERIC
+    }
+
+    private suspend fun logEvent(
+        category: String,
+        titleEn: String,
+        titleAr: String,
+        detailEn: String,
+        detailAr: String,
+        severity: AuditSeverity
+    ) {
+        db.timelineDao().insert(
+            TimelineEventEntity(
+                timestampMillis = System.currentTimeMillis(),
+                category = category,
+                titleEn = titleEn,
+                titleAr = titleAr,
+                detailEn = detailEn,
+                detailAr = detailAr,
+                severity = severity.name
+            )
+        )
+    }
+
+    private fun postBanner(msg: String) {
+        _lastActionBanner.value = msg
+    }
+
+    companion object {
+        private val KEY_THEME = stringPreferencesKey("theme_mode")
+        private val KEY_BIOMETRIC = booleanPreferencesKey("biometric_lock")
+        private val KEY_AUTO_UPDATES = booleanPreferencesKey("auto_check_updates")
+        private val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")
+        private val KEY_SPEED_THRESHOLD = doublePreferencesKey("speed_threshold_mbps")
+        private val KEY_QUOTA_CAP = doublePreferencesKey("quota_cap_gb")
+        private val KEY_QUOTA_RENEWAL = intPreferencesKey("quota_renewal_day")
+        private val KEY_ALEXA_BRIDGE = booleanPreferencesKey("alexa_bridge_enabled")
+    }
+}
+
+private fun RouterProfileEntity.toDomain() = RouterProfile(
+    id = id,
+    name = name,
+    gatewayIp = gatewayIp,
+    port = port,
+    useHttps = useHttps,
+    driverType = runCatching { RouterDriverType.valueOf(driverType) }.getOrDefault(RouterDriverType.DEMO),
+    wifiSsid = wifiSsid,
+    encryptedUsername = encryptedUsername,
+    encryptedPassword = encryptedPassword,
+    remoteMode = runCatching { RemoteAccessMode.valueOf(remoteMode) }.getOrDefault(RemoteAccessMode.DISABLED),
+    remoteEndpoint = remoteEndpoint,
+    encryptedRemoteToken = encryptedRemoteToken,
+    isActive = isActive
+)
+
+private fun RouterProfile.toEntity() = RouterProfileEntity(
+    id = id,
+    name = name,
+    gatewayIp = gatewayIp,
+    port = port,
+    useHttps = useHttps,
+    driverType = driverType.name,
+    wifiSsid = wifiSsid,
+    encryptedUsername = encryptedUsername,
+    encryptedPassword = encryptedPassword,
+    remoteMode = remoteMode.name,
+    remoteEndpoint = remoteEndpoint,
+    encryptedRemoteToken = encryptedRemoteToken,
+    isActive = isActive
+)
+
+private fun AccessPointEntity.toDomain() = AccessPointNode(
+    id = id,
+    routerProfileId = routerProfileId,
+    name = name,
+    bssid = bssid,
+    ipAddress = ipAddress,
+    vendor = vendor,
+    driverType = runCatching { RouterDriverType.valueOf(driverType) }.getOrDefault(RouterDriverType.GENERIC),
+    ssid = ssid,
+    band = band,
+    channel = channel,
+    rssiDbm = rssiDbm,
+    backhaulType = backhaulType,
+    connectedClientsCount = connectedClientsCount,
+    useMainRouterCredentials = useMainRouterCredentials,
+    encryptedUsername = encryptedUsername,
+    encryptedPassword = encryptedPassword,
+    isAuthenticated = isAuthenticated,
+    isOnline = isOnline
+)
+
+private fun AccessPointNode.toEntity() = AccessPointEntity(
+    id = id,
+    routerProfileId = routerProfileId,
+    name = name,
+    bssid = bssid,
+    ipAddress = ipAddress,
+    vendor = vendor,
+    driverType = driverType.name,
+    ssid = ssid,
+    band = band,
+    channel = channel,
+    rssiDbm = rssiDbm,
+    backhaulType = backhaulType,
+    connectedClientsCount = connectedClientsCount,
+    useMainRouterCredentials = useMainRouterCredentials,
+    encryptedUsername = encryptedUsername,
+    encryptedPassword = encryptedPassword,
+    isAuthenticated = isAuthenticated,
+    isOnline = isOnline
+)
+
+private fun ClientDevice.toEntity() = DeviceEntity(
+    mac = mac.uppercase(),
+    ip = ip,
+    hostname = hostname,
+    customName = customName,
+    vendor = vendor,
+    category = category.name,
+    isTrusted = isTrusted,
+    isBlocked = isBlocked,
+    totalConsumedGb = totalConsumedGb,
+    parentalGroup = parentalGroup,
+    lastSeenMillis = lastSeenMillis
+)
+
+private fun ScheduleEntity.toDomain() = RouterSchedule(
+    id = id,
+    title = title,
+    type = runCatching { ScheduleType.valueOf(type) }.getOrDefault(ScheduleType.WIFI_SLEEP),
+    targetId = targetId,
+    startHour = startHour,
+    startMinute = startMinute,
+    endHour = endHour,
+    endMinute = endMinute,
+    daysOfWeekMask = daysOfWeekMask,
+    enabled = enabled,
+    syncToRouterNative = syncToRouterNative
+)
+
+private fun RouterSchedule.toEntity() = ScheduleEntity(
+    id = id,
+    title = title,
+    type = type.name,
+    targetId = targetId,
+    startHour = startHour,
+    startMinute = startMinute,
+    endHour = endHour,
+    endMinute = endMinute,
+    daysOfWeekMask = daysOfWeekMask,
+    enabled = enabled,
+    syncToRouterNative = syncToRouterNative
+)
+
+private fun TimelineEventEntity.toDomain() = TimelineEvent(
+    id = id,
+    timestampMillis = timestampMillis,
+    category = category,
+    titleEn = titleEn,
+    titleAr = titleAr,
+    detailEn = detailEn,
+    detailAr = detailAr,
+    severity = runCatching { AuditSeverity.valueOf(severity) }.getOrDefault(AuditSeverity.INFO)
+)

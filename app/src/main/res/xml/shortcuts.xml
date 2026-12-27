@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="reboot_router"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_popup_sync"
+        android:shortcutShortLabel="@string/shortcut_reboot_short"
+        android:shortcutLongLabel="@string/shortcut_reboot_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="routercontrol://action/reboot"
+            android:targetPackage="com.routercontrol.app"
+            android:targetClass="com.routercontrol.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="game_mode"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/shortcut_game_mode_short"
+        android:shortcutLongLabel="@string/shortcut_game_mode_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="routercontrol://action/mode?type=game"
+            android:targetPackage="com.routercontrol.app"
+            android:targetClass="com.routercontrol.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="guest_wifi"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_share"
+        android:shortcutShortLabel="@string/shortcut_guest_short"
+        android:shortcutLongLabel="@string/shortcut_guest_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="routercontrol://action/guest?minutes=120"
+            android:targetPackage="com.routercontrol.app"
+            android:targetClass="com.routercontrol.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="check_aps"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_compass"
+        android:shortcutShortLabel="@string/shortcut_aps_short"
+        android:shortcutLongLabel="@string/shortcut_aps_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="routercontrol://action/aps"
+            android:targetPackage="com.routercontrol.app"
+            android:targetClass="com.routercontrol.app.MainActivity" />
+    </shortcut>
+
+    <!-- Google Assistant App Actions Capability -->
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.routercontrol.app"
+            android:targetClass="com.routercontrol.app.MainActivity">
+            <url-template android:value="routercontrol://action/voice{?feature}" />
+            <parameter
+                android:name="feature"
+                android:key="feature" />
+        </intent>
+    </capability>
+</shortcuts>
