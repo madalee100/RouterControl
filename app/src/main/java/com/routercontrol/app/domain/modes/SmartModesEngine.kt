@@ -28,9 +28,83 @@ class SmartModesEngine {
         val now = System.currentTimeMillis()
         val expiresAt = durationMinutes?.let { now + it * 60_000L }
 
+        if (mode == SmartModeType.GAME) {
+            val candidates = if (explicitTargetMac != null) {
+                devices.filter { it.mac.equals(explicitTargetMac, ignoreCase = true) }
+            } else {
+                devices.filter { it.isGamingConsole }
+            }
+
+            val onlineConsole = candidates.firstOrNull { it.isOnline && !it.isBlocked }
+            if (onlineConsole != null) {
+                val bandWarnEn = if (onlineConsole.band.contains("2.4")) " (Tip: Switch to 5GHz/Ethernet for lower ping)" else ""
+                val bandWarnAr = if (onlineConsole.band.contains("2.4")) " (نصيحة: وصّله على 5GHz أو كابل لـ Ping أقل)" else ""
+                return SmartModeState(
+                    activeMode = SmartModeType.GAME,
+                    targetDeviceMac = onlineConsole.mac,
+                    targetDeviceName = onlineConsole.displayLabel,
+                    startedAtMillis = now,
+                    expiresAtMillis = expiresAt,
+                    autoRestoreEnabled = true,
+                    autoExitWhenIdle = false,
+                    statusNoteEn = "Detected console \"${onlineConsole.displayLabel}\" — Game Mode activated (Gaming QoS & Ping Guard active).$bandWarnEn",
+                    statusNoteAr = "تم اكتشاف الكونسول «${onlineConsole.displayLabel}» وتفعيل وضع الألعاب بنجاح (أولوية اللعب وحماية الـ Ping نشطة).$bandWarnAr",
+                    activationError = false,
+                    isTargetOffline = false
+                )
+            }
+
+            val pausedConsole = candidates.firstOrNull { it.isBlocked }
+            if (pausedConsole != null) {
+                return SmartModeState(
+                    activeMode = SmartModeType.NORMAL,
+                    targetDeviceMac = pausedConsole.mac,
+                    targetDeviceName = pausedConsole.displayLabel,
+                    startedAtMillis = now,
+                    expiresAtMillis = null,
+                    autoRestoreEnabled = true,
+                    autoExitWhenIdle = false,
+                    statusNoteEn = "Console \"${pausedConsole.displayLabel}\" is currently paused — Game Mode was not activated. Resume it first.",
+                    statusNoteAr = "الكونسول «${pausedConsole.displayLabel}» متوقف حالياً (Paused) — لم يتم تفعيل وضع الألعاب. أعد تشغيل الإنترنت عليه أولاً.",
+                    activationError = true,
+                    isTargetOffline = false
+                )
+            }
+
+            val offlineConsole = candidates.firstOrNull { !it.isOnline }
+            if (offlineConsole != null) {
+                return SmartModeState(
+                    activeMode = SmartModeType.NORMAL,
+                    targetDeviceMac = offlineConsole.mac,
+                    targetDeviceName = offlineConsole.displayLabel,
+                    startedAtMillis = now,
+                    expiresAtMillis = null,
+                    autoRestoreEnabled = true,
+                    autoExitWhenIdle = false,
+                    statusNoteEn = "Console \"${offlineConsole.displayLabel}\" is currently turned off (offline) — Game Mode was not activated. Turn it on and try again.",
+                    statusNoteAr = "الكونسول «${offlineConsole.displayLabel}» مقفول حالياً (غير متصل) — لم يتم تفعيل وضع الألعاب. افتح الكونسول وحاول مرة أخرى.",
+                    activationError = true,
+                    isTargetOffline = true
+                )
+            }
+
+            return SmartModeState(
+                activeMode = SmartModeType.NORMAL,
+                targetDeviceMac = null,
+                targetDeviceName = null,
+                startedAtMillis = now,
+                expiresAtMillis = null,
+                autoRestoreEnabled = true,
+                autoExitWhenIdle = false,
+                statusNoteEn = "No gaming console (PlayStation / Xbox / Switch / Steam Deck) found on the network — Game Mode was not activated.",
+                statusNoteAr = "لم يتم العثور على أي كونسول (PlayStation / Xbox / Switch) على الشبكة — لم يتم تفعيل وضع الألعاب.",
+                activationError = true,
+                isTargetOffline = false
+            )
+        }
+
         val targetDevice: ClientDevice? = when {
             explicitTargetMac != null -> devices.firstOrNull { it.mac.equals(explicitTargetMac, ignoreCase = true) }
-            mode == SmartModeType.GAME -> devices.firstOrNull { it.isOnline && !it.isBlocked && it.isGamingConsole }
             mode == SmartModeType.STREAMING -> devices.firstOrNull { it.isOnline && !it.isBlocked && it.isStreamingDevice }
             mode == SmartModeType.DOWNLOADING -> devices.filter { it.isOnline && !it.isBlocked }
                 .maxByOrNull { it.downloadMbps }
@@ -38,16 +112,6 @@ class SmartModesEngine {
         }
 
         val (noteEn, noteAr) = when (mode) {
-            SmartModeType.GAME -> if (targetDevice != null) {
-                val bandWarnEn = if (targetDevice.band.contains("2.4")) " (Tip: Switch to 5GHz/Ethernet for lower ping)" else ""
-                val bandWarnAr = if (targetDevice.band.contains("2.4")) " (نصيحة: وصّله على 5GHz أو كابل لـ Ping أقل)" else ""
-                "Auto-detected ${targetDevice.displayLabel}. Gaming QoS & Ping Guard active.$bandWarnEn" to
-                    "تم اكتشاف ${targetDevice.displayLabel} تلقائياً وتفعيل أولوية اللعب وحماية الـ Ping.$bandWarnAr"
-            } else {
-                "Game Mode active (Ping & Bufferbloat Guard enabled for all devices)." to
-                    "وضع الألعاب مفعّل (حماية الـ Ping ومنع الـ Lag نشطة على الشبكة)."
-            }
-
             SmartModeType.STREAMING -> if (targetDevice != null) {
                 "Auto-detected ${targetDevice.displayLabel}. Guaranteed 4K/IPTV bandwidth slice active." to
                     "تم اكتشاف ${targetDevice.displayLabel} تلقائياً وتخصيص سرعة مستقرة للبث 4K بدون تقطيع."
@@ -71,6 +135,8 @@ class SmartModesEngine {
             SmartModeType.NORMAL ->
                 "Standard router profile restored." to
                     "تمت استعادة الوضع الطبيعي للراوتر."
+
+            SmartModeType.GAME -> "" to ""
         }
 
         return SmartModeState(
@@ -82,7 +148,9 @@ class SmartModesEngine {
             autoRestoreEnabled = true,
             autoExitWhenIdle = mode == SmartModeType.DOWNLOADING,
             statusNoteEn = noteEn,
-            statusNoteAr = noteAr
+            statusNoteAr = noteAr,
+            activationError = false,
+            isTargetOffline = false
         )
     }
 

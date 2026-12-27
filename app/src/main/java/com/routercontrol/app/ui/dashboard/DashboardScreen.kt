@@ -4,6 +4,7 @@
 package com.routercontrol.app.ui.dashboard
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -114,6 +117,7 @@ fun DashboardScreen(
     onRebootRouter: () -> Unit,
     onOpenRebootScreen: () -> Unit = {},
     onSelectSmartMode: (SmartModeType) -> Unit,
+    onSelectConsoleForGameMode: (String) -> Unit = {},
     onOpenGuestWifi: () -> Unit,
     onOpenSchedules: () -> Unit,
     onOpenSmartHome: () -> Unit,
@@ -124,6 +128,7 @@ fun DashboardScreen(
 ) {
     val isArabic = Locale.getDefault().language.startsWith("ar")
     var showRebootConfirm by remember { mutableStateOf(false) }
+    var showConsolePicker by remember { mutableStateOf(false) }
     var dnsRefreshTargetPair by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
@@ -420,12 +425,14 @@ fun DashboardScreen(
 
         // 3. Smart Network Modes Strip
         BentoGlassCard(
-            accentGlow = when (smartMode.activeMode) {
-                SmartModeType.GAME -> AuraVioletGaming
-                SmartModeType.STREAMING -> BrandElectricBlue
-                SmartModeType.DOWNLOADING -> BrandCyanGlow
-                SmartModeType.BROWSING -> AuraEmeraldSafe
-                SmartModeType.NORMAL -> null
+            accentGlow = when {
+                smartMode.activationError && smartMode.isTargetOffline -> AuraAmberWarn
+                smartMode.activationError -> AuraCoralDanger
+                smartMode.activeMode == SmartModeType.GAME -> AuraVioletGaming
+                smartMode.activeMode == SmartModeType.STREAMING -> BrandElectricBlue
+                smartMode.activeMode == SmartModeType.DOWNLOADING -> BrandCyanGlow
+                smartMode.activeMode == SmartModeType.BROWSING -> AuraEmeraldSafe
+                else -> null
             }
         ) {
             Row(
@@ -456,7 +463,7 @@ fun DashboardScreen(
                 ModeChip(
                     label = stringResource(R.string.mode_game),
                     icon = Icons.Rounded.SportsEsports,
-                    selected = smartMode.activeMode == SmartModeType.GAME,
+                    selected = smartMode.activeMode == SmartModeType.GAME && !smartMode.activationError,
                     color = AuraVioletGaming,
                     onClick = { onSelectSmartMode(SmartModeType.GAME) }
                 )
@@ -482,12 +489,65 @@ fun DashboardScreen(
                     onClick = { onSelectSmartMode(SmartModeType.BROWSING) }
                 )
             }
-            if (smartMode.activeMode != SmartModeType.NORMAL) {
-                Spacer(modifier = Modifier.height(8.dp))
+            val noteText = if (isArabic) smartMode.statusNoteAr else smartMode.statusNoteEn
+            if (smartMode.activationError && noteText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val badgeColor = if (smartMode.isTargetOffline || smartMode.targetDeviceName != null) {
+                    AuraAmberWarn
+                } else {
+                    AuraCoralDanger
+                }
+                val badgeLabel = when {
+                    smartMode.isTargetOffline && !smartMode.targetDeviceName.isNullOrBlank() ->
+                        if (isArabic) "الكونسول مقفول: ${smartMode.targetDeviceName}"
+                        else "Console Offline: ${smartMode.targetDeviceName}"
+                    !smartMode.targetDeviceName.isNullOrBlank() ->
+                        if (isArabic) "الكونسول متوقف: ${smartMode.targetDeviceName}"
+                        else "Console Paused: ${smartMode.targetDeviceName}"
+                    else ->
+                        if (isArabic) "لم يتم العثور على كونسول"
+                        else "No Console Found"
+                }
+                SignalBadgePill(text = badgeLabel, color = badgeColor)
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (isArabic) smartMode.statusNoteAr else smartMode.statusNoteEn,
+                    text = noteText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = badgeColor
+                )
+                if (smartMode.targetDeviceName.isNullOrBlank() && devices.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showConsolePicker = true },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isArabic) "تحديد جهاز الكونسول يدوياً" else "Select My Console",
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else if (smartMode.activeMode != SmartModeType.NORMAL) {
+                Spacer(modifier = Modifier.height(10.dp))
+                if (smartMode.activeMode == SmartModeType.GAME && !smartMode.targetDeviceName.isNullOrBlank()) {
+                    SignalBadgePill(
+                        text = if (isArabic) "مفعّل على: ${smartMode.targetDeviceName}"
+                        else "Active Console: ${smartMode.targetDeviceName}",
+                        color = AuraVioletGaming
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                Text(
+                    text = noteText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (smartMode.activeMode == SmartModeType.GAME) AuraVioletGaming else MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -863,6 +923,86 @@ fun DashboardScreen(
             dismissButton = {
                 OutlinedButton(onClick = { dnsRefreshTargetPair = null }) {
                     Text(if (isArabic) "لاحقاً" else "Later")
+                }
+            }
+        )
+    }
+
+    if (showConsolePicker) {
+        val sortedDevices = remember(devices) {
+            devices.sortedWith(compareByDescending<ClientDevice> { it.isOnline }.thenBy { it.displayLabel.lowercase() })
+        }
+        AlertDialog(
+            onDismissRequest = { showConsolePicker = false },
+            title = {
+                Text(if (isArabic) "اختر جهاز الكونسول" else "Select Your Gaming Console")
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            "اختيار الجهاز هيحفظه ككونسول بشكل دائم وهيفعّل وضع الألعاب عليه فوراً لو شغال."
+                        } else {
+                            "Selecting a device saves it permanently as your console and activates Game Mode if it's online."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    sortedDevices.forEachIndexed { idx, dev ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showConsolePicker = false
+                                    onSelectConsoleForGameMode(dev.mac)
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dev.displayLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${dev.ip} • ${dev.band}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SignalBadgePill(
+                                text = when {
+                                    dev.isBlocked -> if (isArabic) "موقوف" else "Paused"
+                                    dev.isOnline -> if (isArabic) "شغال" else "Online"
+                                    else -> if (isArabic) "مقفول" else "Offline"
+                                },
+                                color = when {
+                                    dev.isBlocked -> AuraCoralDanger
+                                    dev.isOnline -> AuraEmeraldSafe
+                                    else -> AuraAmberWarn
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { showConsolePicker = false }) {
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )

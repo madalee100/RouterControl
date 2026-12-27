@@ -84,6 +84,9 @@ interface DeviceDao {
     @Query("UPDATE known_devices SET customName = :name WHERE mac = :mac")
     suspend fun setCustomName(mac: String, name: String)
 
+    @Query("UPDATE known_devices SET category = :category WHERE mac = :mac")
+    suspend fun setCategory(mac: String, category: String)
+
     @Query("UPDATE known_devices SET parentalGroup = :group WHERE mac = :mac")
     suspend fun setParentalGroup(mac: String, group: String?)
 

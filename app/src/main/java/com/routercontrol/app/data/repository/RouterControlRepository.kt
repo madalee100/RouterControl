@@ -86,6 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.Locale
 
 private val Context.appPrefs by preferencesDataStore(name = "router_control_prefs")
 
@@ -411,9 +412,18 @@ class RouterControlRepository(
                     obsoleteSyntheticMacs += saved.mac
                 }
                 if (saved != null) {
+                    val mergedCustomName = saved.customName.ifBlank { d.customName }
+                    val savedCategory = runCatching { DeviceCategory.valueOf(saved.category) }.getOrDefault(d.category)
+                    val mergedCategory = when {
+                        d.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                        savedCategory == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                        ClientDevice.matchesConsoleName(mergedCustomName) -> DeviceCategory.CONSOLE
+                        else -> d.category
+                    }
                     d.copy(
                         mac = normMac,
-                        customName = saved.customName.ifBlank { d.customName },
+                        customName = mergedCustomName,
+                        category = mergedCategory,
                         isTrusted = saved.isTrusted || d.isTrusted,
                         isBlocked = saved.isBlocked || d.isBlocked,
                         parentalGroup = saved.parentalGroup ?: d.parentalGroup,
@@ -791,8 +801,31 @@ class RouterControlRepository(
 
     suspend fun renameDevice(mac: String, newName: String) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
-        db.deviceDao().setCustomName(normMac, newName.trim())
-        _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(customName = newName.trim()) else it }
+        val trimmed = newName.trim()
+        db.deviceDao().setCustomName(normMac, trimmed)
+        val isConsoleName = ClientDevice.matchesConsoleName(trimmed)
+        if (isConsoleName) {
+            db.deviceDao().setCategory(normMac, DeviceCategory.CONSOLE.name)
+        }
+        _devices.value = _devices.value.map {
+            if (it.mac.equals(normMac, true)) {
+                it.copy(
+                    customName = trimmed,
+                    category = if (isConsoleName) DeviceCategory.CONSOLE else it.category
+                )
+            } else {
+                it
+            }
+        }
+    }
+
+    suspend fun selectConsoleForGameMode(mac: String) {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        db.deviceDao().setCategory(normMac, DeviceCategory.CONSOLE.name)
+        _devices.value = _devices.value.map {
+            if (it.mac.equals(normMac, true)) it.copy(category = DeviceCategory.CONSOLE) else it
+        }
+        activateSmartMode(SmartModeType.GAME, explicitMac = normMac)
     }
 
     suspend fun assignParentalGroup(mac: String, groupName: String?) {
@@ -1359,24 +1392,108 @@ class RouterControlRepository(
     // Smart Modes (Game, Streaming, Downloading, Browsing)
     // =========================================================================
     suspend fun activateSmartMode(mode: SmartModeType, explicitMac: String? = null) {
-        val state = smartModesEngine.activateMode(mode, _devices.value, explicitMac)
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+
+        val evaluationDevices = if (mode == SmartModeType.GAME) {
+            // Pull live online/offline status from the router first so we know immediately if the console is ON or OFF
+            if (profile.driverType != RouterDriverType.GENERIC && profile.encryptedPassword.isNotBlank()) {
+                runCatching {
+                    val liveRaw = driver.getConnectedDevices(creds)
+                    if (liveRaw.isNotEmpty()) {
+                        val liveByMac = DeviceDeduplicator.deduplicate(liveRaw)
+                            .associateBy { DeviceDeduplicator.normalizeMac(it.mac) }
+                        val updated = _devices.value.map { existing ->
+                            val norm = DeviceDeduplicator.normalizeMac(existing.mac)
+                            val live = liveByMac[norm]
+                            if (live != null) {
+                                existing.copy(
+                                    ip = live.ip.ifBlank { existing.ip },
+                                    band = live.band.ifBlank { existing.band },
+                                    isOnline = live.isOnline
+                                )
+                            } else {
+                                existing.copy(isOnline = false)
+                            }
+                        }.toMutableList()
+                        val existingMacs = updated.map { DeviceDeduplicator.normalizeMac(it.mac) }.toSet()
+                        liveByMac.values.forEach { live ->
+                            val norm = DeviceDeduplicator.normalizeMac(live.mac)
+                            if (norm !in existingMacs) {
+                                updated += live.copy(mac = norm)
+                            }
+                        }
+                        _devices.value = DeviceDeduplicator.deduplicate(updated)
+                    }
+                }
+            }
+
+            // Also include any previously known consoles from Room DB as offline if absent from live scan
+            val currentList = _devices.value
+            val currentMacs = currentList.map { DeviceDeduplicator.normalizeMac(it.mac) }.toSet()
+            val savedOfflineConsoles = db.deviceDao().getAll().mapNotNull { entity ->
+                val norm = DeviceDeduplicator.normalizeMac(entity.mac)
+                if (norm in currentMacs) return@mapNotNull null
+                val cat = runCatching { DeviceCategory.valueOf(entity.category) }.getOrDefault(DeviceCategory.UNKNOWN)
+                val device = ClientDevice(
+                    mac = norm,
+                    ip = entity.ip,
+                    hostname = entity.hostname,
+                    customName = entity.customName,
+                    vendor = entity.vendor,
+                    category = cat,
+                    isTrusted = entity.isTrusted,
+                    isBlocked = entity.isBlocked,
+                    isOnline = false,
+                    parentalGroup = entity.parentalGroup,
+                    blockedUntilMillis = entity.blockedUntilMillis
+                )
+                if (device.isGamingConsole || (explicitMac != null && norm.equals(explicitMac, ignoreCase = true))) {
+                    device
+                } else {
+                    null
+                }
+            }
+            currentList + savedOfflineConsoles
+        } else {
+            _devices.value
+        }
+
+        val state = smartModesEngine.activateMode(mode, evaluationDevices, explicitMac)
         _smartMode.value = state
-        val profile = _activeProfile.value
-        val driver = driverRegistry.getDriver(profile.driverType)
-        driver.applySmartModeQos(
-            buildCredentials(profile, _networkStatus.value.ssid, true),
-            mode,
-            state.targetDeviceMac
-        )
+        val isArabic = Locale.getDefault().language.startsWith("ar")
+
+        if (state.activationError) {
+            logEvent(
+                category = "Smart Modes",
+                titleEn = "Game Mode Not Activated",
+                titleAr = "لم يتم تفعيل وضع الألعاب",
+                detailEn = state.statusNoteEn,
+                detailAr = state.statusNoteAr,
+                severity = AuditSeverity.WARNING
+            )
+            postBanner(if (isArabic) state.statusNoteAr else state.statusNoteEn)
+            return
+        }
+
+        driver.applySmartModeQos(creds, mode, state.targetDeviceMac)
         logEvent(
             category = "Smart Modes",
-            titleEn = "Activated ${mode.name} Mode",
-            titleAr = "تفعيل وضع ${mode.name}",
+            titleEn = if (mode == SmartModeType.GAME && state.targetDeviceName != null) {
+                "Game Mode Active (${state.targetDeviceName})"
+            } else {
+                "Activated ${mode.name} Mode"
+            },
+            titleAr = if (mode == SmartModeType.GAME && state.targetDeviceName != null) {
+                "تفعيل وضع الألعاب (${state.targetDeviceName})"
+            } else {
+                "تفعيل وضع ${mode.name}"
+            },
             detailEn = state.statusNoteEn,
             detailAr = state.statusNoteAr,
             severity = AuditSeverity.PASS
         )
-        postBanner(state.statusNoteEn)
+        postBanner(if (isArabic) state.statusNoteAr else state.statusNoteEn)
     }
 
     // =========================================================================

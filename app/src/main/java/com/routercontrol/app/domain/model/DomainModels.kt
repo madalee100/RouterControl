@@ -91,15 +91,24 @@ data class ClientDevice(
     }
 
     val isGamingConsole: Boolean
-        get() = category == DeviceCategory.CONSOLE ||
-            vendor.contains("Sony", ignoreCase = true) && displayLabel.contains("PS", ignoreCase = true) ||
-            displayLabel.contains("PlayStation", ignoreCase = true) ||
-            displayLabel.contains("Xbox", ignoreCase = true) ||
-            displayLabel.contains("Nintendo", ignoreCase = true) ||
-            displayLabel.contains("Steam Deck", ignoreCase = true)
+        get() {
+            if (category == DeviceCategory.CONSOLE) return true
+            val combined = "$customName $hostname $vendor".trim()
+            if (combined.isBlank()) return false
+            return CONSOLE_NAME_REGEX.containsMatchIn(combined)
+        }
 
     val isStreamingDevice: Boolean
         get() = category == DeviceCategory.SMART_TV || category == DeviceCategory.STREAMING_BOX
+
+    companion object {
+        private val CONSOLE_NAME_REGEX = Regex(
+            """(?i)(?:^|[^a-z0-9])(?:ps\s*[345]|psp|ps\s*vita|playstation|xbox|nintendo|switch|steam\s*deck|rog\s*ally|legion\s*go|console)(?:[^a-z0-9]|$)|بلاي\s*ستيشن|بلاى\s*ستيشن|بلايستيشن|اكس\s*بوكس|إكس\s*بوكس|نينتندو|كونسول"""
+        )
+
+        fun matchesConsoleName(name: String): Boolean =
+            name.isNotBlank() && CONSOLE_NAME_REGEX.containsMatchIn(name)
+    }
 }
 
 @Serializable
@@ -231,7 +240,9 @@ data class SmartModeState(
     val jitterMs: Int = 2,
     val packetLossPercent: Double = 0.0,
     val statusNoteEn: String = "",
-    val statusNoteAr: String = ""
+    val statusNoteAr: String = "",
+    val activationError: Boolean = false,
+    val isTargetOffline: Boolean = false
 )
 
 data class GuestWifiState(

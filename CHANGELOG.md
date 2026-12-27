@@ -5,6 +5,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.7] - 2026-12-27
+
+### Improved
+- **Smart Game Mode Console Verification & Live Status (`SmartModesEngine`, `DashboardScreen`, `RouterControlRepository`, `OuiVendorDatabase`):**
+  - Performs a **live router check** when tapping **Game Mode** to verify in real time whether your console is online.
+  - Displays a prominent **active console badge** with the exact detected console name (e.g., `PS5`, `Xbox`, `Switch`) when Game Mode activates.
+  - **Refuses to activate Game Mode** if the console is turned off (**Offline**) or **Paused**, clearly showing the console's name and status (`الكونسول مقفول` / `Console Offline`) instead of falsely activating.
+  - If no console is found on the network, clearly tells you no console was detected and offers a **1-tap "Select My Console"** picker that permanently tags your console and activates Game Mode immediately.
+  - Expanded offline OUI database with modern PlayStation 4/5, Xbox, and Nintendo Switch prefixes plus Arabic & English console name detection (`PS4`, `PS5`, `بلايستيشن`, `اكس بوكس`, `نينتندو`, `Steam Deck`, `ROG Ally`, `Legion Go`).
+
 ## [1.3.6] - 2026-12-27
 
 ### Fixed

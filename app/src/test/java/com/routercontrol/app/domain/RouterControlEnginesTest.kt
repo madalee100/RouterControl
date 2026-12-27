@@ -632,4 +632,53 @@ class RouterControlEnginesTest {
         val ids = WeHuaweiDriver.parseHuaweiVdslMacFilterRuleIds(vdslJson, "aa-bb-cc-11-22-33")
         assertEquals(listOf("7"), ids)
     }
+
+    @Test
+    fun gameMode_requiresOnlineConsole_showsName_andRefusesOfflinePausedOrMissing() {
+        val engine = SmartModesEngine()
+
+        // 1. Custom-named PS5 (even with unknown vendor OUI) & Arabic name detected; Epson/Philips NOT falsely detected
+        val customPs5 = ClientDevice(mac = "AA:11:22:33:44:55", ip = "192.168.100.30", customName = "PS5", isOnline = true)
+        val arabicPs = ClientDevice(mac = "AA:11:22:33:44:56", ip = "192.168.100.31", customName = "بلايستيشن 5", isOnline = true)
+        val epson = ClientDevice(mac = "AA:11:22:33:44:57", ip = "192.168.100.32", hostname = "Epson-Printer", isOnline = true)
+        val philips = ClientDevice(mac = "AA:11:22:33:44:58", ip = "192.168.100.33", hostname = "Philips-Hue", isOnline = true)
+        assertTrue(customPs5.isGamingConsole)
+        assertTrue(arabicPs.isGamingConsole)
+        assertFalse(epson.isGamingConsole)
+        assertFalse(philips.isGamingConsole)
+
+        // 2. Online console activates Game Mode and surfaces console name
+        val activeState = engine.activateMode(SmartModeType.GAME, listOf(epson, customPs5))
+        assertEquals(SmartModeType.GAME, activeState.activeMode)
+        assertFalse(activeState.activationError)
+        assertFalse(activeState.isTargetOffline)
+        assertEquals("PS5", activeState.targetDeviceName)
+        assertTrue(activeState.statusNoteEn.contains("PS5"))
+        assertTrue(activeState.statusNoteAr.contains("PS5"))
+
+        // 3. Offline console refuses Game Mode and tells user it is turned off
+        val offlinePs5 = customPs5.copy(isOnline = false)
+        val offlineState = engine.activateMode(SmartModeType.GAME, listOf(epson, offlinePs5))
+        assertEquals(SmartModeType.NORMAL, offlineState.activeMode)
+        assertTrue(offlineState.activationError)
+        assertTrue(offlineState.isTargetOffline)
+        assertEquals("PS5", offlineState.targetDeviceName)
+        assertTrue(offlineState.statusNoteAr.contains("مقفول"))
+
+        // 4. Paused/blocked console refuses Game Mode
+        val pausedPs5 = customPs5.copy(isOnline = true, isBlocked = true)
+        val pausedState = engine.activateMode(SmartModeType.GAME, listOf(pausedPs5))
+        assertEquals(SmartModeType.NORMAL, pausedState.activeMode)
+        assertTrue(pausedState.activationError)
+        assertFalse(pausedState.isTargetOffline)
+        assertEquals("PS5", pausedState.targetDeviceName)
+
+        // 5. No console found refuses Game Mode
+        val noneState = engine.activateMode(SmartModeType.GAME, listOf(epson, philips))
+        assertEquals(SmartModeType.NORMAL, noneState.activeMode)
+        assertTrue(noneState.activationError)
+        assertFalse(noneState.isTargetOffline)
+        assertEquals(null, noneState.targetDeviceName)
+        assertTrue(noneState.statusNoteAr.contains("لم يتم العثور"))
+    }
 }
