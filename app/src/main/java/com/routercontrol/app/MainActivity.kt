@@ -48,6 +48,7 @@ import com.routercontrol.app.ui.audit.AuditAndToolsScreen
 import com.routercontrol.app.ui.components.FloatingPillNavBar
 import com.routercontrol.app.ui.components.PillNavItem
 import com.routercontrol.app.ui.dashboard.DashboardScreen
+import com.routercontrol.app.ui.dashboard.RouterRebootScreen
 import com.routercontrol.app.ui.devices.DevicesScreen
 import com.routercontrol.app.ui.guest.GuestWifiScreen
 import com.routercontrol.app.ui.guest.SchedulesScreen
@@ -57,6 +58,7 @@ import com.routercontrol.app.ui.onboarding.OnboardingScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
 import com.routercontrol.app.ui.theme.RouterControlTheme
 import com.routercontrol.app.ui.webview.RouterAdminWebViewScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -212,6 +214,7 @@ private fun RouterControlRootScaffold(
     val speedThreshold by repo.speedThresholdMbps.collectAsState()
     val banner by repo.lastActionBanner.collectAsState()
     val webViewRequest by repo.webViewFallbackRequest.collectAsState()
+    val rebootScreenVisible by repo.rebootScreenVisible.collectAsState()
     val availableUpdate by repo.availableUpdate.collectAsState()
     val updateDismissedTag by repo.updateDismissedTag.collectAsState()
     val updateDownloadProgress by repo.updateDownloadProgress.collectAsState()
@@ -234,6 +237,7 @@ private fun RouterControlRootScaffold(
     )
 
     val showBottomBar = webViewRequest == null &&
+        !rebootScreenVisible &&
         currentRoute in setOf("dashboard", "devices", "aps", "audit", "settings")
 
     Scaffold(
@@ -251,7 +255,13 @@ private fun RouterControlRootScaffold(
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             val activeWebView = webViewRequest
-            if (activeWebView != null) {
+            if (rebootScreenVisible) {
+                RouterRebootScreen(
+                    status = status,
+                    onRetryCheck = { repo.retryCheckRouterOnline() },
+                    onDismiss = { repo.dismissRebootScreen() }
+                )
+            } else if (activeWebView != null) {
                 RouterAdminWebViewScreen(
                     request = activeWebView,
                     onClose = { repo.clearWebViewFallback() }
@@ -279,7 +289,8 @@ private fun RouterControlRootScaffold(
                     onDismissAdultShieldRefresh = { repo.dismissAdultShieldRefreshPrompt() },
                     onRunSpeedTest = { scope.launch { repo.runOnDemandSpeedTest() } },
                     onRefresh = { scope.launch { repo.refreshAll() } },
-                    onRebootRouter = { scope.launch { repo.rebootMainRouter() } },
+                    onRebootRouter = { scope.launch(Dispatchers.IO) { repo.rebootMainRouter() } },
+                    onOpenRebootScreen = { repo.showRebootScreen() },
                     onSelectSmartMode = { mode -> scope.launch { repo.activateSmartMode(mode) } },
                     onOpenGuestWifi = { currentRoute = "guest" },
                     onOpenSchedules = { currentRoute = "schedules" },

@@ -112,6 +112,7 @@ fun DashboardScreen(
     onRunSpeedTest: () -> Unit,
     onRefresh: () -> Unit,
     onRebootRouter: () -> Unit,
+    onOpenRebootScreen: () -> Unit = {},
     onSelectSmartMode: (SmartModeType) -> Unit,
     onOpenGuestWifi: () -> Unit,
     onOpenSchedules: () -> Unit,
@@ -303,18 +304,41 @@ fun DashboardScreen(
             }
         }
 
-        // Reboot Reconnect Tracker Banner
+        // Reboot Reconnect Tracker Banner (visible when minimized to background)
         if (status.isReconnectingAfterReboot) {
-            BentoGlassCard(accentGlow = AuraAmberWarn) {
-                Text(
-                    text = if (isArabic) "جاري إعادة تشغيل الراوتر ومتابعة العودة..." else "Router rebooting — tracking reconnect...",
-                    style = MaterialTheme.typography.titleMedium,
+            BentoGlassCard(accentGlow = AuraAmberWarn, onClick = onOpenRebootScreen) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isArabic) "جاري إعادة تشغيل الراوتر..." else "Router rebooting...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AuraAmberWarn
+                    )
+                    Text(
+                        text = "${status.rebootElapsedSeconds}s / ${status.rebootExpectedSeconds}s",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AuraAmberWarn,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { status.rebootProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(6.dp)),
                     color = AuraAmberWarn
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AuraAmberWarn)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(text = "${status.rebootElapsedSeconds}s", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (isArabic) "اضغط هنا لعرض العداد والشاشة الكاملة" else "Tap to open live countdown screen",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

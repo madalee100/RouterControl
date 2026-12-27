@@ -550,4 +550,31 @@ class RouterControlEnginesTest {
             domains
         )
     }
+
+    @Test
+    fun networkStatusSummary_computesRebootProgressAcrossPhases() {
+        val idle = com.routercontrol.app.domain.model.NetworkStatusSummary()
+        assertEquals(0f, idle.rebootProgress, 0.001f)
+
+        val sending = idle.copy(
+            isReconnectingAfterReboot = true,
+            rebootPhase = com.routercontrol.app.domain.model.NetworkStatusSummary.REBOOT_PHASE_SENDING
+        )
+        assertEquals(0.08f, sending.rebootProgress, 0.001f)
+
+        val halfway = idle.copy(
+            isReconnectingAfterReboot = true,
+            rebootElapsedSeconds = 38,
+            rebootExpectedSeconds = 76,
+            rebootPhase = com.routercontrol.app.domain.model.NetworkStatusSummary.REBOOT_PHASE_REBOOTING
+        )
+        assertEquals(0.5f, halfway.rebootProgress, 0.01f)
+
+        val reconnected = idle.copy(
+            isReconnectingAfterReboot = true,
+            rebootElapsedSeconds = 42,
+            rebootPhase = com.routercontrol.app.domain.model.NetworkStatusSummary.REBOOT_PHASE_RECONNECTED
+        )
+        assertEquals(1f, reconnected.rebootProgress, 0.001f)
+    }
 }

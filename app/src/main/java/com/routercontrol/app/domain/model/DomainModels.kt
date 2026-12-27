@@ -313,8 +313,28 @@ data class NetworkStatusSummary(
     val isRouterAuthenticated: Boolean = false,
     val routerAuthMessage: String = "",
     val isReconnectingAfterReboot: Boolean = false,
-    val rebootElapsedSeconds: Int = 0
-)
+    val rebootElapsedSeconds: Int = 0,
+    val rebootExpectedSeconds: Int = 75,
+    val rebootPhase: String = REBOOT_PHASE_IDLE
+) {
+    val rebootProgress: Float
+        get() = when (rebootPhase) {
+            REBOOT_PHASE_RECONNECTED -> 1f
+            REBOOT_PHASE_IDLE -> 0f
+            REBOOT_PHASE_SENDING -> 0.08f
+            else -> (rebootElapsedSeconds.toFloat() / rebootExpectedSeconds.coerceAtLeast(1))
+                .coerceIn(0.08f, 0.95f)
+        }
+
+    companion object {
+        const val REBOOT_PHASE_IDLE = "IDLE"
+        const val REBOOT_PHASE_SENDING = "SENDING"
+        const val REBOOT_PHASE_WAITING_DOWN = "WAITING_DOWN"
+        const val REBOOT_PHASE_REBOOTING = "REBOOTING"
+        const val REBOOT_PHASE_RECONNECTED = "RECONNECTED"
+        const val REBOOT_PHASE_TIMEOUT = "TIMEOUT"
+    }
+}
 
 data class RouterAdminWebViewRequest(
     val url: String,

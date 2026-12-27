@@ -5,6 +5,19 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.5] - 2026-12-27
+
+### Fixed
+- **Crash-Proof Router Reboot & Thread Safety (`RouterHttpClientFactory`, `RouterControlRepository`, `RouterAdminWebViewScreen`, `MainActivity`):**
+  - Fixed `InMemoryCookieJar` unsynchronized list mutations that could throw `ConcurrentModificationException` when rebooting during concurrent refreshes.
+  - Wrapped `rebootMainRouter()` completely in `withContext(Dispatchers.IO)` and safe error handling, added `CoroutineExceptionHandler` to the repository coroutine scope so dropped Wi-Fi sockets never crash the app, and launched reboots on `Dispatchers.IO` from `MainActivity`.
+  - Wrapped `WebView` creation in `RouterAdminWebViewScreen` with a safe fallback UI (**Open in Browser**) so WebView provider failures never crash the app.
+  - Fixed premature reconnect detection (previously exiting after 6s before a Huawei ONT even dropped Wi-Fi) with a true **2-phase tracker**: wait for router to drop offline → wait for 2 consecutive live responses → automatically refresh device list.
+
+### Added
+- **Full-Screen Live Router Reboot Countdown (`RouterRebootScreen`, `NetworkStatusSummary`):**
+  - Immediately shows a dedicated full-screen progress screen with an animated circular timer (`MM:SS` + estimated seconds remaining), horizontal progress bar, 3-step tracker (*Sending command → Restarting router & Wi-Fi → Back online*), timeout retry controls, and a **Hide & continue in background** option (with a clickable mini progress banner on Home to bring it back).
+
 ## [1.3.4] - 2026-12-27
 
 ### Added

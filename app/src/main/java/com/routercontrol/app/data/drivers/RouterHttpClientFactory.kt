@@ -18,17 +18,23 @@ import javax.net.ssl.X509TrustManager
 
 class InMemoryCookieJar : CookieJar {
     private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
+    private val lock = Any()
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val list = store.getOrPut(url.host) { mutableListOf() }
-        cookies.forEach { newCookie ->
-            list.removeAll { it.name == newCookie.name }
-            list.add(newCookie)
+        synchronized(lock) {
+            val list = store.getOrPut(url.host) { mutableListOf() }
+            cookies.forEach { newCookie ->
+                list.removeAll { it.name == newCookie.name }
+                list.add(newCookie)
+            }
         }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        return store[url.host]?.filter { it.expiresAt >= System.currentTimeMillis() } ?: emptyList()
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            return store[url.host]?.filter { it.expiresAt >= now }?.toList() ?: emptyList()
+        }
     }
 }
 

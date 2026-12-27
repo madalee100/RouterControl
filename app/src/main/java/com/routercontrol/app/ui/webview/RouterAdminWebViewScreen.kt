@@ -289,75 +289,117 @@ fun RouterAdminWebViewScreen(
             }
         }
 
+        var webViewInitError by remember { mutableStateOf<String?>(null) }
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        @Suppress("DEPRECATION")
-                        settings.saveFormData = false
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progress = newProgress
+            val initErr = webViewInitError
+            if (initErr != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (isArabic) "تعذر فتح المتصفح الداخلي" else "Unable to open embedded browser",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = initErr,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
                             }
                         }
-
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                if (!url.isNullOrBlank()) currentUrl = url
-                            }
-
-                            override fun onReceivedHttpAuthRequest(
-                                view: WebView?,
-                                handler: HttpAuthHandler?,
-                                host: String?,
-                                realm: String?
-                            ) {
-                                if (isPrivateLanHost(host) && request.username.isNotBlank()) {
-                                    handler?.proceed(request.username, request.password)
-                                } else {
-                                    super.onReceivedHttpAuthRequest(view, handler, host, realm)
-                                }
-                            }
-
-                            @SuppressLint("WebViewClientOnReceivedSslError")
-                            override fun onReceivedSslError(
-                                view: WebView?,
-                                handler: SslErrorHandler?,
-                                error: SslError?
-                            ) {
-                                val host = error?.url?.let { Uri.parse(it).host }
-                                if (isPrivateLanHost(host)) {
-                                    handler?.proceed()
-                                } else {
-                                    handler?.cancel()
-                                }
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                req: WebResourceRequest?,
-                                error: WebResourceError?
-                            ) {
-                                if (req?.isForMainFrame == true) {
-                                    loadError = error?.description?.toString()
-                                        ?: if (isArabic) "تعذر فتح صفحة الراوتر — جرّب التبديل بين HTTP و HTTPS"
-                                        else "Could not load router page — try switching HTTP/HTTPS"
-                                }
-                            }
-                        }
-                        webViewRef = this
-                        loadUrl(request.url)
+                    ) {
+                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.webview_open_browser))
                     }
                 }
-            )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        runCatching {
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                @Suppress("DEPRECATION")
+                                settings.saveFormData = false
+
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        progress = newProgress
+                                    }
+                                }
+
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (!url.isNullOrBlank()) currentUrl = url
+                                    }
+
+                                    override fun onReceivedHttpAuthRequest(
+                                        view: WebView?,
+                                        handler: HttpAuthHandler?,
+                                        host: String?,
+                                        realm: String?
+                                    ) {
+                                        if (isPrivateLanHost(host) && request.username.isNotBlank()) {
+                                            handler?.proceed(request.username, request.password)
+                                        } else {
+                                            super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                                        }
+                                    }
+
+                                    @SuppressLint("WebViewClientOnReceivedSslError")
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: SslError?
+                                    ) {
+                                        val host = error?.url?.let { Uri.parse(it).host }
+                                        if (isPrivateLanHost(host)) {
+                                            handler?.proceed()
+                                        } else {
+                                            handler?.cancel()
+                                        }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        req: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (req?.isForMainFrame == true) {
+                                            loadError = error?.description?.toString()
+                                                ?: if (isArabic) "تعذر فتح صفحة الراوتر — جرّب التبديل بين HTTP و HTTPS"
+                                                else "Could not load router page — try switching HTTP/HTTPS"
+                                        }
+                                    }
+                                }
+                                webViewRef = this
+                                loadUrl(request.url)
+                            }
+                        }.getOrElse { err ->
+                            webViewInitError = err.message ?: "WebView unavailable"
+                            android.view.View(ctx)
+                        }
+                    }
+                )
+            }
         }
     }
 }

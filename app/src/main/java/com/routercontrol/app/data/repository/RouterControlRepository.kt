@@ -70,6 +70,7 @@ import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
 import com.routercontrol.app.domain.toolkit.NetworkToolkitEngine
 import com.routercontrol.app.domain.toolkit.PingStats
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,6 +83,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -105,13 +107,21 @@ class RouterControlRepository(
     val backupManager: EncryptedBackupManager,
     val updater: GitHubReleaseUpdater
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, _ ->
+        // Prevent background network failures (e.g. Wi-Fi dropping during reboot) from crashing the app
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
 
     private val _activeProfile = MutableStateFlow(RouterProfile(driverType = RouterDriverType.AUTO))
     val activeProfile: StateFlow<RouterProfile> = _activeProfile.asStateFlow()
 
     private val _networkStatus = MutableStateFlow(NetworkStatusSummary())
     val networkStatus: StateFlow<NetworkStatusSummary> = _networkStatus.asStateFlow()
+
+    private val _rebootScreenVisible = MutableStateFlow(false)
+    val rebootScreenVisible: StateFlow<Boolean> = _rebootScreenVisible.asStateFlow()
+
+    private var rebootTrackerJob: Job? = null
 
     private val _devices = MutableStateFlow<List<ClientDevice>>(emptyList())
     val devices: StateFlow<List<ClientDevice>> = _devices.asStateFlow()
@@ -955,64 +965,205 @@ class RouterControlRepository(
         else -> "$minutes دقيقة"
     }
 
-    suspend fun rebootMainRouter(): DriverActionResult {
-        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        val res = driver.reboot(creds)
+    suspend fun rebootMainRouter(): DriverActionResult = withContext(Dispatchers.IO) {
+        if (_networkStatus.value.isReconnectingAfterReboot) {
+            _rebootScreenVisible.value = true
+            return@withContext DriverActionResult(true, "Router reboot already in progress")
+        }
 
-        if (!res.success) {
-            if (res.fallbackRequired) {
+        // Immediately show full-screen timer so user gets instant visual feedback
+        _networkStatus.value = _networkStatus.value.copy(
+            isReconnectingAfterReboot = true,
+            rebootElapsedSeconds = 0,
+            rebootExpectedSeconds = 75,
+            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_SENDING
+        )
+        _rebootScreenVisible.value = true
+
+        val result = runCatching {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            val res = driver.reboot(creds)
+            profile to res
+        }.getOrElse { err ->
+            _networkStatus.value = _networkStatus.value.copy(
+                isReconnectingAfterReboot = false,
+                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+            )
+            _rebootScreenVisible.value = false
+            val msg = err.message?.takeIf { it.isNotBlank() } ?: "Could not restart router — opening admin page"
+            runCatching {
                 openRouterAdminWebView(
                     titleEn = "Router Admin — Reboot",
                     titleAr = "لوحة الراوتر — إعادة التشغيل",
-                    hintEn = "Direct API reboot isn't supported on this router model/firmware (${profile.driverType.name}). Sign in below to reboot, or choose your router brand in Settings.",
-                    hintAr = "الريستارت التلقائي غير مدعوم لهذا الموديل (${profile.driverType.name}). سجّل الدخول أدناه لعمل ريستارت أو اختر نوع الراوتر من الإعدادات."
+                    hintEn = "$msg. Sign in below to restart manually.",
+                    hintAr = "تعذر إرسال أمر إعادة التشغيل تلقائياً. سجّل الدخول أدناه لإعادة التشغيل يدوياً."
                 )
+            }
+            return@withContext DriverActionResult(false, msg, fallbackRequired = true)
+        }
+
+        val (profile, res) = result
+        if (!res.success) {
+            _networkStatus.value = _networkStatus.value.copy(
+                isReconnectingAfterReboot = false,
+                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+            )
+            _rebootScreenVisible.value = false
+            if (res.fallbackRequired) {
+                runCatching {
+                    openRouterAdminWebView(
+                        titleEn = "Router Admin — Reboot",
+                        titleAr = "لوحة الراوتر — إعادة التشغيل",
+                        hintEn = "Direct API reboot isn't supported on this router model/firmware (${profile.driverType.name}). Sign in below to reboot, or choose your router brand in Settings.",
+                        hintAr = "الريستارت التلقائي غير مدعوم لهذا الموديل (${profile.driverType.name}). سجّل الدخول أدناه لعمل ريستارت أو اختر نوع الراوتر من الإعدادات."
+                    )
+                }
             } else {
                 postBanner(res.message)
             }
-            return res
+            return@withContext res
         }
 
         if (_adultShield.value.needsDeviceRefresh) {
             _adultShield.value = _adultShield.value.copy(needsDeviceRefresh = false)
         }
 
-        logEvent(
-            category = "Router",
-            titleEn = "Router Reboot Initiated",
-            titleAr = "تم بدء إعادة تشغيل الراوتر",
-            detailEn = res.message,
-            detailAr = res.message,
-            severity = AuditSeverity.WARNING
-        )
-        postBanner(res.message)
-
-        // Smart Reconnect Tracker (runs only when reboot actually succeeded)
-        scope.launch {
-            _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = true, rebootElapsedSeconds = 0)
-            for (sec in 1..75) {
-                delay(1000L)
-                _networkStatus.value = _networkStatus.value.copy(rebootElapsedSeconds = sec)
-                if (sec >= 6 && lanScanner.isPortOpen(profile.gatewayIp, profile.port, 500)) break
-            }
-            val elapsed = _networkStatus.value.rebootElapsedSeconds
-            _networkStatus.value = _networkStatus.value.copy(isReconnectingAfterReboot = false)
-            notifications.notifySystemInfo(
-                6001,
-                "Router Back Online",
-                "Reconnected successfully in ${elapsed}s"
-            )
+        runCatching {
             logEvent(
                 category = "Router",
-                titleEn = "Router Back Online (${elapsed}s)",
-                titleAr = "الراوتر عاد للعمل خلال ${elapsed} ثانية",
-                detailEn = "Gateway ${profile.gatewayIp} is responding normally.",
-                detailAr = "الراوتر ${profile.gatewayIp} يستجيب بشكل طبيعي.",
-                severity = AuditSeverity.PASS
+                titleEn = "Router Reboot Initiated",
+                titleAr = "تم بدء إعادة تشغيل الراوتر",
+                detailEn = res.message,
+                detailAr = res.message,
+                severity = AuditSeverity.WARNING
             )
         }
-        return res
+
+        startRebootReconnectTracker(profile)
+        return@withContext res
+    }
+
+    fun dismissRebootScreen() {
+        _rebootScreenVisible.value = false
+        val phase = _networkStatus.value.rebootPhase
+        if (phase == NetworkStatusSummary.REBOOT_PHASE_RECONNECTED ||
+            phase == NetworkStatusSummary.REBOOT_PHASE_TIMEOUT
+        ) {
+            _networkStatus.value = _networkStatus.value.copy(
+                isReconnectingAfterReboot = false,
+                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+            )
+        }
+    }
+
+    fun showRebootScreen() {
+        if (_networkStatus.value.isReconnectingAfterReboot) {
+            _rebootScreenVisible.value = true
+        }
+    }
+
+    fun retryCheckRouterOnline() {
+        startRebootReconnectTracker(_activeProfile.value, skipWaitForDrop = true)
+    }
+
+    private fun startRebootReconnectTracker(profile: RouterProfile, skipWaitForDrop: Boolean = false) {
+        rebootTrackerJob?.cancel()
+        rebootTrackerJob = scope.launch {
+            val expectedSec = 75
+            val maxWaitSec = 135
+            val startMillis = System.currentTimeMillis()
+            var sawRouterDrop = skipWaitForDrop
+            var consecutiveUpHits = 0
+
+            _networkStatus.value = _networkStatus.value.copy(
+                isReconnectingAfterReboot = true,
+                rebootElapsedSeconds = 0,
+                rebootExpectedSeconds = expectedSec,
+                rebootPhase = if (skipWaitForDrop) {
+                    NetworkStatusSummary.REBOOT_PHASE_REBOOTING
+                } else {
+                    NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN
+                }
+            )
+
+            while (true) {
+                delay(1000L)
+                val elapsed = ((System.currentTimeMillis() - startMillis) / 1000L).toInt().coerceAtLeast(1)
+                val alive = runCatching {
+                    lanScanner.isPortOpen(profile.gatewayIp, profile.port, 600) ||
+                        lanScanner.isPortOpen(profile.gatewayIp, 80, 500) ||
+                        lanScanner.isPortOpen(profile.gatewayIp, 443, 500)
+                }.getOrDefault(false)
+
+                if (!sawRouterDrop) {
+                    if (!alive || elapsed >= 18) {
+                        // Router has dropped offline (or 18s grace passed for fast-rebooting models)
+                        sawRouterDrop = true
+                        consecutiveUpHits = 0
+                        _networkStatus.value = _networkStatus.value.copy(
+                            rebootElapsedSeconds = elapsed,
+                            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_REBOOTING
+                        )
+                    } else {
+                        _networkStatus.value = _networkStatus.value.copy(
+                            rebootElapsedSeconds = elapsed,
+                            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN
+                        )
+                    }
+                } else {
+                    _networkStatus.value = _networkStatus.value.copy(
+                        rebootElapsedSeconds = elapsed,
+                        rebootPhase = NetworkStatusSummary.REBOOT_PHASE_REBOOTING
+                    )
+                    if (alive && elapsed >= if (skipWaitForDrop) 1 else 10) {
+                        consecutiveUpHits++
+                        if (consecutiveUpHits >= 2) {
+                            _networkStatus.value = _networkStatus.value.copy(
+                                isReconnectingAfterReboot = true,
+                                rebootElapsedSeconds = elapsed,
+                                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_RECONNECTED,
+                                connectionMode = "LOCAL"
+                            )
+                            runCatching {
+                                notifications.notifySystemInfo(
+                                    6001,
+                                    "Router Back Online",
+                                    "Reconnected successfully in ${elapsed}s"
+                                )
+                                logEvent(
+                                    category = "Router",
+                                    titleEn = "Router Back Online (${elapsed}s)",
+                                    titleAr = "الراوتر عاد للعمل خلال ${elapsed} ثانية",
+                                    detailEn = "Gateway ${profile.gatewayIp} is responding normally.",
+                                    detailAr = "الراوتر ${profile.gatewayIp} يستجيب بشكل طبيعي.",
+                                    severity = AuditSeverity.PASS
+                                )
+                            }
+                            runCatching { refreshAll() }
+                            delay(2800L)
+                            _networkStatus.value = _networkStatus.value.copy(
+                                isReconnectingAfterReboot = false,
+                                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+                            )
+                            _rebootScreenVisible.value = false
+                            break
+                        }
+                    } else {
+                        consecutiveUpHits = 0
+                    }
+                }
+
+                if (elapsed >= maxWaitSec) {
+                    _networkStatus.value = _networkStatus.value.copy(
+                        isReconnectingAfterReboot = true,
+                        rebootElapsedSeconds = elapsed,
+                        rebootPhase = NetworkStatusSummary.REBOOT_PHASE_TIMEOUT
+                    )
+                    break
+                }
+            }
+        }
     }
 
     // =========================================================================
