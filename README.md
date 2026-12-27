@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.5` (Build `12` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.6` (Build `13` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.5`:**
-> - **Crash-Proof Router Reboot & Thread Safety (`RouterHttpClientFactory`, `RouterControlRepository`, `RouterAdminWebViewScreen`, `MainActivity`):**
-> - Fixed `InMemoryCookieJar` unsynchronized list mutations that could throw `ConcurrentModificationException` when rebooting during concurrent refreshes.
-> - Wrapped `rebootMainRouter()` completely in `withContext(Dispatchers.IO)` and safe error handling, added `CoroutineExceptionHandler` to the repository coroutine scope so dropped Wi-Fi sockets never crash the app, and launched reboots on `Dispatchers.IO` from `MainActivity`.
-> - Wrapped `WebView` creation in `RouterAdminWebViewScreen` with a safe fallback UI (**Open in Browser**) so WebView provider failures never crash the app.
+> **What's New in `v1.3.6`:**
+> - **Device Pause Actually Cuts Internet (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `OpenWrtDriver`, `RouterControlRepository`):**
+> - **Huawei EchoLife ONT (`HG8145V5`, `EG8145V5`, `HG8245H`, `DN8245V-56`):**
+> - Fixed the root cause where `add.cgi` added a MAC rule while the router's global MAC filter switch (`WlanMacFilterRight` / `MacFilterRight`) remained OFF (`0`), causing paused devices to keep full internet access.
+> - Now explicitly enables the global MAC filter switch in Blacklist mode (`0`) while safely refusing to overwrite Whitelist (Allow-list) mode (`1`).
 <!-- AUTO-SYNC:END -->
 
 ---
