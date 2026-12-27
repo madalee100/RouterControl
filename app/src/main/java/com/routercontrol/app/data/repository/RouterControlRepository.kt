@@ -724,10 +724,13 @@ class RouterControlRepository(
                 detailAr = res.message,
                 severity = AuditSeverity.WARNING
             )
-            postBanner(
-                if (durationMinutes != null) "Paused $label for ${formatDurationEn(durationMinutes)}"
-                else "Paused $label until you resume it"
-            )
+            val scopeNote = Regex("""\(([^()]+)\)\s*$""").find(res.message)?.groupValues?.getOrNull(1)
+            val baseBanner = if (durationMinutes != null) {
+                "Paused $label for ${formatDurationEn(durationMinutes)}"
+            } else {
+                "Paused $label until you resume it"
+            }
+            postBanner(if (scopeNote != null) "$baseBanner ($scopeNote)" else baseBanner)
         } else if (res.fallbackRequired) {
             openRouterAdminWebView(
                 titleEn = "Pause Device ($normMac)",

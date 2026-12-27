@@ -660,6 +660,69 @@ class RouterControlEnginesTest {
         assertTrue(unknownModeState.hasStateVars)
         assertFalse(unknownModeState.isWhitelistMode)
         assertFalse(unknownModeState.isConfirmedBlacklist)
+
+        // Newer Huawei ONT firmware (HG8145X6 / DN8245V-56): per-SSID stAttachConf without global var Mode + hex escapes
+        val attachBlacklistHtml = """
+            var enableFilter = '0';
+            var AttachConf = new Array(
+                new stAttachConf("InternetGatewayDevice\x2eLANDevice\x2e1\x2eWLANConfiguration\x2e1\x2eX_HW_AttachConf","0"),
+                new stAttachConf("InternetGatewayDevice\x2eLANDevice\x2e1\x2eWLANConfiguration\x2e5\x2eX_HW_AttachConf","0"),
+                null
+            );
+            var MacFilter = new Array(
+                new stMacFilter("InternetGatewayDevice\x2eX_HW_Security\x2eWLANMacFilter\x2e1","SSID\x2d5","Phone","E2\x3a56\x3a00\x3a98\x3aAA\x3aBB"),
+                null
+            );
+        """.trimIndent()
+        val attachState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(attachBlacklistHtml)
+        assertTrue(attachState.isConfirmedBlacklist)
+        assertFalse(attachState.isWhitelistMode)
+        assertEquals(listOf("SSID-1", "SSID-5"), attachState.ssids)
+        assertEquals(2, attachState.attachConfPolicies.size)
+        assertEquals("SSID-5", attachState.entries[0].ssid)
+        assertEquals("E2:56:00:98:AA:BB", attachState.entries[0].mac)
+
+        // Mixed stAttachConf (SSID-5 in Whitelist "1") MUST override global var Mode='0' for safety
+        val attachWhitelistHtml = """
+            var enableFilter = '0';
+            var Mode = '0';
+            var AttachConf = new Array(
+                new stAttachConf("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.X_HW_AttachConf","0"),
+                new stAttachConf("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.X_HW_AttachConf","1"),
+                null
+            );
+        """.trimIndent()
+        val attachWhiteState = WeHuaweiDriver.parseHuaweiOntMacFilterPage(attachWhitelistHtml)
+        assertTrue(attachWhiteState.isWhitelistMode)
+        assertFalse(attachWhiteState.isConfirmedBlacklist)
+    }
+
+    @Test
+    fun huaweiOntAssociatedWifiAndWlanListParsers_extractActiveSsidsAndPrivateMacs() {
+        val assocAsp = """
+            var StaList = new Array(
+                new stAssociatedDevice("InternetGatewayDevice\x2eLANDevice\x2e1\x2eWLANConfiguration\x2e5\x2eAssociatedDevice\x2e1","e2\x3a56\x3a00\x3a98\x3aaa\x3abb","3700","-","866","-48"),
+                new stAssociatedDevice("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.AssociatedDevice.1","C8:63:F1:11:22:33","60","-","72","-65"),
+                null
+            );
+        """.trimIndent()
+        val assoc = WeHuaweiDriver.parseHuaweiOntAssociatedDevices(assocAsp)
+        assertEquals("SSID-5", assoc["E2:56:00:98:AA:BB"])
+        assertEquals("SSID-1", assoc["C8:63:F1:11:22:33"])
+
+        val wlanListAsp = """
+            var IspWlan = new Array(new stIspWlan("InternetGatewayDevice.LANDevice.1.X_HW_ISP_WLAN.1","2"), null);
+            var WlanList = new Array(
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","Home_2.4G","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.2","ath1","WE_Hotspot","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","ath4","Home_5G","1"),
+                null
+            );
+        """.trimIndent()
+        assertEquals(listOf("SSID-1", "SSID-5"), WeHuaweiDriver.parseHuaweiOntWlanListSsids(wlanListAsp))
+
+        assertTrue(WeHuaweiDriver.isLocallyAdministeredMac("E2:56:00:98:AA:BB"))
+        assertFalse(WeHuaweiDriver.isLocallyAdministeredMac("C8:63:F1:11:22:33"))
     }
 
     @Test
