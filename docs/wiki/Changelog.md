@@ -7,6 +7,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-27
+
+### Added & Improved
+- **Unified Router + Access Points Single-Network View (`RouterControlRepository`, `DeviceDeduplicator`, `DevicesScreen`):**
+  - Treats the **Main Router and all Access Points / Extenders as one unified home network**: device refreshes now scan the Main Router, all configured Access Points, and the live local LAN subnet in parallel so devices roaming from the Router to an Access Point always appear online immediately.
+  - Added a dedicated **Scan / إعادة البحث** button with a live progress indicator directly in the **Devices** screen header to rescan the entire unified network on demand.
+  - **Smart Roaming Identity Merging:** Prevents devices from duplicating or appearing as "New Unknown Devices" when roaming between Main Router and Access Points — automatically recognizes **WDS / range-extender MAC-proxy translation** (identical last 3 MAC octets) and **Android/iOS Private/Randomized Wi-Fi MACs** sharing a specific hostname, preserving custom names, Trusted status, Groups, Categories, and Pause timers.
+  - Preserves real hardware MAC addresses during LAN sweeps and keeps currently-paused devices visible even if omitted by the router table, while syncing Pause/Resume across both Main Router and configured Access Points.
+  - Displays a clean unified node subtitle (`AP (name)` / `أكسس بوينت`) on device cards when connected via an Access Point without creating separate duplicate entries.
+
 ## [1.4.0] - 2026-12-27
 
 ### Fixed

@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.4.0` (Build `17` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.4.1` (Build `18` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.4.0`:**
-> - **Huawei ONT Wi-Fi MAC Filter Reliability & Active-SSID Targeting (`WeHuaweiDriver`, `RouterControlRepository`):**
-> - Added full JS `\xNN` / `\uNNNN` unescaping and per-SSID **`stAttachConf` (`X_HW_MacFilterPolicy`)** parsing so modern 2025–2026 WE Huawei ONT firmwares (`HG8145V5`, `HG8145X6`, `EG8145V5`, `DN8245V-56`) that declare per-SSID policies instead of a global `var Mode` are properly recognized and safely switched to Blacklist (`0`) before enabling.
-> - Queries **`/html/amp/wlaninfo/getassociateddeviceinfo.asp`** (`stAssociatedDevice`) and **`/html/amp/common/wlan_list.asp`** (`stWlanInfo`, excluding ISP hotspot SSIDs) to pinpoint the target device's exact active Wi-Fi SSID (e.g., `SSID-5` on 5 GHz vs `SSID-1` on 2.4 GHz), prioritize it first, and **verify the rule was actually saved on that active SSID** before reporting success.
-> - Hardened ONT CGI writes with `Origin` headers, post-write commit settle delay, root-level `/add.cgi` / `/set.cgi` / `/del.cgi` fallback, `x.DeviceAlias` for LAN rules, and lowercase MAC fallback.
+> **What's New in `v1.4.1`:**
+> - **Unified Router + Access Points Single-Network View (`RouterControlRepository`, `DeviceDeduplicator`, `DevicesScreen`):**
+> - Treats the **Main Router and all Access Points / Extenders as one unified home network**: device refreshes now scan the Main Router, all configured Access Points, and the live local LAN subnet in parallel so devices roaming from the Router to an Access Point always appear online immediately.
+> - Added a dedicated **Scan / إعادة البحث** button with a live progress indicator directly in the **Devices** screen header to rescan the entire unified network on demand.
+> - **Smart Roaming Identity Merging:** Prevents devices from duplicating or appearing as "New Unknown Devices" when roaming between Main Router and Access Points — automatically recognizes **WDS / range-extender MAC-proxy translation** (identical last 3 MAC octets) and **Android/iOS Private/Randomized Wi-Fi MACs** sharing a specific hostname, preserving custom names, Trusted status, Groups, Categories, and Pause timers.
 <!-- AUTO-SYNC:END -->
 
 ---
