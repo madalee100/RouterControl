@@ -263,8 +263,11 @@ object DeviceDeduplicator {
         if (isMacProxyMatch(a, b)) return true
         // Stale Offline lease left behind after the device roamed to another node or renewed IP
         if (a.isOnline != b.isOnline) return true
-        // Phone using Private/Randomized Wi-Fi MACs across Router SSID <-> AP SSID with identical specific hostname
-        if (sharesSpecificIdentity(a, b) && (isRandomizedMac(a.mac) || isRandomizedMac(b.mac))) {
+        // Phone using Private/Randomized Wi-Fi MACs actively roaming between different nodes (Main Router <-> AP)
+        if (sharesSpecificIdentity(a, b) &&
+            (isRandomizedMac(a.mac) || isRandomizedMac(b.mac)) &&
+            !a.connectedApBssid.equals(b.connectedApBssid, ignoreCase = true)
+        ) {
             return true
         }
         return false
