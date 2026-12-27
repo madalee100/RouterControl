@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.GatewayDiscovery
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
@@ -315,20 +316,60 @@ class RouterControlRepository(
             localDeviceName = selfName
         )
         val knownList = db.deviceDao().getAll()
-        val knownByMac = knownList.associateBy { it.mac.uppercase() }
-        val knownByIp = knownList.associateBy { it.ip }
-        val mergedDevices = fetchedDevices.map { d ->
-            val saved = knownByMac[d.mac.uppercase()] ?: knownByIp[d.ip]
-            if (saved != null) {
-                d.copy(
-                    customName = saved.customName.ifBlank { d.customName },
-                    isTrusted = saved.isTrusted || d.isTrusted,
-                    isBlocked = saved.isBlocked || d.isBlocked,
-                    parentalGroup = saved.parentalGroup ?: d.parentalGroup
-                )
-            } else {
-                d
+        val knownByMac = knownList.associateBy { DeviceDeduplicator.normalizeMac(it.mac) }
+        val knownByIp = knownList
+            .filter { DeviceDeduplicator.isValidIp(it.ip) }
+            .sortedByDescending { it.lastSeenMillis }
+            .associateBy { it.ip }
+        val knownBySpecificHostname = knownList
+            .filter { DeviceDeduplicator.isSpecificHostname(it.hostname) }
+            .sortedByDescending { it.lastSeenMillis }
+            .associateBy { it.hostname.trim().lowercase() }
+
+        val obsoleteSyntheticMacs = mutableSetOf<String>()
+        val dedupedFetched = DeviceDeduplicator.deduplicate(fetchedDevices)
+        val mergedDevices = DeviceDeduplicator.deduplicate(
+            dedupedFetched.map { d ->
+                val normMac = DeviceDeduplicator.normalizeMac(d.mac)
+                val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
+                val exactMacMatch = knownByMac[normMac]
+                val ipFallback = knownByIp[d.ip]?.takeIf { saved ->
+                    // Only cross-match by IP when at least one side uses a synthetic MAC;
+                    // never copy custom names/flags across two distinct real MACs when DHCP reuses an IP.
+                    isSynthetic || OfflineLanScanner.isSyntheticMac(saved.mac)
+                }
+                val hostFallback = if (exactMacMatch == null && ipFallback == null &&
+                    DeviceDeduplicator.isSpecificHostname(d.hostname)
+                ) {
+                    knownBySpecificHostname[d.hostname.trim().lowercase()]?.takeIf { saved ->
+                        isSynthetic || OfflineLanScanner.isSyntheticMac(saved.mac)
+                    }
+                } else {
+                    null
+                }
+                val saved = exactMacMatch ?: ipFallback ?: hostFallback
+                if (saved != null &&
+                    OfflineLanScanner.isSyntheticMac(saved.mac) &&
+                    !saved.mac.equals(normMac, ignoreCase = true)
+                ) {
+                    obsoleteSyntheticMacs += saved.mac
+                }
+                if (saved != null) {
+                    d.copy(
+                        mac = normMac,
+                        customName = saved.customName.ifBlank { d.customName },
+                        isTrusted = saved.isTrusted || d.isTrusted,
+                        isBlocked = saved.isBlocked || d.isBlocked,
+                        parentalGroup = saved.parentalGroup ?: d.parentalGroup
+                    )
+                } else {
+                    d.copy(mac = normMac)
+                }
             }
+        )
+
+        if (obsoleteSyntheticMacs.isNotEmpty()) {
+            db.deviceDao().deleteByMacs(obsoleteSyntheticMacs.toList())
         }
 
         // Detect new unknown devices & fire instant notification
@@ -561,6 +602,10 @@ class RouterControlRepository(
                 postBanner(res.message)
             }
             return res
+        }
+
+        if (_adultShield.value.needsDeviceRefresh) {
+            _adultShield.value = _adultShield.value.copy(needsDeviceRefresh = false)
         }
 
         logEvent(
@@ -932,14 +977,18 @@ class RouterControlRepository(
 
     suspend fun setAdultContentShield(enabled: Boolean, provider: FamilyShieldProvider = _adultShield.value.provider) {
         val (primaryDns, secondaryDns) = adultShieldEngine.resolveDnsPair(enabled, provider)
-        val profile = _activeProfile.value
-        val driver = driverRegistry.getDriver(profile.driverType)
-        val res = driver.setDnsServers(
-            buildCredentials(profile, _networkStatus.value.ssid, true),
-            primaryDns,
-            secondaryDns
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank()) {
+            driver.login(creds)
+        }
+        val res = driver.setDnsServers(creds, primaryDns, secondaryDns)
+        val newState = adultShieldEngine.buildState(
+            enabled = enabled,
+            provider = provider,
+            appliedNatively = res.success,
+            needsDeviceRefresh = true
         )
-        val newState = adultShieldEngine.buildState(enabled, provider, appliedNatively = res.success)
         _adultShield.value = newState
         context.appPrefs.edit {
             it[KEY_ADULT_SHIELD_ON] = enabled
@@ -955,6 +1004,10 @@ class RouterControlRepository(
         )
         postBanner(newState.statusNoteEn)
         refreshAll()
+    }
+
+    fun dismissAdultShieldRefreshPrompt() {
+        _adultShield.value = _adultShield.value.copy(needsDeviceRefresh = false)
     }
 
     suspend fun sendWakeOnLan(mac: String): Result<Unit> {

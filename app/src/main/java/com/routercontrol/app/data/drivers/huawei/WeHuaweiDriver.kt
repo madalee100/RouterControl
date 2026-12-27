@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.huawei
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.LanNameResolver
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
@@ -778,13 +779,13 @@ class WeHuaweiDriver(
         ): List<ClientDevice> {
             if (rawAsp.isBlank()) return emptyList()
             val calls = Regex("""new\s+USERDevice\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(rawAsp)
-            val seen = LinkedHashMap<String, ClientDevice>()
+            val parsed = mutableListOf<ClientDevice>()
 
             for (call in calls) {
                 val args = extractQuotedJsArgs(call.groupValues[1])
                 if (args.size < 3) continue
-                val mac = args.getOrNull(2)?.uppercase()?.takeIf { MAC_REGEX.matches(it) }
-                    ?: args.firstOrNull { MAC_REGEX.matches(it) }?.uppercase()
+                val rawMac = args.getOrNull(2)?.let { DeviceDeduplicator.normalizeMac(it) }?.takeIf { MAC_REGEX.matches(it) }
+                    ?: args.firstOrNull { MAC_REGEX.matches(DeviceDeduplicator.normalizeMac(it)) }?.let { DeviceDeduplicator.normalizeMac(it) }
                     ?: continue
                 val ip = args.getOrNull(1)?.takeIf { IPV4_REGEX.matches(it) }
                     ?: args.firstOrNull { IPV4_REGEX.matches(it) }
@@ -808,7 +809,7 @@ class WeHuaweiDriver(
                 // Never fall back to scanning args[6..], because args[8] is the uptime Time field (e.g. "0:1", "0:2").
                 val alias = args.getOrNull(13)?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
                 val hostField = args.getOrNull(9)?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
-                val dhcpField = dhcpNamesByMac[mac]?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
+                val dhcpField = dhcpNamesByMac[rawMac]?.takeIf { LanNameResolver.isMeaningfulHostname(it) }.orEmpty()
                 val hostname = when {
                     alias.isNotBlank() -> alias
                     hostField.isNotBlank() && !LanNameResolver.isGenericDhcpPlaceholder(hostField) -> hostField
@@ -820,9 +821,9 @@ class WeHuaweiDriver(
                 val devTypeHint = listOfNotNull(args.getOrNull(5), args.getOrNull(12))
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
-                val vendorMatch = OuiVendorDatabase.lookup(mac, "$hostname $devTypeHint".trim())
-                val device = ClientDevice(
-                    mac = mac,
+                val vendorMatch = OuiVendorDatabase.lookup(rawMac, "$hostname $devTypeHint".trim())
+                parsed += ClientDevice(
+                    mac = rawMac,
                     ip = ip,
                     hostname = hostname,
                     vendor = vendorMatch.vendor,
@@ -830,23 +831,20 @@ class WeHuaweiDriver(
                     band = band,
                     isOnline = isOnline
                 )
-                val existing = seen[mac]
-                if (existing == null || (existing.hostname.isBlank() && device.hostname.isNotBlank())) {
-                    seen[mac] = device
-                }
             }
-            return seen.values.toList()
+            return DeviceDeduplicator.deduplicate(parsed)
         }
 
         fun parseHuaweiHostInfo(rawJson: String): List<ClientDevice> {
             if (rawJson.isBlank()) return emptyList()
             val cleaned = rawJson.removePrefix("while(1); /*").removeSuffix("*/").trim()
             val hostBlocks = Regex("""\{[^{}]*"(?:MACAddress|MacAddress|mac)"[^{}]*\}""", RegexOption.IGNORE_CASE).findAll(cleaned)
-            return hostBlocks.mapNotNull { match ->
+            val parsed = hostBlocks.mapNotNull { match ->
                 val obj = match.value
-                val mac = extractJsonString(obj, "MACAddress")
+                val mac = (extractJsonString(obj, "MACAddress")
                     ?: extractJsonString(obj, "MacAddress")
-                    ?: extractJsonString(obj, "mac")
+                    ?: extractJsonString(obj, "mac"))
+                    ?.let { DeviceDeduplicator.normalizeMac(it) }
                     ?: return@mapNotNull null
                 val ip = extractJsonString(obj, "IPAddress")
                     ?: extractJsonString(obj, "IpAddress")
@@ -862,7 +860,7 @@ class WeHuaweiDriver(
                     !obj.contains("\"Active\":false", ignoreCase = true) && !obj.contains("\"Active\":0")
                 val vendorMatch = OuiVendorDatabase.lookup(mac, name)
                 ClientDevice(
-                    mac = mac.uppercase(),
+                    mac = mac,
                     ip = ip,
                     hostname = name,
                     vendor = vendorMatch.vendor,
@@ -870,6 +868,7 @@ class WeHuaweiDriver(
                     isOnline = active
                 )
             }.toList()
+            return DeviceDeduplicator.deduplicate(parsed)
         }
 
         fun parseHuaweiDslStats(rawJson: String): VdslLineStats? {

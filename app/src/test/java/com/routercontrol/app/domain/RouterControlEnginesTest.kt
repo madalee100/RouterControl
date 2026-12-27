@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.domain
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.LanNameResolver
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
@@ -374,5 +375,107 @@ class RouterControlEnginesTest {
         assertTrue(LanNameResolver.isMeaningfulHostname("LG Smart Dish Washer"))
         assertTrue(LanNameResolver.isGenericDhcpPlaceholder("android-9f3c2a1b"))
         assertFalse(LanNameResolver.isGenericDhcpPlaceholder("P100"))
+    }
+
+    @Test
+    fun deviceDeduplicator_collapsesIpChangesAndPreservesDistinctOnlineDevices() {
+        // 1. Same real MAC with old Offline IP and new Online IP -> single Online entry with new IP & merged customName
+        val sameMacIpChanged = listOf(
+            ClientDevice(
+                mac = "aa-bb-cc-11-22-33",
+                ip = "192.168.1.5",
+                hostname = "Forever-Box",
+                customName = "Living Receiver",
+                isOnline = false,
+                isTrusted = true
+            ),
+            ClientDevice(
+                mac = "AA:BB:CC:11:22:33",
+                ip = "192.168.1.24",
+                hostname = "",
+                isOnline = true
+            )
+        )
+        val mergedSameMac = DeviceDeduplicator.deduplicate(sameMacIpChanged)
+        assertEquals(1, mergedSameMac.size)
+        assertEquals("AA:BB:CC:11:22:33", mergedSameMac[0].mac)
+        assertEquals("192.168.1.24", mergedSameMac[0].ip)
+        assertTrue(mergedSameMac[0].isOnline)
+        assertTrue(mergedSameMac[0].isTrusted)
+        assertEquals("Living Receiver", mergedSameMac[0].customName)
+        assertEquals("Forever-Box", mergedSameMac[0].hostname)
+
+        // 2. Synthetic MAC + Real MAC on the same IP -> single Real MAC entry
+        val syntheticAndReal = listOf(
+            ClientDevice(mac = "02:A1:C0:A8:01:0A", ip = "192.168.1.10", hostname = "Bedroom-TV", customName = "TV"),
+            ClientDevice(mac = "48:44:F7:11:22:33", ip = "192.168.1.10", hostname = "", vendor = "Samsung")
+        )
+        val mergedSynth = DeviceDeduplicator.deduplicate(syntheticAndReal)
+        assertEquals(1, mergedSynth.size)
+        assertEquals("48:44:F7:11:22:33", mergedSynth[0].mac)
+        assertEquals("TV", mergedSynth[0].customName)
+        assertEquals("Samsung", mergedSynth[0].vendor)
+
+        // 3. Device changed IP with randomized MAC leaving Offline ghost + Online new IP with same specific hostname
+        val offlineAndOnlineSameHost = listOf(
+            ClientDevice(mac = "12:34:56:78:9A:01", ip = "192.168.1.15", hostname = "Mohamed-Galaxy-S24", isOnline = false, customName = "My Phone"),
+            ClientDevice(mac = "12:34:56:78:9A:02", ip = "192.168.1.42", hostname = "Mohamed-Galaxy-S24", isOnline = true)
+        )
+        val mergedRand = DeviceDeduplicator.deduplicate(offlineAndOnlineSameHost)
+        assertEquals(1, mergedRand.size)
+        assertEquals("12:34:56:78:9A:02", mergedRand[0].mac)
+        assertEquals("192.168.1.42", mergedRand[0].ip)
+        assertEquals("My Phone", mergedRand[0].customName)
+
+        // 4. Two simultaneously Online devices with distinct real MACs and different IPs must NEVER be collapsed
+        val twoDistinctOnline = listOf(
+            ClientDevice(mac = "AA:11:22:33:44:01", ip = "192.168.1.20", hostname = "Galaxy-A54", isOnline = true),
+            ClientDevice(mac = "AA:11:22:33:44:02", ip = "192.168.1.21", hostname = "Galaxy-A54", isOnline = true)
+        )
+        assertEquals(2, DeviceDeduplicator.deduplicate(twoDistinctOnline).size)
+    }
+
+    @Test
+    fun huaweiParsers_deduplicateDeviceWhenIpChangesFromOfflineToOnline() {
+        val ontWithOldAndNewIp = """
+            var UserDevices = new Array(
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.1","192\x2e168\x2e100\x2e12","04\x3a17\x3ab6\x3a66\x3a3a\x3a85","LAN1","DHCP","","Offline","ETH","0\x3a1","ReceiverBox","1","0","",""),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.2","192\x2e168\x2e100\x2e58","04\x3a17\x3ab6\x3a66\x3a3a\x3a85","LAN1","DHCP","","Online","ETH","0\x3a5","","1","0","",""),
+                null
+            );
+        """.trimIndent()
+        val ontParsed = WeHuaweiDriver.parseHuaweiOntUserDevices(ontWithOldAndNewIp)
+        assertEquals(1, ontParsed.size)
+        assertEquals("192.168.100.58", ontParsed[0].ip)
+        assertTrue(ontParsed[0].isOnline)
+        assertEquals("ReceiverBox", ontParsed[0].hostname)
+
+        val vdslDuplicateJson = """
+            [
+                {"MACAddress":"C8:63:F1:AA:BB:CC","IPAddress":"192.168.1.5","HostName":"PS5","Active":false},
+                {"MACAddress":"c8-63-f1-aa-bb-cc","IPAddress":"192.168.1.19","HostName":"","Active":true}
+            ]
+        """.trimIndent()
+        val vdslParsed = WeHuaweiDriver.parseHuaweiHostInfo(vdslDuplicateJson)
+        assertEquals(1, vdslParsed.size)
+        assertEquals("C8:63:F1:AA:BB:CC", vdslParsed[0].mac)
+        assertEquals("192.168.1.19", vdslParsed[0].ip)
+        assertEquals("PS5", vdslParsed[0].hostname)
+        assertTrue(vdslParsed[0].isOnline)
+    }
+
+    @Test
+    fun adultContentShield_flagsNeedsDeviceRefreshOnToggle() {
+        val shield = AdultContentShieldEngine()
+        val toggledOff = shield.buildState(
+            enabled = false,
+            provider = FamilyShieldProvider.ADGUARD_FAMILY,
+            appliedNatively = true,
+            needsDeviceRefresh = true
+        )
+        assertFalse(toggledOff.isEnabled)
+        assertTrue(toggledOff.needsDeviceRefresh)
+        assertEquals("1.1.1.1", toggledOff.activePrimaryDns)
+        assertEquals("1.0.0.1", toggledOff.activeSecondaryDns)
     }
 }

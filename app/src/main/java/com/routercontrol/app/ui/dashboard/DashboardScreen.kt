@@ -72,6 +72,7 @@ import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
+import com.routercontrol.app.domain.parental.AdultContentShieldEngine
 import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.domain.parental.FamilyShieldProvider
 import com.routercontrol.app.ui.components.BentoGlassCard
@@ -107,6 +108,7 @@ fun DashboardScreen(
     onInstallUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onToggleAdultShield: (Boolean, FamilyShieldProvider) -> Unit,
+    onDismissAdultShieldRefresh: () -> Unit,
     onRunSpeedTest: () -> Unit,
     onRefresh: () -> Unit,
     onRebootRouter: () -> Unit,
@@ -121,6 +123,7 @@ fun DashboardScreen(
 ) {
     val isArabic = Locale.getDefault().language.startsWith("ar")
     var showRebootConfirm by remember { mutableStateOf(false) }
+    var dnsRefreshTargetPair by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
     val unknownCount = devices.count { it.isOnline && !it.isTrusted }
@@ -612,7 +615,14 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Switch(
                     checked = adultShield.isEnabled,
-                    onCheckedChange = { enabled -> onToggleAdultShield(enabled, adultShield.provider) }
+                    onCheckedChange = { enabled ->
+                        onToggleAdultShield(enabled, adultShield.provider)
+                        dnsRefreshTargetPair = if (enabled) {
+                            adultShield.provider.primaryDns to adultShield.provider.secondaryDns
+                        } else {
+                            AdultContentShieldEngine.STANDARD_PRIMARY_DNS to AdultContentShieldEngine.STANDARD_SECONDARY_DNS
+                        }
+                    }
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -625,7 +635,10 @@ fun DashboardScreen(
                 FamilyShieldProvider.entries.forEach { provider ->
                     FilterChip(
                         selected = adultShield.provider == provider,
-                        onClick = { onToggleAdultShield(true, provider) },
+                        onClick = {
+                            onToggleAdultShield(true, provider)
+                            dnsRefreshTargetPair = provider.primaryDns to provider.secondaryDns
+                        },
                         label = {
                             Text(
                                 if (isArabic) provider.displayNameAr.substringBefore(" (")
@@ -641,6 +654,46 @@ fun DashboardScreen(
                     text = "DNS ${adultShield.activePrimaryDns} / ${adultShield.activeSecondaryDns}",
                     color = AuraEmeraldSafe
                 )
+            }
+            if (adultShield.needsDeviceRefresh) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (isArabic) {
+                        "لتحديث الـ DNS فوراً على الأجهزة اللي كانت مفتوحة (مثل الريسيفر أو الشاشات)، أعد تشغيل الراوتر."
+                    } else {
+                        "Already-connected devices (receivers, TVs) may keep the old DNS lease until the router reboots."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuraAmberWarn
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = {
+                            onDismissAdultShieldRefresh()
+                            onRebootRouter()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = CompactButtonPadding,
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraAmberWarn)
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isArabic) "تطبيق على كل الأجهزة (ريستارت)" else "Apply to All Devices (Reboot)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = onDismissAdultShieldRefresh) {
+                        Text(if (isArabic) "تجاهل" else "Dismiss")
+                    }
+                }
             }
         }
 
@@ -747,6 +800,45 @@ fun DashboardScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showRebootConfirm = false }) {
                     Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    val targetDns = dnsRefreshTargetPair
+    if (targetDns != null) {
+        AlertDialog(
+            onDismissRequest = { dnsRefreshTargetPair = null },
+            title = {
+                Text(
+                    if (isArabic) "تطبيق DNS الجديد على كل الأجهزة"
+                    else "Apply New DNS to All Devices"
+                )
+            },
+            text = {
+                Text(
+                    if (isArabic) {
+                        "تم تحديث DNS الراوتر إلى ${targetDns.first} / ${targetDns.second}.\n\nالأجهزة التي كانت مفتوحة وقت التغيير (مثل الريسيفر أو الشاشات) بتفضل محتفظة بالـ DNS القديم حتى ينتهي الـ DHCP Lease أو تفصل عنها الكهرباء.\n\nهل تريد إعادة تشغيل الراوتر الآن لتحديث كل الأجهزة فوراً؟"
+                    } else {
+                        "Router DNS was updated to ${targetDns.first} / ${targetDns.second}.\n\nDevices that were already online (like satellite receivers or Smart TVs) keep their old DHCP DNS lease until reconnected or power-cycled.\n\nReboot the router now to apply immediately to all devices?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        dnsRefreshTargetPair = null
+                        onDismissAdultShieldRefresh()
+                        onRebootRouter()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraAmberWarn)
+                ) {
+                    Text(if (isArabic) "ريستارت الراوتر الآن" else "Reboot Router Now")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { dnsRefreshTargetPair = null }) {
+                    Text(if (isArabic) "لاحقاً" else "Later")
                 }
             }
         )

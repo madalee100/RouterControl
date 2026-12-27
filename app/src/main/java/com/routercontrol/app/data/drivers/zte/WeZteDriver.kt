@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.zte
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -123,7 +124,7 @@ class WeZteDriver(
             "accessdev_landev_lua.lua",
             "localnet_lan_dhcps_lua.lua"
         )
-        val combined = LinkedHashMap<String, ClientDevice>()
+        val collected = mutableListOf<ClientDevice>()
         for (tag in tags) {
             val parsed = runCatching {
                 val req = Request.Builder()
@@ -133,15 +134,11 @@ class WeZteDriver(
                     .build()
                 client.newCall(req).execute().use { parseZteLanDevicesXml(it.body?.string().orEmpty(), isWifi = tag.contains("wlan")) }
             }.getOrDefault(emptyList())
-            parsed.forEach { dev ->
-                val existing = combined[dev.mac]
-                if (existing == null || (existing.hostname.isBlank() && dev.hostname.isNotBlank())) {
-                    combined[dev.mac] = dev
-                }
-            }
+            collected.addAll(parsed)
         }
 
-        if (combined.isNotEmpty()) return@withContext combined.values.toList()
+        val deduped = DeviceDeduplicator.deduplicate(collected)
+        if (deduped.isNotEmpty()) return@withContext deduped
 
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
         val subnet = hostIp.substringBeforeLast('.', "192.168.1")
@@ -345,12 +342,12 @@ class WeZteDriver(
         fun parseZteLanDevicesXml(xml: String, isWifi: Boolean = false): List<ClientDevice> {
             if (xml.isBlank()) return emptyList()
             val instances = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL).findAll(xml)
-            return instances.mapNotNull { match ->
+            val parsed = instances.mapNotNull { match ->
                 val block = match.groupValues[1]
                 val mac = (extractPara(block, "MACAddress")
                     ?: extractPara(block, "MacAddr")
                     ?: extractPara(block, "MACAddr"))
-                    ?.trim()
+                    ?.let { DeviceDeduplicator.normalizeMac(it) }
                     ?.takeIf { it.length >= 12 }
                     ?: return@mapNotNull null
                 val ip = (extractPara(block, "IPAddress")
@@ -365,7 +362,7 @@ class WeZteDriver(
                     ?: "").trim()
                 val vendorMatch = OuiVendorDatabase.lookup(mac, name)
                 ClientDevice(
-                    mac = mac.uppercase(),
+                    mac = mac,
                     ip = ip,
                     hostname = name,
                     vendor = vendorMatch.vendor,
@@ -374,6 +371,7 @@ class WeZteDriver(
                     isOnline = true
                 )
             }.toList()
+            return DeviceDeduplicator.deduplicate(parsed)
         }
 
         private fun extractPara(block: String, name: String): String? =

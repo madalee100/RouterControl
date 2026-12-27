@@ -51,7 +51,8 @@ data class AdultContentShieldState(
     val activePrimaryDns: String = "1.1.1.1",
     val activeSecondaryDns: String = "1.0.0.1",
     val statusNoteEn: String = "",
-    val statusNoteAr: String = ""
+    val statusNoteAr: String = "",
+    val needsDeviceRefresh: Boolean = false
 )
 
 /**
@@ -71,20 +72,21 @@ class AdultContentShieldEngine {
     fun buildState(
         enabled: Boolean,
         provider: FamilyShieldProvider,
-        appliedNatively: Boolean
+        appliedNatively: Boolean,
+        needsDeviceRefresh: Boolean = false
     ): AdultContentShieldState {
         val (primary, secondary) = resolveDnsPair(enabled, provider)
         val (noteEn, noteAr) = if (enabled) {
             if (appliedNatively) {
-                "Adult Content Shield ACTIVE via ${provider.displayNameEn} ($primary / $secondary)." to
-                    "حجب محتوى البالغين مفعّل عبر ${provider.displayNameAr} ($primary / $secondary)."
+                "Adult Content Shield ACTIVE via ${provider.displayNameEn} ($primary / $secondary). Reboot router to refresh already-connected devices." to
+                    "حجب محتوى البالغين مفعّل عبر ${provider.displayNameAr} ($primary / $secondary). أعد تشغيل الراوتر لتحديث الأجهزة المتصلة حالياً."
             } else {
                 "Shield enabled — set router DHCP DNS to $primary / $secondary if your router blocks remote DNS edits." to
                     "الحماية مفعّلة — اضبط DNS في الراوتر على $primary / $secondary لو موديل راوترك لا يدعم التعديل التلقائي."
             }
         } else {
-            "Adult Content Shield OFF — restored standard fast DNS ($primary / $secondary)." to
-                "تم إيقاف حجب محتوى البالغين واستعادة DNS القياسي السريع ($primary / $secondary)."
+            "Adult Content Shield OFF — restored standard fast DNS ($primary / $secondary). Reboot router or power-cycle receivers/TVs to clear old DNS." to
+                "تم إيقاف حجب محتوى البالغين واستعادة DNS القياسي ($primary / $secondary). أعد تشغيل الراوتر لتحديث الأجهزة المتصلة (مثل الريسيفر) فوراً."
         }
 
         return AdultContentShieldState(
@@ -93,7 +95,8 @@ class AdultContentShieldEngine {
             activePrimaryDns = primary,
             activeSecondaryDns = secondary,
             statusNoteEn = noteEn,
-            statusNoteAr = noteAr
+            statusNoteAr = noteAr,
+            needsDeviceRefresh = needsDeviceRefresh
         )
     }
 

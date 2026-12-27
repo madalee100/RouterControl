@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.mikrotik
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -70,21 +71,26 @@ class MikroTikDriver(
             }
         }.getOrDefault("")
 
-        val parsed = Regex("""\{[^{}]*"mac-address"[^{}]*\}""").findAll(raw).mapNotNull { match ->
-            val obj = match.value
-            val mac = Regex(""""mac-address"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1) ?: return@mapNotNull null
-            val ip = Regex(""""address"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1) ?: "0.0.0.0"
-            val host = Regex(""""host-name"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1).orEmpty()
-            val vendorMatch = OuiVendorDatabase.lookup(mac, host)
-            ClientDevice(
-                mac = mac.uppercase(),
-                ip = ip,
-                hostname = host,
-                vendor = vendorMatch.vendor,
-                category = vendorMatch.defaultCategory,
-                isOnline = true
-            )
-        }.toList()
+        val parsed = DeviceDeduplicator.deduplicate(
+            Regex("""\{[^{}]*"mac-address"[^{}]*\}""").findAll(raw).mapNotNull { match ->
+                val obj = match.value
+                val mac = Regex(""""mac-address"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1)
+                    ?.let { DeviceDeduplicator.normalizeMac(it) }
+                    ?: return@mapNotNull null
+                val ip = Regex(""""address"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1) ?: "0.0.0.0"
+                val host = Regex(""""host-name"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1).orEmpty()
+                val status = Regex(""""status"\s*:\s*"([^"]+)"""").find(obj)?.groupValues?.getOrNull(1).orEmpty()
+                val vendorMatch = OuiVendorDatabase.lookup(mac, host)
+                ClientDevice(
+                    mac = mac,
+                    ip = ip,
+                    hostname = host,
+                    vendor = vendorMatch.vendor,
+                    category = vendorMatch.defaultCategory,
+                    isOnline = status.isBlank() || status.equals("bound", ignoreCase = true)
+                )
+            }.toList()
+        )
 
         if (parsed.isNotEmpty()) parsed
         else {
@@ -158,9 +164,16 @@ class MikroTikDriver(
             val body = """{"servers":"$primaryDns,$secondaryDns","allow-remote-requests":"yes"}"""
             val req = authedRequest(credentials, "/rest/ip/dns/set")
                 .post(body.toRequestBody("application/json".toMediaType())).build()
-            client.newCall(req).execute().use { resp ->
-                DriverActionResult(resp.isSuccessful, "MikroTik DNS set to $primaryDns / $secondaryDns")
+            val ok = client.newCall(req).execute().use { it.isSuccessful }
+            if (ok) {
+                // Flush MikroTik's DNS cache so blocked Family Shield answers are cleared immediately
+                runCatching {
+                    val flushReq = authedRequest(credentials, "/rest/ip/dns/cache/flush")
+                        .post("{}".toRequestBody("application/json".toMediaType())).build()
+                    client.newCall(flushReq).execute().close()
+                }
             }
+            DriverActionResult(ok, "MikroTik DNS set to $primaryDns / $secondaryDns (cache flushed)")
         }.getOrElse { DriverActionResult(false, "MikroTik DNS update failed", fallbackRequired = true) }
     }
 

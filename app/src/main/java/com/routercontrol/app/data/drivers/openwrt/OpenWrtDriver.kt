@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.openwrt
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -148,9 +149,9 @@ class OpenWrtDriver(
         primaryDns: String,
         secondaryDns: String
     ): DriverActionResult = withContext(Dispatchers.IO) {
-        val cmd = "uci set network.wan.peerdns='0' && uci -q delete network.wan.dns && uci add_list network.wan.dns='$primaryDns' && uci add_list network.wan.dns='$secondaryDns' && uci commit network && /etc/init.d/dnsmasq restart"
+        val cmd = "uci set network.wan.peerdns='0' && uci -q delete network.wan.dns && uci add_list network.wan.dns='$primaryDns' && uci add_list network.wan.dns='$secondaryDns' && uci commit network && /etc/init.d/dnsmasq restart && (conntrack -F 2>/dev/null || true)"
         val out = rpcExec(credentials, cmd)
-        DriverActionResult(out != "ERROR", "OpenWrt Family DNS set to $primaryDns / $secondaryDns")
+        DriverActionResult(out != "ERROR", "OpenWrt Family DNS set to $primaryDns / $secondaryDns (cache flushed)")
     }
 
     private fun rpcExec(credentials: RouterCredentials, command: String): String {
@@ -174,10 +175,10 @@ class OpenWrtDriver(
 
     companion object {
         fun parseDhcpLeases(leasesText: String): List<ClientDevice> {
-            return leasesText.lines().mapNotNull { line ->
+            val parsed = leasesText.lines().mapNotNull { line ->
                 val parts = line.trim().split(Regex("\\s+"))
                 if (parts.size < 4) return@mapNotNull null
-                val mac = parts[1].uppercase()
+                val mac = DeviceDeduplicator.normalizeMac(parts[1])
                 val ip = parts[2]
                 val host = if (parts[3] == "*") "" else parts[3]
                 val match = OuiVendorDatabase.lookup(mac, host)
@@ -190,6 +191,7 @@ class OpenWrtDriver(
                     isOnline = true
                 )
             }
+            return DeviceDeduplicator.deduplicate(parsed)
         }
     }
 }

@@ -32,7 +32,8 @@ class OfflineLanScanner {
             val arpDeferred = async { readArpTableBestEffort() }
             val ssdpDeferred = async { LanNameResolver.discoverSsdpDevices(listenWindowMs = 700L) }
 
-            val arpMap = arpDeferred.await()
+            val arp = arpDeferred.await()
+            val arpMap = arp.macByIp
             val liveIps = mutableListOf<String>()
             val batches = (1..maxHosts).chunked(64)
 
@@ -42,7 +43,7 @@ class OfflineLanScanner {
                         val ip = "$subnetPrefix.$host"
                         if (ip == gatewayIp) return@async null
                         val reachable = isHostReachable(ip)
-                        if (reachable || ip in arpMap) ip else null
+                        if (reachable || ip in arp.reachableIps) ip else null
                     }
                 }.awaitAll().filterNotNull()
                 liveIps.addAll(found)
@@ -53,7 +54,7 @@ class OfflineLanScanner {
             val allIps = (liveIps + ssdpMap.keys.filter { it.startsWith("$subnetPrefix.") && it != gatewayIp })
                 .distinct()
 
-            allIps.map { ip ->
+            val scanned = allIps.map { ip ->
                 async {
                     val identity = LanNameResolver.resolveHost(ip, ssdpMap[ip])
                     val resolvedMac = identity.realMac
@@ -81,7 +82,7 @@ class OfflineLanScanner {
                     }
 
                     ClientDevice(
-                        mac = resolvedMac.uppercase(),
+                        mac = DeviceDeduplicator.normalizeMac(resolvedMac),
                         ip = ip,
                         hostname = displayHost,
                         vendor = vendor,
@@ -91,6 +92,7 @@ class OfflineLanScanner {
                     )
                 }
             }.awaitAll()
+            DeviceDeduplicator.deduplicate(scanned)
         }
     }
 
@@ -175,13 +177,13 @@ class OfflineLanScanner {
                         else -> DeviceCategory.UNKNOWN
                     }
                     dev.copy(
-                        mac = upgradedMac,
+                        mac = DeviceDeduplicator.normalizeMac(upgradedMac),
                         hostname = upgradedHost,
                         vendor = upgradedVendor,
                         category = upgradedCat
                     )
                 }
-            }.awaitAll()
+            }.awaitAll().let { DeviceDeduplicator.deduplicate(it) }
         }
     }
 
@@ -235,8 +237,14 @@ class OfflineLanScanner {
             isPortOpen(ip, 8001, 100)
     }
 
-    private fun readArpTableBestEffort(): Map<String, String> {
+    private data class ArpSnapshot(
+        val macByIp: Map<String, String>,
+        val reachableIps: Set<String>
+    )
+
+    private fun readArpTableBestEffort(): ArpSnapshot {
         val map = mutableMapOf<String, String>()
+        val reachable = mutableSetOf<String>()
         runCatching {
             val file = File("/proc/net/arp")
             if (file.exists() && file.canRead()) {
@@ -244,8 +252,10 @@ class OfflineLanScanner {
                     val parts = line.trim().split(Regex("\\s+"))
                     if (parts.size >= 4) {
                         val ip = parts[0]
-                        val mac = parts[3].uppercase()
-                        if (mac != "00:00:00:00:00:00" && mac.length == 17) {
+                        val flags = parts[2]
+                        val mac = DeviceDeduplicator.normalizeMac(parts[3])
+                        // Ignore incomplete/expired ARP rows (flags == 0x0)
+                        if (flags != "0x0" && mac != "00:00:00:00:00:00" && mac.length == 17) {
                             map[ip] = mac
                         }
                     }
@@ -261,9 +271,15 @@ class OfflineLanScanner {
                         val lladdrIdx = parts.indexOf("lladdr")
                         if (lladdrIdx > 0 && lladdrIdx + 1 < parts.size) {
                             val ip = parts[0]
-                            val mac = parts[lladdrIdx + 1].uppercase()
+                            val mac = DeviceDeduplicator.normalizeMac(parts[lladdrIdx + 1])
+                            val state = parts.lastOrNull()?.uppercase().orEmpty()
+                            if (state == "FAILED" || state == "INCOMPLETE") return@forEach
                             if (mac != "00:00:00:00:00:00" && mac.length == 17) {
                                 map[ip] = mac
+                                // Only actively confirmed states count as reachable; STALE IPs must pass live probe
+                                if (state in setOf("REACHABLE", "DELAY", "PROBE")) {
+                                    reachable += ip
+                                }
                             }
                         }
                     }
@@ -271,7 +287,7 @@ class OfflineLanScanner {
                 proc.destroy()
             }
         }
-        return map
+        return ArpSnapshot(macByIp = map, reachableIps = reachable)
     }
 
     private fun syntheticMacForIp(ip: String): String {

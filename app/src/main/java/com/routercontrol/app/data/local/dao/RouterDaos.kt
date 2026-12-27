@@ -77,6 +77,9 @@ interface DeviceDao {
 
     @Query("UPDATE known_devices SET parentalGroup = :group WHERE mac = :mac")
     suspend fun setParentalGroup(mac: String, group: String?)
+
+    @Query("DELETE FROM known_devices WHERE mac IN (:macs)")
+    suspend fun deleteByMacs(macs: List<String>)
 }
 
 @Dao

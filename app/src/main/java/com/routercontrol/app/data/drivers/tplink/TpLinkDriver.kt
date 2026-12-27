@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.data.drivers.tplink
 
+import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -172,10 +173,10 @@ class TpLinkDriver(
         fun parseTpLinkOnlineHosts(rawJson: String): List<ClientDevice> {
             if (rawJson.isBlank()) return emptyList()
             val hostBlocks = Regex("""\{[^{}]*"mac"[^{}]*\}""", RegexOption.IGNORE_CASE).findAll(rawJson)
-            return hostBlocks.mapNotNull { match ->
+            val parsed = hostBlocks.mapNotNull { match ->
                 val obj = match.value
                 val mac = Regex(""""mac"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
-                    .find(obj)?.groupValues?.getOrNull(1)?.replace("-", ":")?.uppercase()
+                    .find(obj)?.groupValues?.getOrNull(1)?.let { DeviceDeduplicator.normalizeMac(it) }
                     ?: return@mapNotNull null
                 val ip = Regex(""""ip"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
                     .find(obj)?.groupValues?.getOrNull(1) ?: "0.0.0.0"
@@ -191,6 +192,7 @@ class TpLinkDriver(
                     isOnline = true
                 )
             }.toList()
+            return DeviceDeduplicator.deduplicate(parsed)
         }
     }
 }

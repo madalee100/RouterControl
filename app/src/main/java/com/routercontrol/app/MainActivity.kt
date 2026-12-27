@@ -272,6 +272,7 @@ private fun RouterControlRootScaffold(
                     onToggleAdultShield = { enabled, provider ->
                         scope.launch { repo.setAdultContentShield(enabled, provider) }
                     },
+                    onDismissAdultShieldRefresh = { repo.dismissAdultShieldRefreshPrompt() },
                     onRunSpeedTest = { scope.launch { repo.runOnDemandSpeedTest() } },
                     onRefresh = { scope.launch { repo.refreshAll() } },
                     onRebootRouter = { scope.launch { repo.rebootMainRouter() } },
