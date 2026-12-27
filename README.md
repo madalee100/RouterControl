@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.3.4` (Build `11` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.3.5` (Build `12` • Released `2026-12-27`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.3.4`:**
-> - **Group Dropdown Picker (`DevicesScreen`, `RouterControlRepository`):**
-> - Pick an existing group from a clean dropdown menu (or quick chips) when editing any device — zero retyping — or choose **+ Create new group** whenever you need a new one. Empty saved groups stay persisted in the dropdown.
-> - **Timed Pause & Guaranteed Auto-Resume for Devices and Groups (`DeviceResumeWorker`, `RouterControlDatabase` v2, `WeHuaweiDriver`, `MikroTikDriver`):**
-> - Tap **Pause** on any individual device or group and choose **15 min / 30 min / 1h / 2h / 4h** or **Pause until I turn it back on**.
+> **What's New in `v1.3.5`:**
+> - **Crash-Proof Router Reboot & Thread Safety (`RouterHttpClientFactory`, `RouterControlRepository`, `RouterAdminWebViewScreen`, `MainActivity`):**
+> - Fixed `InMemoryCookieJar` unsynchronized list mutations that could throw `ConcurrentModificationException` when rebooting during concurrent refreshes.
+> - Wrapped `rebootMainRouter()` completely in `withContext(Dispatchers.IO)` and safe error handling, added `CoroutineExceptionHandler` to the repository coroutine scope so dropped Wi-Fi sockets never crash the app, and launched reboots on `Dispatchers.IO` from `MainActivity`.
+> - Wrapped `WebView` creation in `RouterAdminWebViewScreen` with a safe fallback UI (**Open in Browser**) so WebView provider failures never crash the app.
 <!-- AUTO-SYNC:END -->
 
 ---
