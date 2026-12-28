@@ -25,8 +25,16 @@ import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.EOFException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * Unified Driver for WE / Telecom Egypt & Consumer Huawei Gateways:
@@ -1505,11 +1513,31 @@ class WeHuaweiDriver(
         return extractOntPageToken(html)
     }
 
+    private fun isOntHostReachable(base: String): Boolean = runCatching {
+        val probeClient = ontClient.newBuilder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .writeTimeout(2, TimeUnit.SECONDS)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+        val req = Request.Builder()
+            .url("$base/asp/GetRandCount.asp")
+            .header("Referer", "$base/")
+            .header("Cookie", "Cookie=body:english:id=-1")
+            .header("Connection", "close")
+            .post("".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        probeClient.newCall(req).execute().use { resp ->
+            resp.isSuccessful && cleanOntToken(resp.body?.string().orEmpty()).length >= 16
+        }
+    }.getOrDefault(false)
+
     private fun rebootOnt(credentials: RouterCredentials): DriverActionResult = runCatching {
         val base = credentials.baseUrl.trimEnd('/')
         if (credentials.password.isNotBlank()) {
             val auth = loginOnt(credentials)
-            if (!auth.success) {
+            if (!auth.success && ontSessionCookie.isNullOrBlank()) {
                 return@runCatching DriverActionResult(
                     success = false,
                     message = "${auth.message} — opening router admin WebView",
@@ -1517,42 +1545,110 @@ class WeHuaweiDriver(
                 )
             }
         }
-        val resetPage = "html/ssmp/reset/reset.asp"
-        val token = fetchOntPageTokenAuthenticated(base, resetPage, credentials)
-        if (token.isBlank()) {
-            return@runCatching DriverActionResult(
-                success = false,
-                message = "Could not read HG8145V5 reset token — opening WebView",
-                fallbackRequired = true
-            )
+
+        val rebootClient = ontClient.newBuilder()
+            .retryOnConnectionFailure(false)
+            .build()
+
+        fun fetchFreshResetToken(pagePath: String, allowIndexFallback: Boolean): String {
+            val pageHtml = fetchOntPageAuthenticated(base, pagePath, credentials)
+            val fromPage = extractOntPageToken(pageHtml)
+            if (fromPage.isNotBlank()) return fromPage
+            if (pageHtml.isBlank() && !allowIndexFallback) return ""
+            return fetchOntPageTokenAuthenticated(base, "index.asp", credentials)
         }
 
-        val endpoints = listOf(
-            "$base/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=$resetPage",
-            "$base/html/ssmp/reset/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=$resetPage"
+        val candidates = listOf(
+            Triple(
+                "html/ssmp/reset/reset.asp",
+                "$base/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/reset/reset.asp",
+                true
+            ),
+            Triple(
+                "html/ssmp/reset/reset.asp",
+                "$base/html/ssmp/reset/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/reset/reset.asp",
+                true
+            ),
+            Triple(
+                "html/ssmp/accoutcfg/ontmngt.asp",
+                "$base/html/ssmp/accoutcfg/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/accoutcfg/ontmngt.asp",
+                false
+            )
         )
-        var lastCode = 0
-        for (url in endpoints) {
-            val form = FormBody.Builder()
-                .add("x.X_HW_Token", token)
-                .build()
-            val req = Request.Builder()
-                .url(url)
-                .header("Referer", "$base/$resetPage")
-                .post(form)
-                .build()
-            val ok = ontClient.newCall(req).execute().use { resp ->
-                lastCode = resp.code
-                val body = resp.body?.string().orEmpty()
-                resp.isSuccessful && !body.contains("login.cgi", ignoreCase = true)
-            }
-            if (ok) {
-                return@runCatching DriverActionResult(true, "Huawei HG8145V5 rebooting...")
+
+        val diagParts = mutableListOf<String>()
+        for ((resetPage, url, isPrimaryPage) in candidates) {
+            var didReauth = false
+            while (true) {
+                val token = fetchFreshResetToken(resetPage, allowIndexFallback = isPrimaryPage)
+                if (token.isBlank()) {
+                    diagParts += if (isPrimaryPage) "notok" else "no_ontmngt"
+                    break
+                }
+
+                val form = FormBody.Builder()
+                    .add("x.X_HW_Token", token)
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Referer", "$base/$resetPage")
+                    .header("Connection", "close")
+                    .post(form)
+                    .build()
+
+                val outcome = try {
+                    rebootClient.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        val expired = isOntSessionExpired(resp.code, body)
+                        val errCode = extractOntErrCode(body)
+                        val errFailed = !errCode.isNullOrBlank() && !errCode.equals("0x0", ignoreCase = true)
+                        when {
+                            resp.isSuccessful && !expired && !errFailed -> {
+                                ontSessionCookie = null
+                                return@runCatching DriverActionResult(true, "Huawei ONT rebooting...")
+                            }
+                            (resp.code == 403 || expired) && !didReauth && credentials.password.isNotBlank() -> {
+                                ontSessionCookie = null
+                                "reauth"
+                            }
+                            !errCode.isNullOrBlank() -> "err=$errCode"
+                            else -> "h${resp.code}"
+                        }
+                    }
+                } catch (err: IOException) {
+                    if (isRebootConnectionDrop(err)) {
+                        runCatching { Thread.sleep(1500L) }
+                        if (!isOntHostReachable(base)) {
+                            ontSessionCookie = null
+                            return@runCatching DriverActionResult(true, "Huawei ONT rebooting...")
+                        }
+                        // Some ONT firmwares abort the active socket slightly before tearing down HTTPS
+                        runCatching { Thread.sleep(2000L) }
+                        if (!isOntHostReachable(base)) {
+                            ontSessionCookie = null
+                            return@runCatching DriverActionResult(true, "Huawei ONT rebooting...")
+                        }
+                    }
+                    err.javaClass.simpleName
+                }
+
+                if (outcome == "reauth") {
+                    didReauth = true
+                    if (loginOnt(credentials).success) {
+                        continue
+                    }
+                    diagParts += "reauth_fail"
+                    break
+                }
+                diagParts += outcome
+                break
             }
         }
+
+        val diag = diagParts.distinct().joinToString(",").ifBlank { "unknown" }
         DriverActionResult(
             success = false,
-            message = "Huawei ONT reboot rejected (HTTP $lastCode) — opening WebView",
+            message = "Huawei ONT reboot rejected ($diag) — opening WebView",
             fallbackRequired = true
         )
     }.getOrElse {
@@ -2325,8 +2421,11 @@ class WeHuaweiDriver(
         fun extractOntPageToken(html: String): String {
             val patterns = listOf(
                 Regex("""id=["']hwonttoken["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-                Regex("""name=["']onttoken["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
                 Regex("""value=["']([^"']+)["'][^>]*id=["']hwonttoken["']""", RegexOption.IGNORE_CASE),
+                Regex("""id=["']onttoken["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""value=["']([^"']+)["'][^>]*id=["']onttoken["']""", RegexOption.IGNORE_CASE),
+                Regex("""name=["']onttoken["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""value=["']([^"']+)["'][^>]*name=["']onttoken["']""", RegexOption.IGNORE_CASE),
                 Regex("""X_HW_Token['"\s:=]+['"]([A-Za-z0-9]{16,})['"]""")
             )
             for (p in patterns) {
@@ -2335,6 +2434,26 @@ class WeHuaweiDriver(
             }
             return ""
         }
+
+        /**
+         * Returns true when an IOException during a ResetBoard POST matches the typical
+         * TCP/TLS abort or reset emitted by Huawei EchoLife ONTs as they start rebooting.
+         */
+        fun isRebootConnectionDrop(err: Throwable): Boolean =
+            err is EOFException ||
+                err is SocketException ||
+                err is SocketTimeoutException ||
+                err is InterruptedIOException ||
+                err is ProtocolException ||
+                err is SSLException ||
+                (err.message?.let { m ->
+                    val low = m.lowercase()
+                    low.contains("abort") ||
+                        low.contains("reset") ||
+                        low.contains("broken pipe") ||
+                        low.contains("closed") ||
+                        low.contains("unexpected end of stream")
+                } == true)
 
         data class OntMacFilterEntry(
             val domain: String,

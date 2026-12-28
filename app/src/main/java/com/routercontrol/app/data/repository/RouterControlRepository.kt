@@ -473,6 +473,14 @@ class RouterControlRepository(
     }
 
     suspend fun refreshAll(includeLanSweep: Boolean = true) {
+        val phase = _networkStatus.value.rebootPhase
+        if (phase == NetworkStatusSummary.REBOOT_PHASE_SENDING ||
+            phase == NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ||
+            phase == NetworkStatusSummary.REBOOT_PHASE_REBOOTING ||
+            _webViewFallbackRequest.value != null
+        ) {
+            return
+        }
         val startedScanHere = !_isScanningDevices.value
         if (startedScanHere) _isScanningDevices.value = true
         try {
@@ -1363,11 +1371,24 @@ class RouterControlRepository(
             _rebootScreenVisible.value = false
             if (res.fallbackRequired) {
                 runCatching {
+                    val canRebootNatively = driverRegistry.getDriver(profile.driverType).capabilities.canReboot
+                    val detailEn = res.message
+                        .substringBefore(" — opening")
+                        .trim()
+                        .takeIf { it.isNotBlank() }
                     openRouterAdminWebView(
                         titleEn = "Router Admin — Reboot",
                         titleAr = "لوحة الراوتر — إعادة التشغيل",
-                        hintEn = "Direct API reboot isn't supported on this router model/firmware (${profile.driverType.name}). Sign in below to reboot, or choose your router brand in Settings.",
-                        hintAr = "الريستارت التلقائي غير مدعوم لهذا الموديل (${profile.driverType.name}). سجّل الدخول أدناه لعمل ريستارت أو اختر نوع الراوتر من الإعدادات."
+                        hintEn = if (canRebootNatively && detailEn != null) {
+                            "$detailEn. Sign in below to reboot manually."
+                        } else {
+                            "Direct API reboot isn't supported on this router model/firmware (${profile.driverType.name}). Sign in below to reboot, or choose your router brand in Settings."
+                        },
+                        hintAr = if (canRebootNatively && detailEn != null) {
+                            "تعذر إرسال أمر إعادة التشغيل التلقائي ($detailEn). سجّل الدخول أدناه لإعادة التشغيل يدوياً."
+                        } else {
+                            "الريستارت التلقائي غير مدعوم لهذا الموديل (${profile.driverType.name}). سجّل الدخول أدناه لعمل ريستارت أو اختر نوع الراوتر من الإعدادات."
+                        }
                     )
                 }
             } else {

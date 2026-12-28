@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.6` (Build `26` • Released `2026-12-28 — Redesigned Guest Wi-Fi UI & Complex Password Generator`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.7` (Build `27` • Released `2026-12-28 — Huawei ONT Reboot Connection-Drop Fix & WebView Diagnostics`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.6`:**
-> - **Professional Guest Wi-Fi Screen Redesign (`GuestWifiScreen`, `NetworkScreen`):**
-> - Added a Hero Status card with animated active/inactive border & icon tones, live status pills (`Active`, `2.4 GHz`, `WPA2-AES`, `Isolated`), and an instant 1-tap Master Switch with inline progress feedback while applying changes to the router.
-> - Made the **Turn Off Guest Wi-Fi** button and the white-framed QR Code card strictly appear only when Guest Wi-Fi is active (with smooth expand/collapse animations) — no longer shown when Guest Wi-Fi is OFF.
-> - Added a quick credentials strip with show/hide password toggle, **Copy Password** (with confirmation state), and native **Share** intent for WhatsApp/messaging.
+> **What's New in `v1.6.7`:**
+> - **Huawei EchoLife ONT (`HG8145V5`) Reboot False Failure (`WeHuaweiDriver`):**
+> - Confirmed on real hardware that `ResetBoard` executes the reboot and immediately aborts the active TCP/TLS socket before returning HTTP 200; previously this `IOException` was treated as a failure and opened the embedded WebView right as the router went down (`net::ERR_CONNECTION_ABORTED`).
+> - Added `isRebootConnectionDrop()` + 2-stage reachability probe against `/asp/GetRandCount.asp` (~1.5s, then +2.0s) so reboot-triggered socket drops transition cleanly to the reconnect countdown instead of opening the WebView.
+> - Hardened `rebootOnt()` with fresh per-attempt `hwonttoken`/`onttoken` (including `id="onttoken"` and `index.asp` fallback), `Connection: close`, `retryOnConnectionFailure(false)`, single `HTTP 403` / session-expiry re-login retry, `ErrCode` checks, `ontmngt.asp` fallback, and clearing `ontSessionCookie` on reboot.
 <!-- AUTO-SYNC:END -->
 
 ---

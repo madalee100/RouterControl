@@ -7,6 +7,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.7] - 2026-12-28 — Huawei ONT Reboot Connection-Drop Fix & WebView Diagnostics
+
+### Fixed
+- **Huawei EchoLife ONT (`HG8145V5`) Reboot False Failure (`WeHuaweiDriver`):**
+  - Confirmed on real hardware that `ResetBoard` executes the reboot and immediately aborts the active TCP/TLS socket before returning HTTP 200; previously this `IOException` was treated as a failure and opened the embedded WebView right as the router went down (`net::ERR_CONNECTION_ABORTED`).
+  - Added `isRebootConnectionDrop()` + 2-stage reachability probe against `/asp/GetRandCount.asp` (~1.5s, then +2.0s) so reboot-triggered socket drops transition cleanly to the reconnect countdown instead of opening the WebView.
+  - Hardened `rebootOnt()` with fresh per-attempt `hwonttoken`/`onttoken` (including `id="onttoken"` and `index.asp` fallback), `Connection: close`, `retryOnConnectionFailure(false)`, single `HTTP 403` / session-expiry re-login retry, `ErrCode` checks, `ontmngt.asp` fallback, and clearing `ontSessionCookie` on reboot.
+- **Polling Guard & Clearer Reboot/WebView Diagnostics (`RouterControlRepository`, `RouterAdminWebViewScreen`):**
+  - Paused background `refreshAll()` polling during active reboot phases (`SENDING` / `WAITING_DOWN` / `REBOOTING`) and while the embedded Router Admin WebView is open to avoid overlapping Huawei ONT session lockouts.
+  - Displayed the actual failure reason instead of a hardcoded "isn't supported" message when a reboot-capable driver falls back to WebView.
+  - Added a **Retry / إعادة المحاولة** button, cleared stale errors on `onPageStarted`, and showed clear Arabic/English guidance for `ERR_CONNECTION_ABORTED` / connection-drop errors.
+- **Documentation (`Supported-Routers.md`):**
+  - Added Huawei HG8145V5 `ResetBoard` reboot notes, polling guard details, and `net::ERR_CONNECTION_ABORTED` troubleshooting guidance.
+
 ## [1.6.6] - 2026-12-28 — Redesigned Guest Wi-Fi UI & Complex Password Generator
 
 ### Added & Improved

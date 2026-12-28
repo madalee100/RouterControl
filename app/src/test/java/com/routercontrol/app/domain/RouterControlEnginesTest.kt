@@ -294,9 +294,20 @@ class RouterControlEnginesTest {
         // UTF-8 BOM + random token from /asp/GetRandCount.asp
         assertEquals("a1b2c3d4e5f60718293a4b5c6d7e8f90", WeHuaweiDriver.cleanOntToken("\uFEFFa1b2c3d4e5f60718293a4b5c6d7e8f90\r\n"))
 
-        // hwonttoken extraction from /html/ssmp/reset/reset.asp
+        // hwonttoken extraction from /html/ssmp/reset/reset.asp and id="onttoken" from /index.asp
         val resetHtml = """<input type="hidden" name="onttoken" id="hwonttoken" value="9f8e7d6c5b4a3210fedcba9876543210">"""
         assertEquals("9f8e7d6c5b4a3210fedcba9876543210", WeHuaweiDriver.extractOntPageToken(resetHtml))
+        val indexHtml = """<input type="hidden" id="onttoken" value="0123456789abcdef0123456789abcdef">"""
+        assertEquals("0123456789abcdef0123456789abcdef", WeHuaweiDriver.extractOntPageToken(indexHtml))
+        val reversedNameHtml = """<input type="hidden" value="abcdef0123456789abcdef0123456789" name="onttoken">"""
+        assertEquals("abcdef0123456789abcdef0123456789", WeHuaweiDriver.extractOntPageToken(reversedNameHtml))
+
+        // Reboot-triggered TCP/TLS connection drops on Huawei ONTs
+        assertTrue(WeHuaweiDriver.isRebootConnectionDrop(java.io.EOFException("unexpected end of stream")))
+        assertTrue(WeHuaweiDriver.isRebootConnectionDrop(java.net.SocketException("Software caused connection abort")))
+        assertTrue(WeHuaweiDriver.isRebootConnectionDrop(java.net.SocketTimeoutException("timeout")))
+        assertTrue(WeHuaweiDriver.isRebootConnectionDrop(javax.net.ssl.SSLException("Connection closed by peer")))
+        assertFalse(WeHuaweiDriver.isRebootConnectionDrop(IllegalArgumentException("bad url")))
 
         // Hex-escaped USERDevice() array from /html/bbsp/common/GetLanUserDevInfo.asp
         val ontAsp = """

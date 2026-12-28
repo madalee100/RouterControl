@@ -277,6 +277,19 @@ fun RouterAdminWebViewScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
+                        onClick = {
+                            loadError = null
+                            webViewRef?.loadUrl(currentUrl)
+                        },
+                        contentPadding = CompactButtonPadding
+                    ) {
+                        Text(
+                            text = if (isArabic) "إعادة المحاولة" else "Retry",
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    OutlinedButton(
                         onClick = toggleSchemeUrl,
                         contentPadding = CompactButtonPadding
                     ) {
@@ -347,6 +360,15 @@ fun RouterAdminWebViewScreen(
                                 }
 
                                 webViewClient = object : WebViewClient() {
+                                    override fun onPageStarted(
+                                        view: WebView?,
+                                        url: String?,
+                                        favicon: android.graphics.Bitmap?
+                                    ) {
+                                        loadError = null
+                                        if (!url.isNullOrBlank()) currentUrl = url
+                                    }
+
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         if (!url.isNullOrBlank()) currentUrl = url
                                     }
@@ -384,9 +406,19 @@ fun RouterAdminWebViewScreen(
                                         error: WebResourceError?
                                     ) {
                                         if (req?.isForMainFrame == true) {
-                                            loadError = error?.description?.toString()
-                                                ?: if (isArabic) "تعذر فتح صفحة الراوتر — جرّب التبديل بين HTTP و HTTPS"
-                                                else "Could not load router page — try switching HTTP/HTTPS"
+                                            val rawDesc = error?.description?.toString().orEmpty()
+                                            loadError = when {
+                                                isConnectionDropWebViewError(rawDesc) -> {
+                                                    if (isArabic) {
+                                                        "انقطع الاتصال بالراوتر — قد يكون يعيد التشغيل الآن أو مشغولاً ($rawDesc)"
+                                                    } else {
+                                                        "Connection dropped — router may be rebooting or busy ($rawDesc)"
+                                                    }
+                                                }
+                                                rawDesc.isNotBlank() -> rawDesc
+                                                isArabic -> "تعذر فتح صفحة الراوتر — جرّب إعادة المحاولة أو التبديل بين HTTP و HTTPS"
+                                                else -> "Could not load router page — try Retry or switching HTTP/HTTPS"
+                                            }
                                         }
                                     }
                                 }
@@ -422,4 +454,19 @@ fun isPrivateLanHost(host: String?): Boolean {
         172 -> octets[1] in 16..31
         else -> false
     }
+}
+
+/**
+ * Detects Chromium WebView errors emitted when a local router drops/aborts
+ * active TCP/TLS connections (commonly right after triggering a reboot).
+ */
+fun isConnectionDropWebViewError(description: String?): Boolean {
+    if (description.isNullOrBlank()) return false
+    val upper = description.uppercase(Locale.ROOT)
+    return upper.contains("ERR_CONNECTION_ABORTED") ||
+        upper.contains("ERR_CONNECTION_RESET") ||
+        upper.contains("ERR_CONNECTION_CLOSED") ||
+        upper.contains("ERR_CONNECTION_REFUSED") ||
+        upper.contains("ERR_EMPTY_RESPONSE") ||
+        upper.contains("ERR_TIMED_OUT")
 }
