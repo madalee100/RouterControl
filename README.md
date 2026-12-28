@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.7` (Build `27` • Released `2026-12-28 — Huawei ONT Reboot Connection-Drop Fix & WebView Diagnostics`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.7.0` (Build `28` • Released `2026-12-28 — Cloud-to-Cloud Smart Home, Dedicated Relay Hub, Redesigned Settings & 2-Tab Network`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.7`:**
-> - **Huawei EchoLife ONT (`HG8145V5`) Reboot False Failure (`WeHuaweiDriver`):**
-> - Confirmed on real hardware that `ResetBoard` executes the reboot and immediately aborts the active TCP/TLS socket before returning HTTP 200; previously this `IOException` was treated as a failure and opened the embedded WebView right as the router went down (`net::ERR_CONNECTION_ABORTED`).
-> - Added `isRebootConnectionDrop()` + 2-stage reachability probe against `/asp/GetRandCount.asp` (~1.5s, then +2.0s) so reboot-triggered socket drops transition cleanly to the reconnect countdown instead of opening the WebView.
-> - Hardened `rebootOnt()` with fresh per-attempt `hwonttoken`/`onttoken` (including `id="onttoken"` and `index.asp` fallback), `Connection: close`, `retryOnConnectionFailure(false)`, single `HTTP 403` / session-expiry re-login retry, `ErrCode` checks, `ontmngt.asp` fallback, and clearing `ontSessionCookie` on reboot.
+> **What's New in `v1.7.0`:**
+> - **Cloud-to-Cloud Smart Home (`Google Home` & `Amazon Alexa` + Dedicated Relay Hub):**
+> - Added unified `SmartHomeProtocol` and `SmartHomeDeviceRole` separating **Controller** (default on primary phone — **zero** background services, WebSockets, or Wi-Fi locks) from **Home Relay Hub (24/7)** (for a dedicated home phone such as a **Redmi Note 7**).
+> - Upgraded `cloud-bridge/` to a full **Cloudflare Workers + Durable Objects** bridge (`cloud-bridge/src/worker.js`, `wrangler.toml`) with real OAuth 2.0 (single-use auth codes + SHA-256-hashed refresh tokens), **Google Home `action.devices.types.ROUTER`** (`NetworkControl`, `Reboot` with `ackNeeded` voice confirmation, honest `OFFLINE` reporting), **Amazon Alexa Smart Home Skill v3** (`ROUTER`, `ToggleController`, `ModeController`, `EndpointHealth`, `router-reboot` scene), and a **Multi-Relay Registry**.
+> - Added `SmartHomeRelayService` (outbound encrypted WSS, `WifiLock`, heartbeat, exponential backoff, battery & thermal monitoring, strict `CONTROLLER` guard), `MiuiBackgroundHelper` (1-tap Xiaomi/MIUI Autostart, Battery Saver, and Doze exemption checklist), `SmartHomeLinkActivity` (official **Google Home App Flip** SHA-256 verification + **Alexa App-to-App** linking), and `SmartHomeBridgeClient`.
 <!-- AUTO-SYNC:END -->
 
 ---
