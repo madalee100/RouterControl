@@ -109,6 +109,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -523,6 +524,7 @@ class RouterControlRepository(
             phase == NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ||
             phase == NetworkStatusSummary.REBOOT_PHASE_REBOOTING ||
             _webViewFallbackRequest.value != null ||
+            _isTogglingGuestWifi.value ||
             isExecutingSmartHomeCommand
         ) {
             return
@@ -844,18 +846,12 @@ class RouterControlRepository(
         val config = driver.getRouterConfig(creds)
         _routerConfig.value = config
 
-        // Sync actual Guest Wi-Fi ON/OFF status from Cloud Relay Hub (paired Controller) or live router
-        val syncedViaBridge = if (isPairedController()) {
-            runCatching { syncGuestWifiFromCloudBridge(queryLive = false) }.getOrDefault(false)
-        } else {
-            false
-        }
-        if (!syncedViaBridge) {
-            runCatching {
-                driver.getGuestWifiStatus(creds)?.let { live ->
-                    applyLiveGuestStatus(live.enabled, live.ssid, live.password)
-                }
-            }
+        // Sync actual Guest Wi-Fi ON/OFF status from live router first; fall back to Cloud Relay Hub if unreachable/busy
+        val localLiveGuest = runCatching { driver.getGuestWifiStatus(creds) }.getOrNull()
+        if (localLiveGuest != null) {
+            applyLiveGuestStatus(localLiveGuest.enabled, localLiveGuest.ssid, localLiveGuest.password)
+        } else if (isPairedController()) {
+            runCatching { syncGuestWifiFromCloudBridge(queryLive = false) }
         }
 
         // Sync Monthly Quota from router WAN byte counters & auto-reset if renewal date passed
@@ -2162,18 +2158,49 @@ class RouterControlRepository(
         return smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd).getOrNull()
     }
 
-    suspend fun syncGuestWifiFromRouter() {
-        if (isPairedController()) {
-            val syncedViaHub = runCatching { syncGuestWifiFromCloudBridge(queryLive = true) }.getOrDefault(false)
-            if (syncedViaHub) return
-        }
-        runCatching {
-            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-            if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) return
-            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-            driver.getGuestWifiStatus(creds)?.let { live ->
-                applyLiveGuestStatus(live.enabled, live.ssid, live.password)
+    private fun isRouterSessionBusyMessage(msg: String): Boolean {
+        val low = msg.lowercase()
+        return low.contains("busy") || low.contains("locked") || low.contains("other user") || low.contains("timed out")
+    }
+
+    private fun notifyRelayHubStateSyncAsync() {
+        if (!isPairedController()) return
+        scope.launch {
+            val st = _smartHomeState.value
+            val token = getDecryptedSmartHomeDeviceToken()
+            if (token.isBlank() || st.bridgeUrl.isBlank() || st.homeId.isBlank()) return@launch
+            delay(1_500L)
+            val cmd = CloudRelayCommand(
+                commandId = "resync_${UUID.randomUUID().toString().take(8)}",
+                source = "controller",
+                action = "QUERY"
+            )
+            runCatching {
+                smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd)
             }
+        }
+    }
+
+    suspend fun syncGuestWifiFromRouter() {
+        val gw = runCatching { gatewayDiscovery.discover() }.getOrNull()
+        val canQueryLocal = gw?.isOnWifi == true && _activeProfile.value.encryptedPassword.isNotBlank()
+        if (canQueryLocal) {
+            val localStatus = runCatching {
+                val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+                if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) {
+                    null
+                } else {
+                    val creds = buildCredentials(profile, gw?.ssid ?: _networkStatus.value.ssid, true)
+                    withTimeoutOrNull(12_000L) { driver.getGuestWifiStatus(creds) }
+                }
+            }.getOrNull()
+            if (localStatus != null) {
+                applyLiveGuestStatus(localStatus.enabled, localStatus.ssid, localStatus.password)
+                return
+            }
+        }
+        if (isPairedController()) {
+            runCatching { syncGuestWifiFromCloudBridge(queryLive = true) }
         }
     }
 
@@ -2199,19 +2226,57 @@ class RouterControlRepository(
         _isTogglingGuestWifi.value = true
         try {
             val state = guestWifiManager.startSession(cleanSsid, cleanPassword, durationMinutes, clientIsolation, maxSpeedMbps)
-            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-            if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
-                driver.login(creds)
+            val gw = runCatching { gatewayDiscovery.discover() }.getOrNull()
+            val canUseLocal = gw?.isOnWifi == true && _activeProfile.value.encryptedPassword.isNotBlank()
+
+            if (!canUseLocal && isPairedController()) {
+                val relayRes = withTimeoutOrNull(14_000L) { sendGuestWifiViaActiveRelay(enabled = true) }
+                if (relayRes?.ok == true) {
+                    val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { state.ssid } ?: state.ssid
+                    val syncedOn = state.copy(ssid = confirmedSsid, isEnabled = true)
+                    _guestWifi.value = syncedOn
+                    persistGuestWifiState(syncedOn)
+                    postBanner(relayRes.message.ifBlank { "Guest Wi-Fi '${syncedOn.ssid}' ON" })
+                    return DriverActionResult(true, relayRes.message.ifBlank { "Guest Wi-Fi ON" })
+                }
+                val errMsg = relayRes?.message?.ifBlank { "Home Relay Hub did not respond" }
+                    ?: "Home Relay Hub did not respond"
+                postBanner(errMsg)
+                return DriverActionResult(false, errMsg)
             }
-            val res = driver.setGuestWifi(
-                credentials = creds,
-                enabled = true,
-                ssid = state.ssid,
-                password = state.password,
-                clientIsolation = state.clientIsolation,
-                maxSpeedMbps = state.maxSpeedMbps
+
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, gw?.ssid ?: _networkStatus.value.ssid, true)
+            val res = withTimeoutOrNull(25_000L) {
+                if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+                    driver.login(creds)
+                }
+                driver.setGuestWifi(
+                    credentials = creds,
+                    enabled = true,
+                    ssid = state.ssid,
+                    password = state.password,
+                    clientIsolation = state.clientIsolation,
+                    maxSpeedMbps = state.maxSpeedMbps
+                )
+            } ?: DriverActionResult(
+                success = false,
+                message = "Router timed out while enabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
+                fallbackRequired = false
             )
+
+            if (!res.success && isPairedController() && isRouterSessionBusyMessage(res.message)) {
+                val relayRes = withTimeoutOrNull(14_000L) { sendGuestWifiViaActiveRelay(enabled = true) }
+                if (relayRes?.ok == true) {
+                    val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { state.ssid } ?: state.ssid
+                    val syncedOn = state.copy(ssid = confirmedSsid, isEnabled = true)
+                    _guestWifi.value = syncedOn
+                    persistGuestWifiState(syncedOn)
+                    postBanner(relayRes.message.ifBlank { "Guest Wi-Fi '${syncedOn.ssid}' ON" })
+                    return DriverActionResult(true, relayRes.message.ifBlank { "Guest Wi-Fi ON" })
+                }
+            }
+
             if (res.success) {
                 _guestWifi.value = state
                 persistGuestWifiState(state)
@@ -2224,6 +2289,7 @@ class RouterControlRepository(
                     severity = AuditSeverity.INFO
                 )
                 postBanner(res.message.ifBlank { "Guest Wi-Fi '${state.ssid}' ON" })
+                notifyRelayHubStateSyncAsync()
             } else if (res.fallbackRequired) {
                 // Keep live enabled state if already ON while saving chosen SSID/password locally
                 val wasEnabled = _guestWifi.value.isEnabled
@@ -2252,49 +2318,72 @@ class RouterControlRepository(
         postBanner("Guest Wi-Fi extended by +$extraMinutes min")
     }
 
-    suspend fun disableGuestWifi() {
-        if (_isTogglingGuestWifi.value) return
+    suspend fun disableGuestWifi(): DriverActionResult {
+        if (_isTogglingGuestWifi.value) {
+            return DriverActionResult(false, "Guest Wi-Fi update already in progress")
+        }
         _isTogglingGuestWifi.value = true
         try {
             val stopped = guestWifiManager.stopSession(_guestWifi.value)
-            if (isPairedController()) {
-                val relayRes = sendGuestWifiViaActiveRelay(enabled = false)
-                if (relayRes != null) {
-                    if (relayRes.ok) {
-                        val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { stopped.ssid } ?: stopped.ssid
-                        val syncedOff = stopped.copy(ssid = confirmedSsid, isEnabled = false, expiresAtMillis = 0L)
-                        _guestWifi.value = syncedOff
-                        persistGuestWifiState(syncedOff)
-                        logEvent(
-                            category = "Guest Wi-Fi",
-                            titleEn = "Guest Wi-Fi Turned Off",
-                            titleAr = "تم إغلاق شبكة الضيوف",
-                            detailEn = "Guest Wi-Fi '${syncedOff.ssid}' turned off via Home Relay Hub.",
-                            detailAr = "تم إغلاق شبكة الضيوف '${syncedOff.ssid}' عبر جهاز الربط المنزلي.",
-                            severity = AuditSeverity.INFO
-                        )
-                        postBanner(relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
-                        return
-                    }
-                    if (relayRes.errorCode != "deviceOffline") {
-                        postBanner(relayRes.message.ifBlank { "Guest Wi-Fi update failed" })
-                        return
-                    }
+            val gw = runCatching { gatewayDiscovery.discover() }.getOrNull()
+            val canUseLocal = gw?.isOnWifi == true && _activeProfile.value.encryptedPassword.isNotBlank()
+
+            if (!canUseLocal && isPairedController()) {
+                val relayRes = withTimeoutOrNull(14_000L) { sendGuestWifiViaActiveRelay(enabled = false) }
+                if (relayRes?.ok == true) {
+                    val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { stopped.ssid } ?: stopped.ssid
+                    val syncedOff = stopped.copy(ssid = confirmedSsid, isEnabled = false, expiresAtMillis = 0L)
+                    _guestWifi.value = syncedOff
+                    persistGuestWifiState(syncedOff)
+                    logEvent(
+                        category = "Guest Wi-Fi",
+                        titleEn = "Guest Wi-Fi Turned Off",
+                        titleAr = "تم إغلاق شبكة الضيوف",
+                        detailEn = "Guest Wi-Fi '${syncedOff.ssid}' turned off via Home Relay Hub.",
+                        detailAr = "تم إغلاق شبكة الضيوف '${syncedOff.ssid}' عبر جهاز الربط المنزلي.",
+                        severity = AuditSeverity.INFO
+                    )
+                    postBanner(relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
+                    return DriverActionResult(true, relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
+                }
+                val errMsg = relayRes?.message?.ifBlank { "Home Relay Hub did not confirm Guest Wi-Fi OFF" }
+                    ?: "Home Relay Hub did not respond"
+                postBanner(errMsg)
+                return DriverActionResult(false, errMsg)
+            }
+
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, gw?.ssid ?: _networkStatus.value.ssid, true)
+            val res = withTimeoutOrNull(25_000L) {
+                if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+                    driver.login(creds)
+                }
+                driver.setGuestWifi(
+                    credentials = creds,
+                    enabled = false,
+                    ssid = stopped.ssid,
+                    password = stopped.password,
+                    clientIsolation = stopped.clientIsolation,
+                    maxSpeedMbps = 0
+                )
+            } ?: DriverActionResult(
+                success = false,
+                message = "Router timed out while disabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
+                fallbackRequired = false
+            )
+
+            if (!res.success && isPairedController() && isRouterSessionBusyMessage(res.message)) {
+                val relayRes = withTimeoutOrNull(14_000L) { sendGuestWifiViaActiveRelay(enabled = false) }
+                if (relayRes?.ok == true) {
+                    val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { stopped.ssid } ?: stopped.ssid
+                    val syncedOff = stopped.copy(ssid = confirmedSsid, isEnabled = false, expiresAtMillis = 0L)
+                    _guestWifi.value = syncedOff
+                    persistGuestWifiState(syncedOff)
+                    postBanner(relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
+                    return DriverActionResult(true, relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
                 }
             }
-            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-            if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
-                driver.login(creds)
-            }
-            val res = driver.setGuestWifi(
-                credentials = creds,
-                enabled = false,
-                ssid = stopped.ssid,
-                password = stopped.password,
-                clientIsolation = stopped.clientIsolation,
-                maxSpeedMbps = 0
-            )
+
             if (res.success) {
                 _guestWifi.value = stopped
                 persistGuestWifiState(stopped)
@@ -2307,6 +2396,7 @@ class RouterControlRepository(
                     severity = AuditSeverity.INFO
                 )
                 postBanner(res.message.ifBlank { "Guest Wi-Fi turned OFF" })
+                notifyRelayHubStateSyncAsync()
             } else if (res.fallbackRequired) {
                 openRouterAdminWebView(
                     titleEn = "Disable Guest Wi-Fi",
@@ -2317,6 +2407,7 @@ class RouterControlRepository(
             } else {
                 postBanner(res.message)
             }
+            return res
         } finally {
             _isTogglingGuestWifi.value = false
         }
@@ -3451,20 +3542,26 @@ class RouterControlRepository(
                             )
                         }
                         val turnOn = cmd.enabled == true
-                        if (turnOn) {
+                        val actionRes = if (turnOn) {
                             val g = _guestWifi.value
                             startGuestWifi(g.ssid, g.password, 0, g.clientIsolation, 0)
                         } else {
                             disableGuestWifi()
                         }
                         val live = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
-                        val matched = live.guestWifiEnabled == turnOn
-                        recordSmartHomeCommandSummary("Guest Wi-Fi -> ${if (turnOn) "ON" else "OFF"} (${cmd.source})")
+                        val matched = actionRes.success && live.guestWifiEnabled == turnOn
+                        recordSmartHomeCommandSummary(
+                            "Guest Wi-Fi -> ${if (turnOn) "ON" else "OFF"} (${cmd.source}): ${if (matched) "OK" else actionRes.message}"
+                        )
                         CloudRelayCommandResult(
                             commandId = cmd.commandId,
                             ok = matched,
                             errorCode = if (matched) null else "transientError",
-                            message = if (matched) "Guest Wi-Fi ${if (turnOn) "enabled" else "disabled"}" else "Router did not confirm Guest Wi-Fi change",
+                            message = if (matched) {
+                                "Guest Wi-Fi ${if (turnOn) "enabled" else "disabled"}"
+                            } else {
+                                actionRes.message.ifBlank { "Router did not confirm Guest Wi-Fi change" }
+                            },
                             state = live
                         )
                     }
