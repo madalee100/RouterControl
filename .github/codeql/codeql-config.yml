@@ -27,8 +27,11 @@ query-filters:
   - exclude:
       id: java/android/insecure-local-authentication
 
-  # Compiler-generated / minSdk=26 compatibility false positives (Compose synthetic $stable field & API 26-30 Wi-Fi fallbacks)
+  # Compiler-generated / minSdk=26 compatibility / Compose state false positives
+  # (Compose synthetic $stable field, API 26-30 Wi-Fi fallbacks, and WebView stored in Compose MutableState where allowContentAccess=false is set in factory)
   - exclude:
       id: java/field-masks-super-field
   - exclude:
       id: java/deprecated-call
+  - exclude:
+      id: java/android/websettings-allow-content-access

@@ -12,9 +12,10 @@
     <!-- Dedicated Home Relay Hub mode intentionally requests battery optimization exemption (distributed via GitHub Releases, not Play Store) -->
     <issue id="BatteryLife" severity="ignore" />
 
-    <!-- Dependency updates are managed by Dependabot (.github/dependabot.yml), not Lint SARIF -->
+    <!-- Dependency / SDK target updates are tracked explicitly in releases & Dependabot, not Lint SARIF -->
     <issue id="GradleDependency" severity="ignore" />
     <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="OldTargetApi" severity="ignore" />
 
     <!-- Resource/translation/launcher-icon housekeeping noise -->
     <issue id="UnusedResources" severity="ignore" />
