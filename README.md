@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.0` (Build `31` • Released `2026-12-28 — Google Home Touch Tiles, Privacy Scrub & Setup Guide`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.1` (Build `32` • Released `2026-12-28 — Glass Nav Bar, Visual Wi-Fi Map, 2.4G/5G Colors & SSID, RE200/RE315 Reboot & Google Home Tiles`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.0`:**
-> - **Visible Google Home App Tiles (`cloud-bridge/src/worker.js`, `cloud-bridge/test/worker.test.mjs`):**
-> - Added two virtual `action.devices.types.SWITCH` (`OnOff`) devices alongside the voice-first `main-router` (`action.devices.types.ROUTER`):
-> - **`Guest Wi-Fi` (`guest-wifi`):** Real ON/OFF toggle tile reflecting live `guestWifiEnabled` state (added only when `canManageGuestWifi` is `true`).
-> - **`Restart Router` (`router-reboot`):** Momentary push-button tile that triggers `REBOOT` when toggled ON (still enforcing `rebootPin` if set) and resets to `OFF` immediately (added only when `canReboot` is `true`).
+> **What's New in `v1.8.1`:**
+> - **TP-Link Range Extender Support (`RE200`, `RE315`, `RE305`, `RE450`, `TL-WA850RE`) (`TpLinkDriver`, `RouterControlRepository`, `TpLinkDriverTest`):**
+> - Added multi-protocol TP-Link support: **LuCI AES+RSA** (`form=keys` + `form=auth` + `form=reboot`), **LuCI RSA** (`form=keys` + `form=login` + `form=reboot`), **Classic UserRpm** (`/userRpm/SysRebootRpm.htm`), and **TDDP JSON** (`/stok=.../ds`).
+> - Isolated sessions per AP URL (`ConcurrentHashMap`), handled immediate reboot TCP drops without falling back to WebView, retried login once on expired sessions, and upgraded `GENERIC`/`AUTO` APs automatically via `driverRegistry.autoDetect()` before login and reboot.
+> - **Visual Wi-Fi Coverage Map (TP-Link Deco Style) (`AccessPointsScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---

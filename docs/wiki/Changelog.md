@@ -7,9 +7,23 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.8.1] - 2026-12-28 — Google Home Touch Tiles, Privacy Scrub & Setup Guide
+## [1.8.1] - 2026-12-28 — Glass Nav Bar, Visual Wi-Fi Map, 2.4G/5G Colors & SSID, RE200/RE315 Reboot & Google Home Tiles
 
 ### Added
+- **TP-Link Range Extender Support (`RE200`, `RE315`, `RE305`, `RE450`, `TL-WA850RE`) (`TpLinkDriver`, `RouterControlRepository`, `TpLinkDriverTest`):**
+  - Added multi-protocol TP-Link support: **LuCI AES+RSA** (`form=keys` + `form=auth` + `form=reboot`), **LuCI RSA** (`form=keys` + `form=login` + `form=reboot`), **Classic UserRpm** (`/userRpm/SysRebootRpm.htm`), and **TDDP JSON** (`/stok=.../ds`).
+  - Isolated sessions per AP URL (`ConcurrentHashMap`), handled immediate reboot TCP drops without falling back to WebView, retried login once on expired sessions, and upgraded `GENERIC`/`AUTO` APs automatically via `driverRegistry.autoDetect()` before login and reboot.
+- **Visual Wi-Fi Coverage Map (TP-Link Deco Style) (`AccessPointsScreen`):**
+  - Replaced the technical Placement Radar with a visual concentric coverage map: Router in the center emitting animated Wi-Fi waves, 3 simple rings (**`Excellent`**, **`Good`**, **`Poor`**), AP nodes placed closer/farther by signal strength, and a live **`Check this spot`** marker with plain-language advice.
+  - Simplified AP status pills to **`Excellent` / `Good` / `Poor`** and tucked technical details (`IP`, `dBm`, `Channel`, `BSSID`) behind an optional **`Details`** toggle.
+- **2.4 GHz vs 5 GHz Band Colors & Connected Network Name (`SSID`) (`DevicesScreen`, `DomainModels`, `WeHuaweiDriver`, `DeviceDeduplicator`):**
+  - Distinct color-coding per band (**`2.4 GHz`** amber, **`5 GHz`** blue, **`Ethernet`** green, **`Guest Wi-Fi`** purple) plus quick `2.4 GHz` / `5 GHz` filter chips.
+  - Reads real Wi-Fi SSID names from Huawei ONT `html/amp/common/wlan_list.asp` and displays the connected network name beside each device's band pill and inside expanded details (zero DB migration).
+- **16 New IoT Device Icons (`DeviceIcons`, `DevicesScreen`):**
+  - Expanded from 20 to **36** persistent Lucide icons: `CCTV`, `Webcam`, `Vacuum`, `Dishwasher`, `Washer`, `Fridge`, `AC`, `Thermostat`, `Smart Lock`, `Doorbell`, `Microwave`, `Coffee`, `Lamp`, `Fan`, `Blinds`, and `Smoke Sensor`, plus an interactive top stat strip (`Online` / `Paused` / `New`) and instant search bar.
+- **Activity News Icon & Timeline Date Filter (`CalmTopBar`, `MainActivity`, `TimelineScreen`):**
+  - Replaced the header bell icon with **`News`** (`Lucide.Newspaper`) opening `Timeline` with smart back navigation (`timelineReturnRoute`).
+  - Added date filter chips defaulting to **`Today`** (`Today`, `Yesterday`, `Last 7 days`, `Pick date` dialog, and `All`).
 - **Visible Google Home App Tiles (`cloud-bridge/src/worker.js`, `cloud-bridge/test/worker.test.mjs`):**
   - Added two virtual `action.devices.types.SWITCH` (`OnOff`) devices alongside the voice-first `main-router` (`action.devices.types.ROUTER`):
     - **`Guest Wi-Fi` (`guest-wifi`):** Real ON/OFF toggle tile reflecting live `guestWifiEnabled` state (added only when `canManageGuestWifi` is `true`).
@@ -17,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Updated `QUERY` and per-device `EXECUTE` handling so mixed-device commands dispatch safely, while keeping `ackNeeded` voice confirmation on `main-router` `action.devices.commands.Reboot`.
 - **Google Home Troubleshooting & Self-Hosting Docs (`cloud-bridge/README.md`, `docs/wiki/Alexa-Google-Home-and-Remote-Access.md`):**
   - Documented Windows `npx.cmd wrangler` usage, Dashboard Quick Edit notes (`HOME_HUB` / `HomeRelayHubDO`), optional `Company profile` for personal `DRAFT` testing, `Unlinked Action` fix, `willReportState: false` Test Suite behavior, `"sync my devices"` refresh step, and the *"turn on all switches"* safety tip.
+
+### Improved
+- **Home Screen Layout & Glass Bottom Bar (`DashboardScreen`, `CalmComponents`):**
+  - Rebuilt the 4 quick actions (`Pause device`, `Guest Wi-Fi`, `Moods`, `Restart router`) as a balanced **`2×2`** grid with uniform `84.dp` height and zero truncated labels.
+  - Removed redundant `Security Check` card (Hero score ring covers it), `new device(s) waiting` tip, and `Recent Activity` card (moved to top News icon).
+  - Upgraded `CalmFloatingNavBar` to a frosted-glass bar with specular rim highlight and a luminous gradient sliding pill.
+- **Network / Guest Wi-Fi Cleanup (`NetworkScreen`, `SecondaryFeatureSheets`):**
+  - Removed the redundant `Strong` password badge and eliminated duplicate Guest Wi-Fi ON/OFF buttons (single master toggle in the hero card; `Save & Apply` appears only when edits are unsaved).
 
 ### Fixed & Security
 - **Private Worker Lock (`ALLOW_HOME_CREATION`) (`cloud-bridge/src/worker.js`, `wrangler.toml`, `worker.test.mjs`):**
