@@ -7,6 +7,13 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.4] - 2026-12-28 — Unified Full-Screen Reboot Experience for Access Points
+
+### Improved
+- **Access Point Reboot Screen (`RouterControlRepository`, `RouterRebootScreen`, `DomainModels`):**
+  - Rebooting any Access Point (e.g., `TP-Link RE315`, `RE200`) now opens the exact same full-screen live reboot experience used for the main router — featuring the prominent countdown timer, interactive 60fps retro `Wi-Fi Runner` mini-game, and 3-step reconnect tracker.
+  - Displays the target Access Point name & IP in the top badge (e.g., `TP-Link RE315 • 192.168.100.2`), monitors that specific AP's IP (`55s` expected window) until it responds again, refreshes Access Points automatically upon reconnect, and falls back cleanly to WebView if direct reboot fails.
+
 ## [1.8.3] - 2026-12-28 — Security & Code Quality Zero-Alert Hardening, Retro Reboot Game, Scan Animation & RE315 Name Fix
 
 ### Added

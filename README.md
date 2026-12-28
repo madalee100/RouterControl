@@ -32,13 +32,12 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.3` (Build `34` • Released `2026-12-28 — Security & Code Quality Zero-Alert Hardening, Retro Reboot Game, Scan Animation & RE315 Name Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.4` (Build `35` • Released `2026-12-28 — Unified Full-Screen Reboot Experience for Access Points`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.3`:**
-> - **Retro Wi-Fi Runner Mini-Game on Reboot Screen (`RouterRebootScreen`):**
-> - Replaced the old radar animation during router reboot with a prominent live countdown timer card and an interactive 60fps Super Mario-inspired pixel runner mini-game (auto-play + tap-to-jump / double-jump, pipes, golden coins, and victory celebration when the router comes back online).
-> - **Animated Device Scan Banner (`DevicesScreen`):**
-> - Added a smooth live scanning card with pulsing radar rings, animated progress bar, and step status while scanning Wi-Fi devices.
+> **What's New in `v1.8.4`:**
+> - **Access Point Reboot Screen (`RouterControlRepository`, `RouterRebootScreen`, `DomainModels`):**
+> - Rebooting any Access Point (e.g., `TP-Link RE315`, `RE200`) now opens the exact same full-screen live reboot experience used for the main router — featuring the prominent countdown timer, interactive 60fps retro `Wi-Fi Runner` mini-game, and 3-step reconnect tracker.
+> - Displays the target Access Point name & IP in the top badge (e.g., `TP-Link RE315 • 192.168.100.2`), monitors that specific AP's IP (`55s` expected window) until it responds again, refreshes Access Points automatically upon reconnect, and falls back cleanly to WebView if direct reboot fails.
 <!-- AUTO-SYNC:END -->
 
 ---
