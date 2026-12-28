@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.3` (Build `23` • Released `2026-12-28 — Live Guest Wi-Fi Status Sync & Huawei ONT Session Reuse Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.4` (Build `24` • Released `2026-12-28 — Huawei ONT Stale Cookie Login Fix & 2-Step Guest SSID Removal`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.3`:**
-> - **Huawei ONT Session Reuse (`WeHuaweiDriver`):**
-> - Added `hasActiveOntSession()` probe before calling `login.cgi` so `loginOnt()` reuses the already-authenticated session cookie instead of attempting a duplicate admin login (which Huawei ONTs reject with HTTP 200 / lockout errors).
-> - Prevented plain-text password retries when the router indicates an active/locked admin session.
-> - **Live Guest Wi-Fi State Sync (`RouterDriver`, `WeHuaweiDriver`, `RouterControlRepository`, `GuestWifiScreen`):**
+> **What's New in `v1.6.4`:**
+> - **Huawei ONT Re-Login Bug (`InMemoryCookieJar`, `WeHuaweiDriver`):**
+> - Purged stale `sid=` cookies from `InMemoryCookieJar` right before `GetRandCount.asp` and `login.cgi` so OkHttp's `BridgeInterceptor` never overwrites the required `Cookie=body:Language:english:id=-1` login header with an expired session cookie (which caused persistent `Huawei ONT auth rejected (HTTP 200)` errors).
+> - **2-Step Guest SSID Removal & WebUI Visibility (`WeHuaweiDriver`, `GuestWifiScreen`):**
+> - Stopped setting `X_HW_GuestNetwork=1` on `X_HW_AttachConf` (which hid the Guest SSID from WE/TEDATA HG8145V5's own `2.4G Basic Network Settings` page), keeping `X_HW_IsolationEnable` + `X_HW_PortIsolation` for client isolation.
 <!-- AUTO-SYNC:END -->
 
 ---
