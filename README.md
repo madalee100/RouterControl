@@ -118,14 +118,34 @@ Scan the QR code below with your Android phone camera, or click the button to **
 
 ## Supported Routers
 
-| Brand / Platform | Supported Models / Protocol | Native Controls |
+Compatibility below is audited directly against the app's driver code in [`app/src/main/java/com/routercontrol/app/data/drivers/`](app/src/main/java/com/routercontrol/app/data/drivers/) so only **genuinely hardware-verified** models are marked as 100% confirmed.
+
+### ✅ Hardware-Verified (Tested on Real Hardware)
+
+| Brand / Model | Firmware / Access | Verified Native Controls | Not Supported Natively (WebView / N/A) |
+| :--- | :--- | :--- | :--- |
+| **WE / Huawei EchoLife HG8145V5** | `TEDATA2` GPON Fiber ONT (`https://192.168.100.1`) | • Login (`GetRandCount.asp` + `login.cgi`)<br>• Connected Devices (Wi-Fi/LAN, DHCP aliases, RSSI, Guest client tag)<br>• Device Block / Unblock (Wi-Fi `wlanmacfilter.asp` + LAN `macfilter.asp`, Blacklist-only guard & read-back)<br>• Reboot (`ResetBoard` with connection-drop detection & reconnect tracker)<br>• Guest Wi-Fi ON/OFF, live status sync (`WlanBasic.asp?2G`), Client Isolation, complex WPA2 password & QR<br>• Traffic byte counters (`ethinfo.asp` / `wlaninfo.asp`) for Monthly Quota sync | • Main Wi-Fi toggle<br>• WPS toggle<br>• 2.4 GHz channel change<br>• Real router QoS (`hasRealQos = false`)<br>• Guest speed cap / auto-off timer (removed from ONT flow for reliability)<br>• *Family DNS (`dhcp2.asp`) is implemented in code but not yet hardware-verified in docs* |
+
+### 🟡 Implemented by Protocol (Awaiting Real-Hardware Verification)
+
+These drivers have real HTTP/REST/RPC code (and parser unit tests where noted), **but no real-hardware test results are recorded in this repo yet** — compatibility depends on your exact firmware version:
+
+| Driver / Platform | Targeted Models / Protocol | Implemented Calls | Important Caveats (From Code) |
+| :--- | :--- | :--- | :--- |
+| **WE / Huawei ONT family** (`WeHuaweiDriver`) | **EG8145V5**, **HG8245H**, **HG8245Q2**, **HG8145X6**, **EG8245H5**, **DN8245V-56** (same GPON ONT CGI/ASP protocol as `HG8145V5`) | Same ONT implementation as `HG8145V5` above | Same ONT limitations; not individually tested on each model yet |
+| **WE / Huawei VDSL JSON** (`WeHuaweiDriver`) | **HG630 V2**, **HG633**, **DG8045**, **DN8245V** (`/api/system/user_login`, `/api/ntwk/*`, `/api/service/reboot.cgi`) | Login, Devices, MAC/Time Filter Block/Unblock, Reboot, WAN stats, VDSL SNR (`dslinfo`), Main Wi-Fi, Guest Wi-Fi, WPS, 2.4 GHz Channel, Family DNS | Parser unit-tested only. `applySmartModeQos()` is a local no-op (`hasRealQos = false`). Live Guest Wi-Fi status query (`getGuestWifiStatus()`) only works on ONT firmware, not VDSL JSON |
+| **WE / ZTE** (`WeZteDriver`) | **ZXHN H168N (V3.5)**, **H188A**, **H288A** (ZTE Lua XML API: `?_type=loginData` / `menuData&_tag=*_lua.lua`). Probe also matches `H168N V3.1`, `H108N`, `H3600`, `F660`, `F670` | Login, Devices, MAC Filter Block/Unblock, Reboot, WAN stats, Main Wi-Fi, Guest Wi-Fi, WPS, 2.4 GHz Channel, Family DNS | Parser unit-tested only. Only the **Lua** XML API is implemented — older `.gch` firmware (such as `H108N` and some `H168N V3.1` builds) may not work natively. `applySmartModeQos()` is a no-op (`hasRealQos = false`). No per-device speed or live Guest status query |
+| **TP-Link / Mercusys** (`TpLinkDriver`) | **Archer / WR / Deco / Mercusys** (unencrypted JSON `/stok=<token>/ds` API only) | Login, Devices, Block/Unblock (`set_block_flag`), Reboot, Main Wi-Fi, Guest Wi-Fi (with speed limit fields), WPS, 2.4 GHz Channel, QoS (`qos.set_priority`) | Parser unit-tested only. **Does not support** TP-Link models using RSA/AES-encrypted login or newer proprietary APIs (many newer Archer/Deco/Mercusys units). No native DNS (`canSetDns = false`), no live Guest status query, and `getBandwidthStats()` only measures ping (no WAN byte counters) |
+| **OpenWrt** (`OpenWrtDriver`) | **Any OpenWrt router** with `luci-mod-rpc` (`/cgi-bin/luci/rpc`) | Login, DHCP Leases, Firewall MAC Block/Unblock (`uci`), Reboot, WAN stats (`/proc/net/dev`), Main Wi-Fi (`wifi up/down`), Guest Wi-Fi, WPS, 2.4 GHz Channel, Family DNS (`dnsmasq` + `conntrack` flush) | DHCP parser unit-tested only. Requires `luci-mod-rpc` (not installed by default on stock OpenWrt). `applySmartModeQos()` is a no-op (`hasRealQos = false`). No live Guest status query |
+| **MikroTik** (`MikroTikDriver`) | **Any MikroTik router** running **RouterOS v7** with REST API (`/rest/*`) | Login, DHCP Leases, Firewall Drop Block/Unblock, Reboot, WAN stats (`/rest/interface`), Guest Simple Queue (`RouterControl-Guest`), DNS (`/rest/ip/dns/set` + cache flush) | Not hardware-tested and no parser unit test yet. Does **not** control Wi-Fi or Guest SSID natively (`setWifiEnabled()` is a no-op; `canToggleWifi = false`, `canManageGuestWifi = false`). `applySmartModeQos()` is a no-op (`hasRealQos = false`). Requires RouterOS v7 REST enabled (`www` / `www-ssl`) |
+
+### 🌐 Universal Offline Mode (Any Router Worldwide)
+
+| Mode | Supported Models | What Works 100% Without a Native Driver |
 | :--- | :--- | :--- |
-| **WE / Huawei** | HG630, HG633, DG8045, DN8245V, HG8145V5 | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, Family DNS, VDSL SNR |
-| **WE / ZTE** | ZXHN H168N (V3.1/V3.5), H188A, H108N | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, Family DNS |
-| **TP-Link / Mercusys** | Archer / WR / Deco / Mercusys HTTP API | Login, Devices, MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, QoS |
-| **OpenWrt** | LuCI JSON-RPC (`/cgi-bin/luci/rpc`) | Full native Devices, Firewall Block, Reboot, Wi-Fi, Guest Wi-Fi, SQM/QoS, DNS |
-| **MikroTik** | RouterOS v7 REST API | Full native DHCP Leases, Firewall Block, Reboot, Simple Queue QoS, DNS |
-| **Universal (Any Router)** | Offline LAN Scanner (ICMP/ARP/OUI) | Auto device discovery, intruder alerts, AP Radar, Toolkit, Family DNS guide |
+| **Universal (Generic)** (`GenericRouterDriver`) | **Any router or Access Point** (any brand/model) | Offline LAN discovery (ICMP/ARP/mDNS/NetBIOS/SSDP + 59K IEEE OUI DB), Ping latency, Intruder alerts, Multi-AP Placement Radar, Network Toolkit (WoL/Ping/Port Scan), Manual Family DNS guide, and embedded Router Admin WebView fallback for blocking/reboot/Wi-Fi settings |
+
+> Have a different router model working (or failing) in real life? Open an issue with your model, firmware version, and what worked so we can move verified models up to **Hardware-Verified** — see [Supported Routers Wiki](docs/wiki/Supported-Routers.md) for full technical notes.
 
 ---
 
