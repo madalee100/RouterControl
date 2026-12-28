@@ -64,9 +64,34 @@ class TpLinkDriverTest {
         val chunked = TpLinkDriver.encryptRsaChunkedHex(
             "k=$key&i=$iv&h=0123456789abcdef0123456789abcdef&s=1234567890",
             modHex,
-            expHex
+            expHex,
+            maxChunkBytes = 53
         )
         assertNotNull(chunked)
         assertTrue(chunked!!.length >= 128)
+    }
+
+    @Test
+    fun re315MerGdprHelpers_xorHashAndParamParserWorkAccurately() {
+        // Verify dictionary-XOR hash produces deterministic non-empty ASCII session token
+        val hashed = TpLinkDriver.tpXorEncrypt("RDpbLfCPsJZ7fiv", "MyPass123!")
+        assertEquals(15, hashed.length)
+        assertEquals(hashed, TpLinkDriver.tpXorEncrypt("RDpbLfCPsJZ7fiv", "MyPass123!"))
+
+        // Verify `code=16` `get` response (`ee\r\nnn\r\nseq`) parser
+        val sampleNn = "a".repeat(128)
+        val parsed = TpLinkDriver.parseMerGdprParams("010001\r\n$sampleNn\r\n987654321\r\n")
+        assertNotNull(parsed)
+        assertEquals("010001", parsed!!.first)
+        assertEquals(sampleNn, parsed.second)
+        assertEquals(987654321L, parsed.third)
+
+        // Verify optional `00000` status prefix is skipped cleanly
+        val parsedWithPrefix = TpLinkDriver.parseMerGdprParams("00000\r\n010001\r\n$sampleNn\r\n42\r\n")
+        assertNotNull(parsedWithPrefix)
+        assertEquals(42L, parsedWithPrefix!!.third)
+
+        // Verify RE315 JS markers detected by fingerprint
+        assertTrue(TpLinkDriver.matchesTpLinkFingerprint("<script src='js/libs/tpEncrypt.min.js'></script>", ""))
     }
 }

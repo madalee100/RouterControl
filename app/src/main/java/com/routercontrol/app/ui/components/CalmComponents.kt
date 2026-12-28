@@ -66,7 +66,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -925,8 +927,8 @@ fun CalmFloatingNavBar(
     val haptics = LocalHapticFeedback.current
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     val isDark = p.bg.luminance() < 0.5f
-    val outerShape = RoundedCornerShape(30.dp)
-    val pillShape = RoundedCornerShape(22.dp)
+    val outerShape = RoundedCornerShape(20.dp)
+    val highlightShape = RoundedCornerShape(12.dp)
 
     // Layered frosted-glass surface (translucent gradient + specular glass rim + soft ambient elevation)
     val glassFill = Brush.verticalGradient(
@@ -1007,20 +1009,20 @@ fun CalmFloatingNavBar(
                 label = "navPillOffset"
             )
 
-            // Luminous active glass pill (inset cleanly with top specular highlight)
+            // Crisp rounded-square active glass highlight (no oval clipping on label edges)
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(slotWidth)
-                    .height(52.dp)
-                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                    .height(54.dp)
+                    .padding(horizontal = 2.dp, vertical = 1.dp)
                     .shadow(
                         elevation = 6.dp,
-                        shape = pillShape,
+                        shape = highlightShape,
                         ambientColor = p.sageDeep.copy(alpha = 0.40f),
                         spotColor = p.sageDeep.copy(alpha = 0.35f)
                     )
-                    .clip(pillShape)
+                    .clip(highlightShape)
                     .background(activePillBrush)
                     .border(
                         width = 1.dp,
@@ -1030,7 +1032,7 @@ fun CalmFloatingNavBar(
                                 Color.White.copy(alpha = 0.08f)
                             )
                         ),
-                        shape = pillShape
+                        shape = highlightShape
                     )
             )
 
@@ -1041,7 +1043,11 @@ fun CalmFloatingNavBar(
                 items.forEachIndexed { idx, item ->
                     val selected = idx == selectedIndex
                     val tint by animateColorAsState(
-                        targetValue = if (selected) Color.White else p.muted.copy(alpha = 0.85f),
+                        targetValue = when {
+                            selected -> Color.White
+                            isDark -> Color.White.copy(alpha = 0.88f)
+                            else -> p.text.copy(alpha = 0.86f)
+                        },
                         animationSpec = CalmMotion.colorTween,
                         label = "navTint_${item.route}"
                     )
@@ -1051,12 +1057,13 @@ fun CalmFloatingNavBar(
                         label = "navScale_${item.route}"
                     )
                     val interactionSource = remember { MutableInteractionSource() }
+                    val needsBlackOutline = selected || isDark
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
-                            .clip(pillShape)
+                            .height(54.dp)
+                            .clip(highlightShape)
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -1067,7 +1074,7 @@ fun CalmFloatingNavBar(
                                     onSelect(item.route)
                                 }
                             )
-                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                            .padding(horizontal = 2.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -1083,15 +1090,45 @@ fun CalmFloatingNavBar(
                                 }
                         )
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = tint,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            if (needsBlackOutline) {
+                                Text(
+                                    text = item.label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = Color.Black.copy(alpha = 0.82f),
+                                    style = TextStyle(
+                                        drawStyle = Stroke(
+                                            width = 2.6f,
+                                            join = StrokeJoin.Round
+                                        )
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = item.label,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = tint,
+                                style = if (needsBlackOutline) {
+                                    TextStyle(
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.65f),
+                                            offset = Offset(0f, 1f),
+                                            blurRadius = 2.5f
+                                        )
+                                    )
+                                } else {
+                                    TextStyle.Default
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

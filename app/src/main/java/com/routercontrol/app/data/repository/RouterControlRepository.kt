@@ -1590,84 +1590,145 @@ class RouterControlRepository(
     }
 
     // =========================================================================
-    // Multi-Access Point Discovery, Independent Encrypted Login & Placement
+    // Multi-Access Point Discovery (LAN-Verified Only — Never Neighbors' Wi-Fi!)
     // =========================================================================
-    suspend fun discoverAccessPoints(): List<AccessPointNode> {
+    suspend fun discoverAccessPoints(): List<AccessPointNode> = withContext(Dispatchers.IO) {
         val profile = _activeProfile.value
         val gw = gatewayDiscovery.discover()
         val scanResults = gatewayDiscovery.getWifiScanResults()
-        val savedByBssid = db.accessPointDao().getAll().associateBy { it.bssid.uppercase() }
-        val discovered = mutableListOf<AccessPointNode>()
+        val savedEntities = db.accessPointDao().getAll()
+        val savedByIp = savedEntities.associateBy { it.ipAddress.trim() }
+        val savedByBssid = savedEntities.associateBy { it.bssid.uppercase() }
 
-        // 1. Discover APs from Wi-Fi BSSID scan matching SSID or repeater patterns
-        scanResults
-            .filter { sr ->
-                val srSsid = sr.SSID.orEmpty()
-                sr.BSSID != null && !sr.BSSID.equals(gw.bssid, ignoreCase = true) && (
-                    (gw.ssid.isNotBlank() && srSsid.equals(gw.ssid, ignoreCase = true)) ||
-                        srSsid.contains("EXT", ignoreCase = true) ||
-                        srSsid.contains("AP", ignoreCase = true) ||
-                        srSsid.contains("Repeater", ignoreCase = true) ||
-                        srSsid.contains("Mesh", ignoreCase = true)
+        // Build candidate LAN IPs STRICTLY on our own subnet (never neighboring Wi-Fi SSIDs!)
+        val lanDevicesByIp = _devices.value
+            .filter { it.ip.startsWith("${gw.subnetPrefix}.") && it.ip != gw.gatewayIp }
+            .associateBy { it.ip.trim() }
+
+        val candidateIps = LinkedHashSet<String>()
+        // 1) Common static AP IPs on our subnet (.2, .3, .4, .5, .10, .50, .100, .200, .250, .253, .254)
+        if (gw.isOnWifi) {
+            candidateIps += lanScanner.probeLikelyAccessPointIps(gw.subnetPrefix, gw.gatewayIp)
+        }
+        // 2) Known LAN devices from our router that look like APs/extenders/networking gear
+        lanDevicesByIp.values.forEach { dev ->
+            val looksLikeAp = dev.category == DeviceCategory.ACCESS_POINT ||
+                isLikelyNetworkingVendor(dev.vendor) ||
+                Regex("""(?i)\b(re\d{3}|tl-w[ar]\d+|archer|deco|mercusys|extender|repeater|ap\b|mikrotik|openwrt)\b""")
+                    .containsMatchIn("${dev.hostname} ${dev.customName}")
+            if (looksLikeAp) candidateIps += dev.ip.trim()
+        }
+        // 3) Previously user-saved AP IPs on our subnet (with saved credentials)
+        savedEntities.forEach { ent ->
+            val ip = ent.ipAddress.trim()
+            val hasCreds = ent.encryptedPassword.isNotBlank() || ent.useMainRouterCredentials
+            if (hasCreds && ip.startsWith("${gw.subnetPrefix}.") && ip != gw.gatewayIp) {
+                candidateIps += ip
+            }
+        }
+
+        val tpLinkDriver = driverRegistry.getDriver(RouterDriverType.TP_LINK) as? com.routercontrol.app.data.drivers.tplink.TpLinkDriver
+
+        val discovered = coroutineScope {
+            candidateIps.map { ip ->
+                async {
+                    val lanDev = lanDevicesByIp[ip]
+                    val existing = savedByIp[ip]
+                        ?: lanDev?.mac?.uppercase()?.let { savedByBssid[it] }
+                        ?: savedByBssid["AP:${ip.replace('.', ':')}"]
+                    val hasSavedCreds = existing != null &&
+                        (existing.encryptedPassword.isNotBlank() || existing.useMainRouterCredentials)
+
+                    val detected = driverRegistry.autoDetect(ip, preferredUseHttps = false)
+                    val isVerifiedAp = detected.driver.type != RouterDriverType.GENERIC
+                    val portReachable = isVerifiedAp || lanScanner.isPortOpen(ip, 80, 260) || lanScanner.isPortOpen(ip, 443, 260)
+
+                    // Only accept real verified APs on our LAN (or user-saved APs with credentials)
+                    if (!isVerifiedAp && !(hasSavedCreds && portReachable) && !(lanDev?.category == DeviceCategory.ACCESS_POINT && portReachable)) {
+                        return@async null
+                    }
+
+                    val resolvedDriver = when {
+                        isVerifiedAp -> detected.driver.type
+                        existing != null -> runCatching { RouterDriverType.valueOf(existing.driverType) }.getOrDefault(RouterDriverType.GENERIC)
+                        else -> guessDriverFromVendor(lanDev?.vendor.orEmpty())
+                    }
+
+                    val apUrl = "${if (detected.useHttps) "https" else "http"}://$ip"
+                    val probedModel = if (resolvedDriver == RouterDriverType.TP_LINK && tpLinkDriver != null) {
+                        tpLinkDriver.detectModelLabel(apUrl)
+                    } else null
+
+                    val canonicalBssid = lanDev?.mac?.uppercase()?.takeIf { it.isNotBlank() }
+                        ?: existing?.bssid?.uppercase()?.takeIf { it.isNotBlank() }
+                        ?: "AP:${ip.replace('.', ':')}"
+
+                    // Optionally enrich signal/channel from Wi-Fi scan ONLY for this confirmed LAN AP
+                    val macPrefix5 = canonicalBssid.split(":").take(5).joinToString(":")
+                    val matchedScan = scanResults.firstOrNull { sr ->
+                        val srBssid = sr.BSSID?.uppercase().orEmpty()
+                        val srSsid = sr.SSID.orEmpty()
+                        (macPrefix5.length == 14 && srBssid.startsWith(macPrefix5)) ||
+                            (!existing?.ssid.isNullOrBlank() && srSsid.equals(existing?.ssid, ignoreCase = true))
+                    }
+
+                    val resolvedVendor = when {
+                        resolvedDriver == RouterDriverType.TP_LINK -> "TP-Link"
+                        !lanDev?.vendor.isNullOrBlank() && lanDev?.vendor != "Unknown" -> lanDev!!.vendor
+                        !existing?.vendor.isNullOrBlank() -> existing!!.vendor
+                        else -> resolvedDriver.name
+                    }
+
+                    val resolvedName = existing?.name?.takeIf {
+                        it.isNotBlank() && !it.startsWith("Access Point (")
+                    } ?: probedModel
+                        ?: lanDev?.displayLabel?.takeIf { it.isNotBlank() }
+                        ?: "$resolvedVendor ($ip)"
+
+                    val node = AccessPointNode(
+                        id = existing?.id ?: 0,
+                        routerProfileId = profile.id,
+                        name = resolvedName,
+                        bssid = canonicalBssid,
+                        ipAddress = ip,
+                        vendor = resolvedVendor,
+                        driverType = resolvedDriver,
+                        ssid = matchedScan?.SSID?.takeIf { it.isNotBlank() }
+                            ?: existing?.ssid?.takeIf { it.isNotBlank() }
+                            ?: gw.ssid,
+                        band = matchedScan?.let { if (it.frequency >= 5000) "5 GHz" else "2.4 GHz" }
+                            ?: lanDev?.baseBandLabel
+                            ?: existing?.band
+                            ?: "5 GHz",
+                        channel = matchedScan?.let { GatewayDiscovery.frequencyToChannel(it.frequency) }
+                            ?: existing?.channel
+                            ?: 36,
+                        rssiDbm = matchedScan?.level
+                            ?: lanDev?.signalDbm
+                            ?: existing?.rssiDbm
+                            ?: gw.rssiDbm,
+                        backhaulType = existing?.backhaulType ?: if (lanDev?.isEthernet == true) "Ethernet" else "Wireless",
+                        connectedClientsCount = existing?.connectedClientsCount ?: 0,
+                        useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
+                        encryptedUsername = existing?.encryptedUsername.orEmpty(),
+                        encryptedPassword = existing?.encryptedPassword.orEmpty(),
+                        isAuthenticated = existing?.isAuthenticated ?: false,
+                        isOnline = portReachable
                     )
-            }
-            .forEachIndexed { index, sr ->
-                val bssid = sr.BSSID.uppercase()
-                val existing = savedByBssid[bssid]
-                val vendor = OuiVendorDatabase.lookup(bssid, sr.SSID.orEmpty()).vendor
-                val band = if (sr.frequency >= 5000) "5 GHz" else "2.4 GHz"
-                val channel = GatewayDiscovery.frequencyToChannel(sr.frequency)
-                val node = AccessPointNode(
-                    id = existing?.id ?: 0,
-                    routerProfileId = profile.id,
-                    name = existing?.name ?: sr.SSID.ifBlank { "Access Point ${index + 1}" },
-                    bssid = bssid,
-                    ipAddress = existing?.ipAddress ?: "${gw.subnetPrefix}.${index + 2}",
-                    vendor = vendor,
-                    driverType = existing?.let { runCatching { RouterDriverType.valueOf(it.driverType) }.getOrNull() }
-                        ?: guessDriverFromVendor(vendor),
-                    ssid = sr.SSID.orEmpty(),
-                    band = band,
-                    channel = channel,
-                    rssiDbm = sr.level,
-                    backhaulType = existing?.backhaulType ?: "Wireless",
-                    connectedClientsCount = existing?.connectedClientsCount ?: 2,
-                    useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
-                    encryptedUsername = existing?.encryptedUsername.orEmpty(),
-                    encryptedPassword = existing?.encryptedPassword.orEmpty(),
-                    isAuthenticated = existing?.isAuthenticated ?: false,
-                    isOnline = true
-                )
-                discovered += PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
-            }
+                    PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+                }
+            }.awaitAll().filterNotNull()
+        }
 
-        // 2. Also probe likely secondary Access Point IPs on the LAN if Wi-Fi scan returned none
-        if (discovered.isEmpty() && gw.isOnWifi) {
-            val apIps = lanScanner.probeLikelyAccessPointIps(gw.subnetPrefix, gw.gatewayIp)
-            apIps.forEachIndexed { idx, ip ->
-                val bssid = "AP:${ip.replace('.', ':')}"
-                val existing = savedByBssid[bssid]
-                val node = AccessPointNode(
-                    id = existing?.id ?: 0,
-                    routerProfileId = profile.id,
-                    name = existing?.name ?: "Access Point ($ip)",
-                    bssid = bssid,
-                    ipAddress = ip,
-                    vendor = existing?.vendor ?: "Network AP",
-                    driverType = existing?.let { runCatching { RouterDriverType.valueOf(it.driverType) }.getOrNull() }
-                        ?: RouterDriverType.GENERIC,
-                    ssid = gw.ssid,
-                    band = "5 GHz",
-                    channel = 36,
-                    rssiDbm = gw.rssiDbm,
-                    backhaulType = existing?.backhaulType ?: "Wireless",
-                    connectedClientsCount = existing?.connectedClientsCount ?: 0,
-                    useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
-                    encryptedUsername = existing?.encryptedUsername.orEmpty(),
-                    encryptedPassword = existing?.encryptedPassword.orEmpty(),
-                    isAuthenticated = existing?.isAuthenticated ?: false
-                )
-                discovered += PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+        // Purge stale neighboring Wi-Fi entries previously saved from old Wi-Fi-scan discovery
+        val confirmedIps = discovered.map { it.ipAddress.trim() }.toSet()
+        val confirmedBssids = discovered.map { it.bssid.uppercase() }.toSet()
+        savedEntities.forEach { old ->
+            val keep = old.ipAddress.trim() in confirmedIps ||
+                old.bssid.uppercase() in confirmedBssids ||
+                (old.isAuthenticated && old.ipAddress.startsWith("${gw.subnetPrefix}."))
+            if (!keep) {
+                db.accessPointDao().delete(old)
             }
         }
 
@@ -1676,7 +1737,16 @@ class RouterControlRepository(
             ap.copy(id = if (ap.id == 0L) id else ap.id)
         }
         _accessPoints.value = persisted
-        return persisted
+        persisted
+    }
+
+    private fun isLikelyNetworkingVendor(vendor: String): Boolean {
+        val v = vendor.lowercase()
+        return v.contains("tp-link") || v.contains("tplink") || v.contains("mercusys") ||
+            v.contains("huawei") || v.contains("zte") || v.contains("d-link") ||
+            v.contains("ubiquiti") || v.contains("mikrotik") || v.contains("linksys") ||
+            v.contains("netgear") || v.contains("tenda") || v.contains("asus") ||
+            v.contains("totolink")
     }
 
     /**

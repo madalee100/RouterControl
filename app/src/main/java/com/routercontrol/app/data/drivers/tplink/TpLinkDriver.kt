@@ -24,6 +24,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.math.BigInteger
+import java.net.URLEncoder
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -35,14 +36,15 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Unified driver for TP-Link routers, Range Extenders (RE200, RE315, RE305, RE450, TL-WA850RE),
+ * Unified driver for TP-Link routers, Range Extenders (RE315, RE200 v1–v5, RE305, RE450, TL-WA850RE),
  * Archer, Deco, and Mercusys nodes.
  *
- * Supports 4 firmware protocols automatically with per-device session isolation:
- *  1. TDDP JSON (`/stok=<stok>/ds`) — Mercusys & newer Archer JSON firmwares
- *  2. LuCI AES+RSA (`/cgi-bin/luci/;stok=<stok>/...` with `form=keys` + `form=auth`) — RE315, RE200 v5+
- *  3. LuCI RSA (`/cgi-bin/luci/;stok=<stok>/...` with `form=keys`) — RE200 v2–v4, RE305, older Archer LuCI
- *  4. Classic UserRpm (`/userRpm/SysRebootRpm.htm`) — RE200 v1, TL-WA850RE, TL-WR840N/841N
+ * Supports 5 firmware protocols automatically with per-device session isolation:
+ *  1. MER/GDPR (`POST /?code=<op>&asyn=<0|1>&id=<id>` + `sign`/`data` AES+RSA) — RE315 & modern TP-Link REs
+ *  2. LuCI AES+RSA (`/cgi-bin/luci/;stok=<stok>/...` with `form=keys` + `form=auth`) — RE200 v5+, Archer C/AX
+ *  3. LuCI RSA (`/cgi-bin/luci/;stok=<stok>/...` with `form=login` / `form=keys`, `operation=write`) — RE200 v2–v4, RE305
+ *  4. TDDP JSON (`/stok=<stok>/ds`) — Mercusys & Archer JSON firmwares
+ *  5. Classic UserRpm (`/userRpm/SysRebootRpm.htm`) — RE200 v1, TL-WA850RE, TL-WR840N/841N
  */
 class TpLinkDriver(
     private val lanScanner: OfflineLanScanner = OfflineLanScanner()
@@ -50,9 +52,10 @@ class TpLinkDriver(
 
     private enum class TpLinkProtocol {
         UNKNOWN,
-        TDDP_JSON,
+        MER_GDPR,
         LUCI_AES,
         LUCI_RSA,
+        TDDP_JSON,
         CLASSIC_USERRPM
     }
 
@@ -60,6 +63,8 @@ class TpLinkDriver(
         val protocol: TpLinkProtocol = TpLinkProtocol.UNKNOWN,
         val stok: String = "",
         val cookieHeader: String = "",
+        val sessionId: String = "",
+        val gdprEnabled: Boolean = false,
         val aesKey: String = "",
         val aesIv: String = "",
         val aesHash: String = "",
@@ -92,89 +97,295 @@ class TpLinkDriver(
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
         val base = baseUrl.trimEnd('/')
+
+        // 1. Fast root page fingerprint
         val rootMatched = runCatching {
             client.newCall(Request.Builder().url("$base/").build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty().lowercase()
-                val server = resp.header("Server").orEmpty().lowercase()
-                val wwwAuth = resp.header("WWW-Authenticate").orEmpty().lowercase()
+                val body = resp.body?.string().orEmpty()
+                val server = resp.header("Server").orEmpty()
+                val wwwAuth = resp.header("WWW-Authenticate").orEmpty()
                 matchesTpLinkFingerprint(body, server, wwwAuth)
             }
         }.getOrDefault(false)
         if (rootMatched) return@withContext true
 
-        // Fallback: directly probe LuCI keys endpoint used by RE200 / RE315 / RE305
-        runCatching {
+        // 2. RE315 / modern TP-Link MER/GDPR probe (`/config/device.json` or `?code=16&asyn=0`)
+        val merMatched = runCatching {
             val req = Request.Builder()
-                .url("$base/cgi-bin/luci/;stok=/login?form=keys")
-                .header("Referer", "$base/webpages/login.html")
-                .header("X-Requested-With", "XMLHttpRequest")
-                .post(FormBody.Builder().add("operation", "read").build())
+                .url("$base/config/device.json")
+                .header("Referer", "$base/")
+                .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                resp.isSuccessful && extractRsaKeyPair(body, "password") != null
+                resp.isSuccessful && body.contains("rebootTime") && body.contains("isDualband")
             }
         }.getOrDefault(false)
+        if (merMatched) return@withContext true
+
+        // 3. RE200 v2–v5 / LuCI RSA key probe (`?form=login` or `?form=keys`)
+        for (form in listOf("login", "keys")) {
+            val luciMatched = runCatching {
+                val req = Request.Builder()
+                    .url("$base/cgi-bin/luci/;stok=/login?form=$form")
+                    .header("Referer", "$base/webpages/login.html")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(FormBody.Builder().add("operation", "read").build())
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    resp.isSuccessful && extractRsaKeyPair(body, "password") != null
+                }
+            }.getOrDefault(false)
+            if (luciMatched) return@withContext true
+        }
+
+        false
+    }
+
+    /** Best-effort model label for LAN-discovered TP-Link APs (e.g. "TP-Link RE315", "TP-Link RE200"). */
+    suspend fun detectModelLabel(baseUrl: String): String? = withContext(Dispatchers.IO) {
+        val base = baseUrl.trimEnd('/')
+        runCatching {
+            val html = client.newCall(
+                Request.Builder().url("$base/").header("Referer", "$base/").build()
+            ).execute().use { it.body?.string().orEmpty() }
+            val title = Regex("""<title>\s*([^<]{2,48})\s*</title>""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (title.isNotBlank() && !title.equals("Login", ignoreCase = true) && !title.contains("Opening", ignoreCase = true)) {
+                return@runCatching title
+            }
+            val modelMatch = Regex("""\b(RE\d{3}[A-Z]?|TL-W[AR]\d{3,4}[A-Z]*|Archer\s+[A-Z0-9]+|Deco\s+[A-Z0-9]+)\b""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)
+            if (!modelMatch.isNullOrBlank()) return@runCatching "TP-Link $modelMatch"
+            null
+        }.getOrNull()
     }
 
     override suspend fun login(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
         val key = baseKey(base)
 
-        // 1. Try TP-Link LuCI (RE315, RE200 v2–v5, RE305, Archer C/AX)
+        // 1. Try MER/GDPR protocol first (TP-Link RE315 & modern extenders)
+        val merResult = loginMerGdpr(base, credentials.password)
+        if (merResult.first.success && merResult.second != null) {
+            sessions[key] = merResult.second!!
+            return@withContext merResult.first
+        }
+
+        // 2. Try TP-Link LuCI (RE200 v2–v5, RE305, Archer C/AX)
         val luciResult = loginLuci(base, credentials.username, credentials.password)
         if (luciResult.first.success && luciResult.second != null) {
             sessions[key] = luciResult.second!!
             return@withContext luciResult.first
         }
 
-        // 2. Try TDDP JSON (Mercusys / newer TP-Link JSON API)
+        // 3. Try TDDP JSON (Mercusys / newer TP-Link JSON API)
         val tddpResult = loginTddp(base, credentials.password)
         if (tddpResult.first.success && tddpResult.second != null) {
             sessions[key] = tddpResult.second!!
             return@withContext tddpResult.first
         }
 
-        // 3. Try Classic UserRpm (RE200 v1, TL-WA850RE, TL-WR840N/841N)
+        // 4. Try Classic UserRpm (RE200 v1, TL-WA850RE, TL-WR840N/841N)
         val classicResult = loginClassicUserRpm(base, credentials.username, credentials.password)
         if (classicResult.first.success && classicResult.second != null) {
             sessions[key] = classicResult.second!!
             return@withContext classicResult.first
         }
 
-        // Return the most informative failure message
-        if (luciResult.first.message.contains("LuCI", ignoreCase = true) &&
-            !luciResult.first.message.contains("not found", ignoreCase = true)
-        ) {
-            luciResult.first
-        } else {
-            tddpResult.first
+        when {
+            merResult.first.message.contains("MER", true) && !merResult.first.message.contains("not found", true) ->
+                merResult.first
+            luciResult.first.message.contains("LuCI", true) && !luciResult.first.message.contains("not found", true) ->
+                luciResult.first
+            else -> tddpResult.first
         }
     }
 
-    private fun loginTddp(base: String, password: String): Pair<DriverActionResult, TpLinkSession?> =
-        runCatching {
-            val payload = """{"method":"do","login":{"password":"$password"}}"""
+    // =========================================================================
+    // Protocol 1: TP-Link RE315 MERProxy + GDPR AES/RSA (`/?code=<op>&asyn=..`)
+    // =========================================================================
+    private fun loginMerGdpr(
+        base: String,
+        password: String
+    ): Pair<DriverActionResult, TpLinkSession?> = runCatching {
+        if (password.isBlank()) {
+            return DriverActionResult(false, "TP-Link MER password is empty") to null
+        }
+
+        val textPlain = "text/plain;charset=UTF-8".toMediaType()
+
+        // Step 1: Check GDPR availability (`POST /?code=16&asyn=0` body: "enable")
+        val gdprEnableResp = runCatching {
             val req = Request.Builder()
-                .url("$base/")
-                .post(payload.toRequestBody("application/json".toMediaType()))
+                .url("$base/?code=16&asyn=0")
+                .header("Referer", "$base/")
+                .post("enable".toRequestBody(textPlain))
                 .build()
             client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val token = Regex(""""stok"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.getOrNull(1).orEmpty()
-                val cookie = extractCookieHeader(resp.headers("Set-Cookie"))
-                if (resp.isSuccessful && (token.isNotBlank() || body.contains("\"error_code\":0"))) {
-                    DriverActionResult(true, "Logged in to TP-Link / Mercusys") to TpLinkSession(
-                        protocol = TpLinkProtocol.TDDP_JSON,
-                        stok = token,
-                        cookieHeader = cookie
-                    )
+                resp.code to resp.body?.string().orEmpty()
+            }
+        }.getOrNull()
+
+        val gdprEnabled = gdprEnableResp != null &&
+            gdprEnableResp.first in 200..299 &&
+            gdprEnableResp.second.trim().startsWith("00000")
+
+        // Step 2: Check auth & retrieve authInfo challenge (`POST /?code=7&asyn=1`)
+        val checkResp = runCatching {
+            val req = Request.Builder()
+                .url("$base/?code=7&asyn=1")
+                .header("Referer", "$base/")
+                .post("".toRequestBody(textPlain))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                resp.code to resp.body?.string().orEmpty()
+            }
+        }.getOrNull()
+
+        if (checkResp == null || (checkResp.first == 404 && !gdprEnabled)) {
+            return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+        }
+
+        val authLines = checkResp.second
+            .removeSuffix("\r\n")
+            .split("\r\n")
+        val input2 = authLines.getOrNull(2)?.takeIf { it.isNotBlank() } ?: DEFAULT_TP_XOR_KEY
+        val dict = authLines.getOrNull(3)?.takeIf { it.length >= 64 } ?: DEFAULT_TP_XOR_DICT
+
+        // Step 3: Compute client-side session `id` and authenticate (`POST /?code=7&asyn=0&id=...`)
+        val sessionId = tpXorEncrypt(input2, password, dict)
+        val encodedId = encodeUriComponent(sessionId)
+
+        val authReq = Request.Builder()
+            .url("$base/?code=7&asyn=0&id=$encodedId")
+            .header("Referer", "$base/")
+            .post("".toRequestBody(textPlain))
+            .build()
+        val authOk = client.newCall(authReq).execute().use { resp ->
+            val body = resp.body?.string().orEmpty().trim()
+            if (resp.isSuccessful && body.startsWith("00000")) {
+                true
+            } else if (!gdprEnabled && resp.code == 404) {
+                return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+            } else {
+                return DriverActionResult(false, "TP-Link MER auth rejected (HTTP ${resp.code})") to null
+            }
+        }
+        if (!authOk) {
+            return DriverActionResult(false, "TP-Link MER auth rejected") to null
+        }
+
+        // Step 4: If GDPR encryption is enabled, perform RSA/AES key exchange (`code=16`)
+        if (gdprEnabled) {
+            val paramsReq = Request.Builder()
+                .url("$base/?code=16&asyn=0&id=$encodedId")
+                .header("Referer", "$base/")
+                .post("get".toRequestBody(textPlain))
+                .build()
+            val paramsBody = client.newCall(paramsReq).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+            val gdprParams = parseMerGdprParams(paramsBody)
+                ?: return DriverActionResult(false, "TP-Link MER GDPR params parse failed") to null
+            val (ee, nn, seq) = gdprParams
+
+            val aesKey = randomDigits(16)
+            val aesIv = randomDigits(16)
+            val keyString = "k=$aesKey&i=$aesIv"
+            val encodedAesKey = encryptRsaPkcs1Hex(keyString, nn, ee)
+                ?: return DriverActionResult(false, "TP-Link MER RSA key wrap failed") to null
+
+            val setReq = Request.Builder()
+                .url("$base/?code=16&asyn=0&id=$encodedId")
+                .header("Referer", "$base/")
+                .post("set $encodedAesKey".toRequestBody(textPlain))
+                .build()
+            val setOk = client.newCall(setReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty().trim()
+                resp.isSuccessful && body.startsWith("00000")
+            }
+            if (!setOk) {
+                return DriverActionResult(false, "TP-Link MER GDPR key sync rejected") to null
+            }
+
+            return DriverActionResult(true, "Logged in to TP-Link Extender (MER/GDPR)") to TpLinkSession(
+                protocol = TpLinkProtocol.MER_GDPR,
+                sessionId = sessionId,
+                gdprEnabled = true,
+                aesKey = aesKey,
+                aesIv = aesIv,
+                signModulusHex = nn,
+                signExponentHex = ee,
+                seq = seq
+            )
+        }
+
+        DriverActionResult(true, "Logged in to TP-Link Extender (MER)") to TpLinkSession(
+            protocol = TpLinkProtocol.MER_GDPR,
+            sessionId = sessionId,
+            gdprEnabled = false
+        )
+    }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link MER login failed") to null }
+
+    private fun rebootMerGdpr(base: String, session: TpLinkSession): DriverActionResult {
+        val textPlain = "text/plain;charset=UTF-8".toMediaType()
+        val encodedId = encodeUriComponent(session.sessionId)
+        val url = "$base/?code=6&asyn=1&id=$encodedId"
+
+        return try {
+            val payload = if (session.gdprEnabled) {
+                val encData = aesCbcEncryptBase64("", session.aesKey, session.aesIv)
+                    ?: return DriverActionResult(false, "TP-Link MER AES encrypt failed", fallbackRequired = true)
+                val signPlain = "k=${session.aesKey}&i=${session.aesIv}&s=${session.seq + encData.length}"
+                val sign = encryptRsaChunkedHex(
+                    plainText = signPlain,
+                    modulusHex = session.signModulusHex,
+                    exponentHex = session.signExponentHex,
+                    maxChunkBytes = 53
+                ) ?: return DriverActionResult(false, "TP-Link MER RSA sign failed", fallbackRequired = true)
+                "sign=$sign\r\ndata=$encData"
+            } else {
+                ""
+            }
+
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", "$base/")
+                .header("Connection", "close")
+                .post(payload.toRequestBody(textPlain))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty().trim()
+                val decoded = if (session.gdprEnabled && raw.isNotBlank() && !raw.startsWith("00000")) {
+                    aesCbcDecryptBase64(raw, session.aesKey, session.aesIv)?.trim().orEmpty()
                 } else {
-                    DriverActionResult(false, "TP-Link auth rejected (HTTP ${resp.code})") to null
+                    raw
+                }
+                if (resp.isSuccessful && (decoded.isBlank() || decoded.startsWith("00000"))) {
+                    sessions.remove(baseKey(base))
+                    DriverActionResult(true, "TP-Link Extender (RE315) rebooting")
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "TP-Link MER reboot rejected (HTTP ${resp.code})",
+                        fallbackRequired = true
+                    )
                 }
             }
-        }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link login failed") to null }
+        } catch (_: IOException) {
+            sessions.remove(baseKey(base))
+            DriverActionResult(true, "TP-Link Extender rebooting (connection dropped as expected)")
+        } catch (t: Throwable) {
+            DriverActionResult(false, t.message ?: "TP-Link MER reboot failed", fallbackRequired = true)
+        }
+    }
 
+    // =========================================================================
+    // Protocol 2 & 3: TP-Link LuCI (RE200 v2–v5, RE305, Archer C/AX)
+    // =========================================================================
     private fun loginLuci(
         base: String,
         rawUsername: String,
@@ -184,29 +395,37 @@ class TpLinkDriver(
             return DriverActionResult(false, "TP-Link LuCI password is empty") to null
         }
 
-        val keysResp = runCatching {
-            val req = Request.Builder()
-                .url("$base/cgi-bin/luci/;stok=/login?form=keys")
-                .header("Referer", "$base/webpages/login.html")
-                .header("X-Requested-With", "XMLHttpRequest")
-                .post(FormBody.Builder().add("operation", "read").build())
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+        // RE200 v4 serves RSA keys on `?form=login`; newer Archer/RE200 v5 serves on `?form=keys`
+        var keysResp = ""
+        for (form in listOf("login", "keys")) {
+            val candidate = runCatching {
+                val req = Request.Builder()
+                    .url("$base/cgi-bin/luci/;stok=/login?form=$form")
+                    .header("Referer", "$base/webpages/login.html")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .post(FormBody.Builder().add("operation", "read").build())
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+            }.getOrDefault("")
+            if (extractRsaKeyPair(candidate, "password") != null) {
+                keysResp = candidate
+                break
             }
-        }.getOrDefault("")
+        }
 
         val pwdKeyPair = extractRsaKeyPair(keysResp, "password")
             ?: return DriverActionResult(false, "TP-Link LuCI endpoint not found") to null
 
-        val usernameKeyExists = keysResp.contains("\"username\"") &&
-            extractRsaKeyPair(keysResp, "username") != null
+        val userKeyPair = extractRsaKeyPair(keysResp, "username")
+        val usernameKeyExists = userKeyPair != null
         val effectiveUser = rawUsername.ifBlank { "admin" }
         val encPwd = encryptRsaPkcs1Hex(password, pwdKeyPair.first, pwdKeyPair.second)
             ?: encryptRsaNoPaddingHex(password, pwdKeyPair.first, pwdKeyPair.second)
             ?: return DriverActionResult(false, "TP-Link LuCI RSA encryption failed") to null
 
-        // Check if firmware uses encrypted AES+RSA signing (`form=auth` — RE315 & RE200 v5+)
+        // Check if firmware uses encrypted AES+RSA signing (`form=auth`)
         val authResp = runCatching {
             val req = Request.Builder()
                 .url("$base/cgi-bin/luci/;stok=/login?form=auth")
@@ -235,8 +454,8 @@ class TpLinkDriver(
             if (aesRes.first.success) return aesRes
         }
 
-        // Standard unencrypted LuCI login (RE200 v2/v3/v4, RE305, older Archer)
-        return loginLuciPlain(base, effectiveUser, encPwd, usernameKeyExists, pwdKeyPair)
+        // Standard LuCI RSA login (RE200 v2/v3/v4, RE305, older Archer)
+        return loginLuciPlain(base, effectiveUser, encPwd, usernameKeyExists, userKeyPair ?: pwdKeyPair)
     }
 
     private fun loginLuciAes(
@@ -339,6 +558,32 @@ class TpLinkDriver(
             }
         }
     }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link LuCI login failed") to null }
+
+    // =========================================================================
+    // Protocol 4 & 5: TDDP JSON & Classic UserRpm
+    // =========================================================================
+    private fun loginTddp(base: String, password: String): Pair<DriverActionResult, TpLinkSession?> =
+        runCatching {
+            val payload = """{"method":"do","login":{"password":"$password"}}"""
+            val req = Request.Builder()
+                .url("$base/")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val token = Regex(""""stok"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.getOrNull(1).orEmpty()
+                val cookie = extractCookieHeader(resp.headers("Set-Cookie"))
+                if (resp.isSuccessful && (token.isNotBlank() || body.contains("\"error_code\":0"))) {
+                    DriverActionResult(true, "Logged in to TP-Link / Mercusys") to TpLinkSession(
+                        protocol = TpLinkProtocol.TDDP_JSON,
+                        stok = token,
+                        cookieHeader = cookie
+                    )
+                } else {
+                    DriverActionResult(false, "TP-Link auth rejected (HTTP ${resp.code})") to null
+                }
+            }
+        }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link login failed") to null }
 
     private fun loginClassicUserRpm(
         base: String,
@@ -450,11 +695,12 @@ class TpLinkDriver(
         firstAttempt
     }
 
-    private suspend fun executeRebootForSession(
+    private fun executeRebootForSession(
         base: String,
         session: TpLinkSession?
     ): DriverActionResult {
         return when (session?.protocol) {
+            TpLinkProtocol.MER_GDPR -> rebootMerGdpr(base, session)
             TpLinkProtocol.LUCI_AES -> rebootLuciAes(base, session)
             TpLinkProtocol.LUCI_RSA -> rebootLuciPlain(base, session)
             TpLinkProtocol.CLASSIC_USERRPM -> rebootClassicUserRpm(base, session)
@@ -474,33 +720,25 @@ class TpLinkDriver(
     }
 
     private fun rebootLuciAes(base: String, session: TpLinkSession): DriverActionResult {
-        val paths = listOf(
-            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot",
-            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=system"
+        val attempts = listOf(
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot" to "operation=write",
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot" to "operation=reboot",
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=system" to "operation=reboot"
         )
-        for (path in paths) {
+        for ((path, plainData) in attempts) {
             try {
-                val plainData = "operation=reboot"
-                val encData = aesCbcEncryptBase64(plainData, session.aesKey, session.aesIv)
-                    ?: continue
+                val encData = aesCbcEncryptBase64(plainData, session.aesKey, session.aesIv) ?: continue
                 val signPlain = "h=${session.aesHash}&s=${session.seq + encData.length}"
-                val sign = encryptRsaChunkedHex(signPlain, session.signModulusHex, session.signExponentHex)
-                    ?: continue
+                val sign = encryptRsaChunkedHex(signPlain, session.signModulusHex, session.signExponentHex) ?: continue
 
                 val reqBuilder = Request.Builder()
                     .url("$base$path")
                     .header("Referer", "$base/webpages/index.html")
                     .header("X-Requested-With", "XMLHttpRequest")
                     .header("Connection", "close")
-                    .post(
-                        FormBody.Builder()
-                            .add("sign", sign)
-                            .add("data", encData)
-                            .build()
-                    )
-                if (session.cookieHeader.isNotBlank()) {
-                    reqBuilder.header("Cookie", session.cookieHeader)
-                }
+                    .post(FormBody.Builder().add("sign", sign).add("data", encData).build())
+                if (session.cookieHeader.isNotBlank()) reqBuilder.header("Cookie", session.cookieHeader)
+
                 client.newCall(reqBuilder.build()).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     val encPayload = Regex(""""data"\s*:\s*"([^"]+)"""").find(raw)?.groupValues?.getOrNull(1)
@@ -515,11 +753,10 @@ class TpLinkDriver(
                     }
                 }
             } catch (_: IOException) {
-                // Extenders frequently drop TCP immediately once reboot is accepted
                 sessions.remove(baseKey(base))
                 return DriverActionResult(true, "TP-Link Extender rebooting (connection dropped as expected)")
             } catch (_: Throwable) {
-                // Try next path
+                // Try next attempt
             }
         }
         return DriverActionResult(
@@ -530,21 +767,22 @@ class TpLinkDriver(
     }
 
     private fun rebootLuciPlain(base: String, session: TpLinkSession): DriverActionResult {
-        val paths = listOf(
-            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot",
-            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=system"
+        // Verified verbatim on RE200 v4.0: `/admin/system?form=reboot` expects `operation=write`
+        val attempts = listOf(
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot" to "write",
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=reboot" to "reboot",
+            "/cgi-bin/luci/;stok=${session.stok}/admin/system?form=system" to "reboot"
         )
-        for (path in paths) {
+        for ((path, operation) in attempts) {
             try {
                 val reqBuilder = Request.Builder()
                     .url("$base$path")
                     .header("Referer", "$base/webpages/index.html")
                     .header("X-Requested-With", "XMLHttpRequest")
                     .header("Connection", "close")
-                    .post(FormBody.Builder().add("operation", "reboot").build())
-                if (session.cookieHeader.isNotBlank()) {
-                    reqBuilder.header("Cookie", session.cookieHeader)
-                }
+                    .post(FormBody.Builder().add("operation", operation).build())
+                if (session.cookieHeader.isNotBlank()) reqBuilder.header("Cookie", session.cookieHeader)
+
                 client.newCall(reqBuilder.build()).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful && isTpLinkLuciRebootOk(body)) {
@@ -556,7 +794,7 @@ class TpLinkDriver(
                 sessions.remove(baseKey(base))
                 return DriverActionResult(true, "TP-Link Extender rebooting (connection dropped as expected)")
             } catch (_: Throwable) {
-                // Try next path
+                // Try next attempt
             }
         }
         return DriverActionResult(
@@ -686,6 +924,47 @@ class TpLinkDriver(
     companion object {
         private val RANDOM = SecureRandom()
 
+        private const val DEFAULT_TP_XOR_KEY = "RDpbLfCPsJZ7fiv"
+        private const val DEFAULT_TP_XOR_DICT =
+            "yLwVl0zKqws7LgKPRQ84Mdt708T1qQ3Ha7xv3H7NyU84p21BriUWBU43odz3iP4rBL3cD02KZciX" +
+                "TysVXiV8ngg6vL48rPJyAUw0HurW20xqxv9aYb4M9wK1Ae0wlro510qXeU07kV57fQMc8L6aLgML" +
+                "wygtc0F10a0Dg70TOoouyFhdysuRMO51yY5ZlOZZLEal1h0t9YQW0Ko7oBwmCAHoic4HYbUyVeU3" +
+                "sfQ1xtXcPcf1aT303wAQhv66qzW"
+
+        /**
+         * TP-Link `$.su.encrypt(input1, input2, dict)` dictionary-XOR hash used by RE315 MER/GDPR auth (`code=7`).
+         */
+        fun tpXorEncrypt(input1: String, input2: String, dict: String = DEFAULT_TP_XOR_DICT): String {
+            val a = input1
+            val b = input2.ifEmpty { DEFAULT_TP_XOR_KEY }
+            val d = dict.ifEmpty { DEFAULT_TP_XOR_DICT }
+            val len = maxOf(a.length, b.length)
+            val sb = StringBuilder(len)
+            for (i in 0 until len) {
+                val cl = if (i >= a.length) 0xBB else a[i].code
+                val cr = if (i >= b.length) 0xBB else b[i].code
+                sb.append(d[(cl xor cr) % d.length])
+            }
+            return sb.toString()
+        }
+
+        /**
+         * Parses RE315 `POST /?code=16&asyn=0` (`get`) response lines:
+         * `ee\r\nnn\r\nseq` (or prefixed by `00000\r\n` on some builds).
+         */
+        fun parseMerGdprParams(rawBody: String): Triple<String, String, Long>? {
+            val lines = rawBody.trim()
+                .split(Regex("""\r?\n"""))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (lines.size < 3) return null
+            val startIdx = if (lines.size >= 4 && lines[0] == "00000") 1 else 0
+            val ee = lines.getOrNull(startIdx)?.takeIf { it.matches(Regex("[0-9a-fA-F]+")) } ?: return null
+            val nn = lines.getOrNull(startIdx + 1)?.takeIf { it.length >= 64 && it.matches(Regex("[0-9a-fA-F]+")) } ?: return null
+            val seq = lines.getOrNull(startIdx + 2)?.toLongOrNull() ?: return null
+            return Triple(ee, nn, seq)
+        }
+
         fun matchesTpLinkFingerprint(body: String, server: String, wwwAuth: String = ""): Boolean {
             val bodyLower = body.lowercase()
             val serverLower = server.lowercase()
@@ -705,6 +984,8 @@ class TpLinkDriver(
                 bodyLower.contains("webpages/login.html") ||
                 bodyLower.contains("webpages/index.html") ||
                 bodyLower.contains("su.min.js") ||
+                bodyLower.contains("tpencrypt.min.js") ||
+                bodyLower.contains("js/su/frame.js") ||
                 bodyLower.contains("/userrpm/") ||
                 serverLower.contains("tp-link") ||
                 serverLower.contains("router webserver") ||
@@ -754,22 +1035,27 @@ class TpLinkDriver(
                 hex.padStart(expectedLen, '0')
             }.getOrNull()
 
-        fun encryptRsaChunkedHex(plainText: String, modulusHex: String, exponentHex: String): String? =
-            runCatching {
-                val keyBytes = (modulusHex.length + 1) / 2
-                val chunkSize = (keyBytes - 11).coerceAtLeast(1)
-                val bytes = plainText.toByteArray(Charsets.UTF_8)
-                val sb = StringBuilder()
-                var offset = 0
-                while (offset < bytes.size) {
-                    val end = (offset + chunkSize).coerceAtMost(bytes.size)
-                    val chunk = String(bytes, offset, end - offset, Charsets.UTF_8)
-                    val enc = encryptRsaPkcs1Hex(chunk, modulusHex, exponentHex) ?: return null
-                    sb.append(enc)
-                    offset = end
-                }
-                sb.toString()
-            }.getOrNull()
+        fun encryptRsaChunkedHex(
+            plainText: String,
+            modulusHex: String,
+            exponentHex: String,
+            maxChunkBytes: Int? = null
+        ): String? = runCatching {
+            val keyBytes = (modulusHex.length + 1) / 2
+            val autoChunk = (keyBytes - 11).coerceAtLeast(1)
+            val chunkSize = if (maxChunkBytes != null) minOf(maxChunkBytes, autoChunk) else autoChunk
+            val bytes = plainText.toByteArray(Charsets.UTF_8)
+            val sb = StringBuilder()
+            var offset = 0
+            while (offset < bytes.size) {
+                val end = (offset + chunkSize).coerceAtMost(bytes.size)
+                val chunk = String(bytes, offset, end - offset, Charsets.UTF_8)
+                val enc = encryptRsaPkcs1Hex(chunk, modulusHex, exponentHex) ?: return null
+                sb.append(enc)
+                offset = end
+            }
+            sb.toString()
+        }.getOrNull()
 
         fun aesCbcEncryptBase64(plainText: String, key: String, iv: String): String? = runCatching {
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
@@ -790,6 +1076,15 @@ class TpLinkDriver(
             )
             String(cipher.doFinal(Base64.getDecoder().decode(cipherBase64)), Charsets.UTF_8)
         }.getOrNull()
+
+        private fun encodeUriComponent(value: String): String =
+            URLEncoder.encode(value, "UTF-8")
+                .replace("+", "%20")
+                .replace("%21", "!")
+                .replace("%27", "'")
+                .replace("%28", "(")
+                .replace("%29", ")")
+                .replace("%7E", "~")
 
         private fun md5Hex(input: String): String {
             val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
