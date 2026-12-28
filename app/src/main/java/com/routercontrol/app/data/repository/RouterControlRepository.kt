@@ -149,6 +149,11 @@ class RouterControlRepository(
     val rebootScreenVisible: StateFlow<Boolean> = _rebootScreenVisible.asStateFlow()
 
     private var rebootTrackerJob: Job? = null
+    private var lastRebootTargetIp: String? = null
+    private var lastRebootTargetPort: Int = 80
+    private var lastRebootTargetName: String = ""
+    private var lastRebootTargetIsAp: Boolean = false
+    private var lastRebootExpectedSec: Int = 75
 
     private val _devices = MutableStateFlow<List<ClientDevice>>(emptyList())
     val devices: StateFlow<List<ClientDevice>> = _devices.asStateFlow()
@@ -1386,7 +1391,10 @@ class RouterControlRepository(
             isReconnectingAfterReboot = true,
             rebootElapsedSeconds = 0,
             rebootExpectedSeconds = 75,
-            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_SENDING
+            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_SENDING,
+            rebootTargetName = "",
+            rebootTargetIp = _activeProfile.value.gatewayIp,
+            rebootTargetIsAp = false
         )
         _rebootScreenVisible.value = true
 
@@ -1463,7 +1471,13 @@ class RouterControlRepository(
             )
         }
 
-        startRebootReconnectTracker(profile)
+        startRebootReconnectTracker(
+            targetIp = profile.gatewayIp,
+            targetPort = profile.port,
+            targetName = "",
+            isAccessPoint = false,
+            expectedSec = 75
+        )
         return@withContext res
     }
 
@@ -1475,7 +1489,10 @@ class RouterControlRepository(
         ) {
             _networkStatus.value = _networkStatus.value.copy(
                 isReconnectingAfterReboot = false,
-                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE,
+                rebootTargetName = "",
+                rebootTargetIp = "",
+                rebootTargetIsAp = false
             )
         }
     }
@@ -1487,22 +1504,46 @@ class RouterControlRepository(
     }
 
     fun retryCheckRouterOnline() {
-        startRebootReconnectTracker(_activeProfile.value, skipWaitForDrop = true)
+        val ip = lastRebootTargetIp?.takeIf { it.isNotBlank() } ?: _activeProfile.value.gatewayIp
+        val port = if (lastRebootTargetIp != null) lastRebootTargetPort else _activeProfile.value.port
+        startRebootReconnectTracker(
+            targetIp = ip,
+            targetPort = port,
+            targetName = lastRebootTargetName,
+            isAccessPoint = lastRebootTargetIsAp,
+            expectedSec = lastRebootExpectedSec,
+            skipWaitForDrop = true
+        )
     }
 
-    private fun startRebootReconnectTracker(profile: RouterProfile, skipWaitForDrop: Boolean = false) {
+    private fun startRebootReconnectTracker(
+        targetIp: String,
+        targetPort: Int = 80,
+        targetName: String = "",
+        isAccessPoint: Boolean = false,
+        expectedSec: Int = 75,
+        skipWaitForDrop: Boolean = false
+    ) {
+        lastRebootTargetIp = targetIp
+        lastRebootTargetPort = targetPort
+        lastRebootTargetName = targetName
+        lastRebootTargetIsAp = isAccessPoint
+        lastRebootExpectedSec = expectedSec
+
         rebootTrackerJob?.cancel()
         rebootTrackerJob = scope.launch {
-            val expectedSec = 75
-            val maxWaitSec = 135
+            val maxWaitSec = if (isAccessPoint) 120 else 135
             val startMillis = System.currentTimeMillis()
-            var sawRouterDrop = skipWaitForDrop
+            var sawTargetDrop = skipWaitForDrop
             var consecutiveUpHits = 0
 
             _networkStatus.value = _networkStatus.value.copy(
                 isReconnectingAfterReboot = true,
                 rebootElapsedSeconds = 0,
                 rebootExpectedSeconds = expectedSec,
+                rebootTargetName = targetName,
+                rebootTargetIp = targetIp,
+                rebootTargetIsAp = isAccessPoint,
                 rebootPhase = if (skipWaitForDrop) {
                     NetworkStatusSummary.REBOOT_PHASE_REBOOTING
                 } else {
@@ -1514,15 +1555,15 @@ class RouterControlRepository(
                 delay(1000L)
                 val elapsed = ((System.currentTimeMillis() - startMillis) / 1000L).toInt().coerceAtLeast(1)
                 val alive = runCatching {
-                    lanScanner.isPortOpen(profile.gatewayIp, profile.port, 600) ||
-                        lanScanner.isPortOpen(profile.gatewayIp, 80, 500) ||
-                        lanScanner.isPortOpen(profile.gatewayIp, 443, 500)
+                    lanScanner.isPortOpen(targetIp, targetPort, 600) ||
+                        lanScanner.isPortOpen(targetIp, 80, 500) ||
+                        lanScanner.isPortOpen(targetIp, 443, 500)
                 }.getOrDefault(false)
 
-                if (!sawRouterDrop) {
+                if (!sawTargetDrop) {
                     if (!alive || elapsed >= 18) {
-                        // Router has dropped offline (or 18s grace passed for fast-rebooting models)
-                        sawRouterDrop = true
+                        // Target has dropped offline (or 18s grace passed for fast-rebooting models)
+                        sawTargetDrop = true
                         consecutiveUpHits = 0
                         _networkStatus.value = _networkStatus.value.copy(
                             rebootElapsedSeconds = elapsed,
@@ -1546,28 +1587,53 @@ class RouterControlRepository(
                                 isReconnectingAfterReboot = true,
                                 rebootElapsedSeconds = elapsed,
                                 rebootPhase = NetworkStatusSummary.REBOOT_PHASE_RECONNECTED,
-                                connectionMode = "LOCAL"
+                                connectionMode = if (isAccessPoint) _networkStatus.value.connectionMode else "LOCAL"
                             )
                             runCatching {
-                                notifications.notifySystemInfo(
-                                    6001,
-                                    "Router Back Online",
-                                    "Reconnected successfully in ${elapsed}s"
-                                )
-                                logEvent(
-                                    category = "Router",
-                                    titleEn = "Router Back Online (${elapsed}s)",
-                                    titleAr = "الراوتر عاد للعمل خلال ${elapsed} ثانية",
-                                    detailEn = "Gateway ${profile.gatewayIp} is responding normally.",
-                                    detailAr = "الراوتر ${profile.gatewayIp} يستجيب بشكل طبيعي.",
-                                    severity = AuditSeverity.PASS
-                                )
+                                if (isAccessPoint) {
+                                    val label = targetName.ifBlank { targetIp }
+                                    notifications.notifySystemInfo(
+                                        6002,
+                                        "Access Point Back Online",
+                                        "$label reconnected in ${elapsed}s"
+                                    )
+                                    logEvent(
+                                        category = "Access Point",
+                                        titleEn = "$label Back Online (${elapsed}s)",
+                                        titleAr = "$label عاد للعمل خلال ${elapsed} ثانية",
+                                        detailEn = "Access Point $targetIp is responding normally.",
+                                        detailAr = "نقطة الوصول $targetIp تستجيب بشكل طبيعي.",
+                                        severity = AuditSeverity.PASS
+                                    )
+                                    _accessPoints.value = _accessPoints.value.map { ap ->
+                                        if (ap.ipAddress == targetIp) ap.copy(isOnline = true) else ap
+                                    }
+                                } else {
+                                    notifications.notifySystemInfo(
+                                        6001,
+                                        "Router Back Online",
+                                        "Reconnected successfully in ${elapsed}s"
+                                    )
+                                    logEvent(
+                                        category = "Router",
+                                        titleEn = "Router Back Online (${elapsed}s)",
+                                        titleAr = "الراوتر عاد للعمل خلال ${elapsed} ثانية",
+                                        detailEn = "Gateway $targetIp is responding normally.",
+                                        detailAr = "الراوتر $targetIp يستجيب بشكل طبيعي.",
+                                        severity = AuditSeverity.PASS
+                                    )
+                                }
                             }
-                            runCatching { refreshAll() }
+                            runCatching {
+                                if (isAccessPoint) discoverAccessPoints() else refreshAll()
+                            }
                             delay(2800L)
                             _networkStatus.value = _networkStatus.value.copy(
                                 isReconnectingAfterReboot = false,
-                                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE
+                                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE,
+                                rebootTargetName = "",
+                                rebootTargetIp = "",
+                                rebootTargetIsAp = false
                             )
                             _rebootScreenVisible.value = false
                             break
@@ -1814,10 +1880,27 @@ class RouterControlRepository(
         return loginRes
     }
 
-    suspend fun rebootAccessPoint(ap: AccessPointNode): DriverActionResult {
+    suspend fun rebootAccessPoint(ap: AccessPointNode): DriverActionResult = withContext(Dispatchers.IO) {
         if (ap.needsCredentials) {
-            return DriverActionResult(false, "Credentials required for ${ap.name}")
+            return@withContext DriverActionResult(false, "Credentials required for ${ap.name}")
         }
+        if (_networkStatus.value.isReconnectingAfterReboot) {
+            _rebootScreenVisible.value = true
+            return@withContext DriverActionResult(true, "Reboot already in progress")
+        }
+
+        // Immediately show the same full-screen countdown + mini-game screen used for main router reboot
+        _networkStatus.value = _networkStatus.value.copy(
+            isReconnectingAfterReboot = true,
+            rebootElapsedSeconds = 0,
+            rebootExpectedSeconds = 55,
+            rebootPhase = NetworkStatusSummary.REBOOT_PHASE_SENDING,
+            rebootTargetName = ap.name,
+            rebootTargetIp = ap.ipAddress,
+            rebootTargetIsAp = true
+        )
+        _rebootScreenVisible.value = true
+
         val user = if (ap.useMainRouterCredentials) {
             crypto.decrypt(_activeProfile.value.encryptedUsername)
         } else {
@@ -1829,34 +1912,53 @@ class RouterControlRepository(
             crypto.decrypt(ap.encryptedPassword)
         }
         val apUrl = "http://${ap.ipAddress}"
-        val resolvedDriverType = if (ap.driverType == RouterDriverType.GENERIC || ap.driverType == RouterDriverType.AUTO) {
-            val detected = driverRegistry.autoDetect(ap.ipAddress, preferredUseHttps = false)
-            if (detected.driver.type != RouterDriverType.GENERIC) {
-                val upgraded = ap.copy(driverType = detected.driver.type)
-                db.accessPointDao().upsert(upgraded.toEntity())
-                _accessPoints.value = _accessPoints.value.map { if (it.bssid == ap.bssid) upgraded else it }
-                detected.driver.type
+
+        val res = runCatching {
+            val resolvedDriverType = if (ap.driverType == RouterDriverType.GENERIC || ap.driverType == RouterDriverType.AUTO) {
+                val detected = driverRegistry.autoDetect(ap.ipAddress, preferredUseHttps = false)
+                if (detected.driver.type != RouterDriverType.GENERIC) {
+                    val upgraded = ap.copy(driverType = detected.driver.type)
+                    db.accessPointDao().upsert(upgraded.toEntity())
+                    _accessPoints.value = _accessPoints.value.map { if (it.bssid == ap.bssid) upgraded else it }
+                    detected.driver.type
+                } else {
+                    ap.driverType
+                }
             } else {
                 ap.driverType
             }
-        } else {
-            ap.driverType
+            val driver = driverRegistry.getDriver(resolvedDriverType)
+            driver.reboot(RouterCredentials(apUrl, user, pass))
+        }.getOrElse { err ->
+            DriverActionResult(false, err.message ?: "Could not reboot ${ap.name}", fallbackRequired = true)
         }
-        val driver = driverRegistry.getDriver(resolvedDriverType)
-        val res = driver.reboot(RouterCredentials(apUrl, user, pass))
-        if (!res.success && res.fallbackRequired) {
-            _webViewFallbackRequest.value = RouterAdminWebViewRequest(
-                url = apUrl,
-                titleEn = "AP Admin — ${ap.name}",
-                titleAr = "لوحة نقطة الوصول — ${ap.name}",
-                hintEn = "Sign in below to reboot ${ap.name} directly.",
-                hintAr = "سجّل الدخول أدناه لإعادة تشغيل ${ap.name}.",
-                username = user,
-                password = pass
+
+        if (!res.success) {
+            _networkStatus.value = _networkStatus.value.copy(
+                isReconnectingAfterReboot = false,
+                rebootPhase = NetworkStatusSummary.REBOOT_PHASE_IDLE,
+                rebootTargetName = "",
+                rebootTargetIp = "",
+                rebootTargetIsAp = false
             )
-            return res
+            _rebootScreenVisible.value = false
+            if (res.fallbackRequired) {
+                _webViewFallbackRequest.value = RouterAdminWebViewRequest(
+                    url = apUrl,
+                    titleEn = "AP Admin — ${ap.name}",
+                    titleAr = "لوحة نقطة الوصول — ${ap.name}",
+                    hintEn = "Sign in below to reboot ${ap.name} directly.",
+                    hintAr = "سجّل الدخول أدناه لإعادة تشغيل ${ap.name}.",
+                    username = user,
+                    password = pass
+                )
+            } else {
+                postBanner(res.message)
+            }
+            return@withContext res
         }
-        if (res.success) {
+
+        runCatching {
             logEvent(
                 category = "Access Point",
                 titleEn = "Rebooted AP: ${ap.name}",
@@ -1865,11 +1967,15 @@ class RouterControlRepository(
                 detailAr = "العنوان ${ap.ipAddress} — ${res.message}",
                 severity = AuditSeverity.INFO
             )
-            postBanner("Rebooted ${ap.name}")
-        } else {
-            postBanner(res.message)
         }
-        return res
+        startRebootReconnectTracker(
+            targetIp = ap.ipAddress,
+            targetPort = 80,
+            targetName = ap.name,
+            isAccessPoint = true,
+            expectedSec = 55
+        )
+        return@withContext res
     }
 
     // =========================================================================

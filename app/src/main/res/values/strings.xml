@@ -638,6 +638,15 @@
     <string name="reboot_step_1">1. Sending restart command</string>
     <string name="reboot_step_2">2. Restarting router &amp; Wi-Fi</string>
     <string name="reboot_step_3">3. Back online &amp; connected</string>
+    <string name="reboot_ap_title_down">Access Point is shutting down…</string>
+    <string name="reboot_ap_title_rebooting">Access Point is restarting…</string>
+    <string name="reboot_ap_title_reconnected">Access Point is back online!</string>
+    <string name="reboot_ap_sub_sending">Waiting for the Access Point to accept the restart command.</string>
+    <string name="reboot_ap_sub_down">This Access Point will drop briefly before coming back online.</string>
+    <string name="reboot_ap_sub_rebooting">Automatically checking until the Access Point responds again.</string>
+    <string name="reboot_ap_sub_reconnected">Reconnected in %1$s — refreshing Access Points.</string>
+    <string name="reboot_ap_sub_timeout">Check that the Access Point powered back on, then tap Retry.</string>
+    <string name="reboot_ap_step_2">2. Restarting Access Point &amp; Wi-Fi</string>
     <string name="reboot_back_home">Back to Home</string>
     <string name="reboot_retry_check">Check Connection Again</string>
     <string name="reboot_close_home">Close &amp; Go Home</string>

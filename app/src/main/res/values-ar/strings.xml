@@ -635,6 +635,15 @@
     <string name="reboot_step_1">1. إرسال أمر إعادة التشغيل</string>
     <string name="reboot_step_2">2. إعادة تشغيل الراوتر والواي فاي</string>
     <string name="reboot_step_3">3. عودة الاتصال بالشبكة</string>
+    <string name="reboot_ap_title_down">جاري فصل نقطة الوصول…</string>
+    <string name="reboot_ap_title_rebooting">جاري إعادة تشغيل نقطة الوصول…</string>
+    <string name="reboot_ap_title_reconnected">نقطة الوصول عادت للعمل بنجاح!</string>
+    <string name="reboot_ap_sub_sending">ثوانٍ قليلة وستبدأ نقطة الوصول بإعادة التشغيل.</string>
+    <string name="reboot_ap_sub_down">ستفصل نقطة الوصول لحظياً ثم تعود للعمل تلقائياً.</string>
+    <string name="reboot_ap_sub_rebooting">نراقب نقطة الوصول تلقائياً حتى تعود للاستجابة.</string>
+    <string name="reboot_ap_sub_reconnected">عادت للعمل خلال %1$s — جاري تحديث نقاط الوصول.</string>
+    <string name="reboot_ap_sub_timeout">تأكد أن نقطة الوصول عادت للعمل ثم اضغط إعادة الفحص.</string>
+    <string name="reboot_ap_step_2">2. إعادة تشغيل نقطة الوصول والواي فاي</string>
     <string name="reboot_back_home">العودة للرئيسية</string>
     <string name="reboot_retry_check">إعادة فحص الاتصال</string>
     <string name="reboot_close_home">إغلاق والعودة للرئيسية</string>

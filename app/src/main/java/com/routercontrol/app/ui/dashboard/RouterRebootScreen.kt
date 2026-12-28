@@ -158,21 +158,36 @@ fun RouterRebootScreen(
         0f
     }
 
+    val isAp = status.rebootTargetIsAp
+    val targetIp = status.rebootTargetIp.ifBlank { status.gatewayIp }
+    val targetLabel = status.rebootTargetName.takeIf { it.isNotBlank() }
+
     val titleRes = when (phase) {
         NetworkStatusSummary.REBOOT_PHASE_SENDING -> R.string.reboot_title_sending
-        NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN -> R.string.reboot_title_down
-        NetworkStatusSummary.REBOOT_PHASE_REBOOTING -> R.string.reboot_title_rebooting
-        NetworkStatusSummary.REBOOT_PHASE_RECONNECTED -> R.string.reboot_title_reconnected
+        NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ->
+            if (isAp) R.string.reboot_ap_title_down else R.string.reboot_title_down
+        NetworkStatusSummary.REBOOT_PHASE_REBOOTING ->
+            if (isAp) R.string.reboot_ap_title_rebooting else R.string.reboot_title_rebooting
+        NetworkStatusSummary.REBOOT_PHASE_RECONNECTED ->
+            if (isAp) R.string.reboot_ap_title_reconnected else R.string.reboot_title_reconnected
         NetworkStatusSummary.REBOOT_PHASE_TIMEOUT -> R.string.reboot_title_timeout
-        else -> R.string.reboot_title_rebooting
+        else -> if (isAp) R.string.reboot_ap_title_rebooting else R.string.reboot_title_rebooting
     }
 
     val subtitleText = when (phase) {
-        NetworkStatusSummary.REBOOT_PHASE_SENDING -> stringResource(R.string.reboot_sub_sending)
-        NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN -> stringResource(R.string.reboot_sub_down)
-        NetworkStatusSummary.REBOOT_PHASE_REBOOTING -> stringResource(R.string.reboot_sub_rebooting)
-        NetworkStatusSummary.REBOOT_PHASE_RECONNECTED -> stringResource(R.string.reboot_sub_reconnected, formatMmSs(elapsed))
-        NetworkStatusSummary.REBOOT_PHASE_TIMEOUT -> stringResource(R.string.reboot_sub_timeout)
+        NetworkStatusSummary.REBOOT_PHASE_SENDING ->
+            stringResource(if (isAp) R.string.reboot_ap_sub_sending else R.string.reboot_sub_sending)
+        NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ->
+            stringResource(if (isAp) R.string.reboot_ap_sub_down else R.string.reboot_sub_down)
+        NetworkStatusSummary.REBOOT_PHASE_REBOOTING ->
+            stringResource(if (isAp) R.string.reboot_ap_sub_rebooting else R.string.reboot_sub_rebooting)
+        NetworkStatusSummary.REBOOT_PHASE_RECONNECTED ->
+            stringResource(
+                if (isAp) R.string.reboot_ap_sub_reconnected else R.string.reboot_sub_reconnected,
+                formatMmSs(elapsed)
+            )
+        NetworkStatusSummary.REBOOT_PHASE_TIMEOUT ->
+            stringResource(if (isAp) R.string.reboot_ap_sub_timeout else R.string.reboot_sub_timeout)
         else -> ""
     }
 
@@ -193,19 +208,32 @@ fun RouterRebootScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Top Router Badge
+            // 1. Top Router / Access Point Badge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Lucide.Router,
+                    imageVector = if (isAp) Lucide.Wifi else Lucide.Router,
                     contentDescription = null,
                     tint = accentColor,
                     modifier = Modifier.size(20.dp)
                 )
+                if (targetLabel != null) {
+                    Text(
+                        text = targetLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
+                    )
+                    Text(
+                        text = "•",
+                        fontSize = 13.sp,
+                        color = p.muted
+                    )
+                }
                 CalmLtrText(
-                    text = status.gatewayIp,
+                    text = targetIp,
                     style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                     color = p.muted
                 )
@@ -324,7 +352,7 @@ fun RouterRebootScreen(
                         doneColor = p.sageText
                     )
                     RebootStepRow(
-                        label = stringResource(R.string.reboot_step_2),
+                        label = stringResource(if (isAp) R.string.reboot_ap_step_2 else R.string.reboot_step_2),
                         done = step2Done,
                         active = phase == NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ||
                             phase == NetworkStatusSummary.REBOOT_PHASE_REBOOTING,

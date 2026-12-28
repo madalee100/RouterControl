@@ -398,7 +398,10 @@ data class NetworkStatusSummary(
     val isReconnectingAfterReboot: Boolean = false,
     val rebootElapsedSeconds: Int = 0,
     val rebootExpectedSeconds: Int = 75,
-    val rebootPhase: String = REBOOT_PHASE_IDLE
+    val rebootPhase: String = REBOOT_PHASE_IDLE,
+    val rebootTargetName: String = "",
+    val rebootTargetIp: String = "",
+    val rebootTargetIsAp: Boolean = false
 ) {
     val rebootProgress: Float
         get() = when (rebootPhase) {
