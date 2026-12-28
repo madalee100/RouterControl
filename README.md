@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.7.1` (Build `29` • Released `2026-12-28 — Guided 1-Tap Smart Home Setup (Google Home & Alexa)`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.7.2` (Build `30` • Released `2026-12-28 — Enforce HTTPS on Cloud Bridge & Voice Setup URLs`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.7.1`:**
-> - **Guided, Zero-Puzzle `SmartHomeScreen` (Calm Home UI + Lucide Icons):**
-> - Replaced the misleading public-store hint with an honest explanation of why private Cloud-to-Cloud projects appear as **`[test] Router Control`** once registered in Google Home Developer Console.
-> - Added a top **3-Step Progress Tracker** (`1. Role` → `2. Cloud` → `3. Voice`) with live completion checkmarks.
-> - Split voice assistant setup into clean **Google Home** and **Amazon Alexa** tabs with numbered steps, **1-tap Open Console / Open App buttons**, and **1-tap Copy** field rows auto-filled from your Worker URL (`Fulfillment URL`, `Authorization URL`, `Token URL`, `Client ID`, `Privacy Policy URL`).
+> **What's New in `v1.7.2`:**
+> - **Automatic `http://` → `https://` Cloud Bridge URL Upgrade (`SmartHomeProtocol`, `SmartHomeBridgeClient`, `RouterControlRepository`, `SmartHomeScreen`):**
+> - Added `SmartHomeCapabilityResolver.normalizeCloudBridgeUrl()` to enforce `https://` on all remote Cloud Bridge hosts (e.g. `*.workers.dev`) while preserving `http://` only for local dev addresses (`localhost`, `127.0.0.1`, LAN IPs).
+> - Automatically migrates and persists any previously saved `http://` Worker URL in DataStore to `https://` so **Google Home Fulfillment URL**, **Authorization URL**, **Token URL**, **Alexa Endpoint**, **pairing QR links**, and WebSocket connections (`wss://`) always copy and connect securely over HTTPS.
+> - **1-Tap `OAuth Client Secret` Generator (`SmartHomeScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---
