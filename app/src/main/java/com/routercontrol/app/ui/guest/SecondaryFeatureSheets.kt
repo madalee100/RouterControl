@@ -248,6 +248,16 @@ fun GuestWifiScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
             }
+            if (!guestState.isEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                CalmSoftButton(
+                    text = stringResource(R.string.guest_disable),
+                    tone = p.danger,
+                    icon = Lucide.Power,
+                    onClick = { if (!isUpdating) onDisableGuest() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         Spacer(modifier = Modifier.height(32.dp))
     }

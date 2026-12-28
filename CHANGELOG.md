@@ -5,6 +5,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.4] - 2026-12-28 — Huawei ONT Stale Cookie Login Fix & 2-Step Guest SSID Removal
+
+### Fixed
+- **Huawei ONT Re-Login Bug (`InMemoryCookieJar`, `WeHuaweiDriver`):**
+  - Purged stale `sid=` cookies from `InMemoryCookieJar` right before `GetRandCount.asp` and `login.cgi` so OkHttp's `BridgeInterceptor` never overwrites the required `Cookie=body:Language:english:id=-1` login header with an expired session cookie (which caused persistent `Huawei ONT auth rejected (HTTP 200)` errors).
+- **2-Step Guest SSID Removal & WebUI Visibility (`WeHuaweiDriver`, `GuestWifiScreen`):**
+  - Stopped setting `X_HW_GuestNetwork=1` on `X_HW_AttachConf` (which hid the Guest SSID from WE/TEDATA HG8145V5's own `2.4G Basic Network Settings` page), keeping `X_HW_IsolationEnable` + `X_HW_PortIsolation` for client isolation.
+  - Updated Turn Off on Huawei ONT to clear `X_HW_GuestNetwork=0` and cleanly delete the Guest SSID via Huawei's 2-step `ParallelDelSsid` + `del.cgi` (with `Enable=0` fallback), even targeting previously hidden `WLANConfiguration.2` slots.
+  - Made the **Turn Off Guest Wi-Fi** button always accessible on `GuestWifiScreen` so users can immediately disable or remove an active Guest SSID at any time.
+
 ## [1.6.3] - 2026-12-28 — Live Guest Wi-Fi Status Sync & Huawei ONT Session Reuse Fix
 
 ### Fixed

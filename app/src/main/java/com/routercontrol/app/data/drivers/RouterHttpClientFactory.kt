@@ -36,6 +36,12 @@ class InMemoryCookieJar : CookieJar {
             return store[url.host]?.filter { it.expiresAt >= now }?.toList() ?: emptyList()
         }
     }
+
+    fun clear() {
+        synchronized(lock) {
+            store.clear()
+        }
+    }
 }
 
 object RouterHttpClientFactory {
