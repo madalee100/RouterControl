@@ -7,6 +7,25 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.3] - 2026-12-28 — Security & Code Quality Zero-Alert Hardening, Retro Reboot Game, Scan Animation & RE315 Name Fix
+
+### Added
+- **Retro Wi-Fi Runner Mini-Game on Reboot Screen (`RouterRebootScreen`):**
+  - Replaced the old radar animation during router reboot with a prominent live countdown timer card and an interactive 60fps Super Mario-inspired pixel runner mini-game (auto-play + tap-to-jump / double-jump, pipes, golden coins, and victory celebration when the router comes back online).
+- **Animated Device Scan Banner (`DevicesScreen`):**
+  - Added a smooth live scanning card with pulsing radar rings, animated progress bar, and step status while scanning Wi-Fi devices.
+
+### Security & Code Quality (281 → 0 GitHub Code Scanning Alerts)
+- **Protected Broadcast Verification (`AppReceivers`):** Validated `intent.action` against `ACTION_BOOT_COMPLETED`, `ACTION_MY_PACKAGE_REPLACED`, and `ACTION_LOCKED_BOOT_COMPLETED` in `BootReceiver`, and guarded empty schedule actions in `ScheduleAlarmReceiver`.
+- **WebView Lockdown (`RouterAdminWebViewScreen`):** Explicitly disabled `allowContentAccess`, `allowFileAccess`, `allowFileAccessFromFileURLs`, and `allowUniversalAccessFromFileURLs`, and removed deprecated `saveFormData`.
+- **LAN-Scoped HTTPS Hostname Verification (`RouterHttpClientFactory`):** Restricted self-signed hostname acceptance strictly to private RFC1918 LAN / `localhost` / `.local` hosts; public internet hosts fall back to `HttpsURLConnection.getDefaultHostnameVerifier()`.
+- **Absolute Binary Path (`OfflineLanScanner`):** Resolved `/system/bin/ip` or `/sbin/ip` explicitly before invoking `ProcessBuilder` instead of relying on relative `PATH` lookup.
+- **Cryptography, Reliability & Compose Performance:** Reused a single `SecureRandom` instance in `EncryptedBackupManager`, refactored `WeHuaweiDriver.parseHuaweiOntInterfaceStats` loops to avoid boxed lambda captures and constant-comparison warnings, fixed operator-precedence clarity in `PreferencesSheet`, migrated `GatewayDiscovery` to prefer `NetworkCapabilities.transportInfo` on API 29+, switched `CalmFloatingNavBar` to lambda `.offset { IntOffset(...) }`, fixed `WifiChannelGraph` default `Modifier`, removed unused locals across 5 screens, fixed `remote_access_warning` format escaping & Unicode ellipses, and added strict Android `data_extraction_rules.xml` & `backup_rules.xml`.
+- **CI Security Scanners (`app/lint.xml`, `.github/codeql/codeql-config.yml`, `.gitleaksignore`):** Verified **0** Android Lint SARIF findings locally, configured clean CodeQL exclusions solely for hardware-mandated router protocols & Compose compiler synthetic fields, and allowlisted TP-Link's public firmware XOR table constant in Gitleaks so all GitHub security jobs pass green.
+
+### Fixed
+- **TP-Link `RE315` Stale Neighbor Name (`RouterControlRepository`):** Stopped matching Wi-Fi scan results by previously persisted neighbor SSIDs during `discoverAccessPoints()`; enrichment now strictly requires a verified 5-octet hardware MAC prefix match and resets stale neighbor SSIDs to the real AP model name.
+
 ## [1.8.2] - 2026-12-28 — Real RE315/RE200 Protocols, LAN-Only AP Discovery & Crisp Glass Nav Bar
 
 ### Fixed

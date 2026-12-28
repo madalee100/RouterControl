@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.2` (Build `33` • Released `2026-12-28 — Real RE315/RE200 Protocols, LAN-Only AP Discovery & Crisp Glass Nav Bar`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.3` (Build `34` • Released `2026-12-28 — Security & Code Quality Zero-Alert Hardening, Retro Reboot Game, Scan Animation & RE315 Name Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.2`:**
-> - **TP-Link `RE315` Native Reboot (`TpLinkDriver`, `TpLinkDriverTest`):**
-> - Added full **TP-Link MER/GDPR** wire protocol (`POST /?code=16&asyn=0` `enable`/`get`/`set`, `POST /?code=7&asyn=1`/`0` with dictionary-XOR session `id`, and `POST /?code=6&asyn=1` encrypted `sign`/`data` AES+RSA reboot) plus `/config/device.json` probe detection.
-> - **TP-Link `RE200 v4.0` Native Reboot (`TpLinkDriver`):**
-> - Added `?form=login` (`operation=read`) RSA public key fetch alongside `?form=keys` and switched LuCI `/admin/system?form=reboot` to send `operation=write` first (matching RE200 v4.0 firmware verbatim).
+> **What's New in `v1.8.3`:**
+> - **Retro Wi-Fi Runner Mini-Game on Reboot Screen (`RouterRebootScreen`):**
+> - Replaced the old radar animation during router reboot with a prominent live countdown timer card and an interactive 60fps Super Mario-inspired pixel runner mini-game (auto-play + tap-to-jump / double-jump, pipes, golden coins, and victory celebration when the router comes back online).
+> - **Animated Device Scan Banner (`DevicesScreen`):**
+> - Added a smooth live scanning card with pulsing radar rings, animated progress bar, and step status while scanning Wi-Fi devices.
 <!-- AUTO-SYNC:END -->
 
 ---
