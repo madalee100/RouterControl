@@ -92,6 +92,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        sarifReport = true
+        htmlReport = true
+        abortOnError = false
+        checkReleaseBuilds = true
+    }
 }
 
 ksp {
