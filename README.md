@@ -32,12 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.4` (Build `35` • Released `2026-12-28 — Unified Full-Screen Reboot Experience for Access Points`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.5` (Build `36` • Released `2026-12-28 — Exact RE315 Two-Stage MER/GDPR Auth & Lockout Protection`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.4`:**
-> - **Access Point Reboot Screen (`RouterControlRepository`, `RouterRebootScreen`, `DomainModels`):**
-> - Rebooting any Access Point (e.g., `TP-Link RE315`, `RE200`) now opens the exact same full-screen live reboot experience used for the main router — featuring the prominent countdown timer, interactive 60fps retro `Wi-Fi Runner` mini-game, and 3-step reconnect tracker.
-> - Displays the target Access Point name & IP in the top badge (e.g., `TP-Link RE315 • 192.168.100.2`), monitors that specific AP's IP (`55s` expected window) until it responds again, refreshes Access Points automatically upon reconnect, and falls back cleanly to WebView if direct reboot fails.
+> **What's New in `v1.8.5`:**
+> - **TP-Link `RE315` Login & Lockout Bug (`TpLinkDriver`, `TpLinkDriverTest`):**
+> - Fixed the off-by-one challenge parser (`parseMerAuthChallenge`): RE315 `POST /?code=7&asyn=1` prefixes HTTP `401` responses with `00007\r\n`, placing `authInfo[3]` (challenge key) and `authInfo[4]` (255-char dictionary) at lines `[3]` and `[4]` rather than `[2]` and `[3]`.
+> - Fixed two-stage XOR hashing (`computeMerSessionId`) to match RE315 `localLogin/controllers.js` verbatim: Stage 1 `doEncrypt` (`$.su.encrypt(rawPassword)` with default key/dict) followed by Stage 2 `localLoginProxy.auth` (`$.su.encrypt(authInfo[3], hashedPwd, authInfo[4])`).
+> - Added lockout protection: checks status `00001` before attempting login, stops immediately when a confirmed MER/GDPR device rejects auth instead of falling through to other protocols, and never retries login twice after a fresh auth failure (preventing TP-Link's 10-attempt 2-hour lockout).
 <!-- AUTO-SYNC:END -->
 
 ---
