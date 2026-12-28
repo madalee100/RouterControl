@@ -124,6 +124,25 @@
     <string name="guest_duration_label">Auto-off timer</string>
     <string name="guest_minutes_left">%1$d min left</string>
     <string name="guest_password_min_8">Password must be at least 8 characters</string>
+    <string name="guest_hero_off_sub">Share Wi-Fi safely without revealing your main password</string>
+    <string name="guest_applying">Applying changes to router…</string>
+    <string name="guest_settings_title">Network Settings</string>
+    <string name="guest_isolation_title">Client Isolation</string>
+    <string name="guest_isolation_sub">Block guests from accessing your home devices or router</string>
+    <string name="guest_copy_password">Copy Password</string>
+    <string name="guest_copied">Copied</string>
+    <string name="guest_share">Share</string>
+    <string name="guest_share_body">Guest Wi-Fi\nNetwork: %1$s\nPassword: %2$s</string>
+    <string name="guest_generate_password">Generate strong password</string>
+    <string name="guest_password_strength_weak">Weak</string>
+    <string name="guest_password_strength_medium">Medium</string>
+    <string name="guest_password_strength_strong">Strong</string>
+    <string name="guest_toggle_password_visibility">Show or hide password</string>
+    <string name="guest_badge_isolated">Isolated</string>
+    <string name="guest_badge_band">2.4 GHz</string>
+    <string name="guest_badge_security">WPA2-AES</string>
+    <string name="guest_saved_no_changes">Up to date</string>
+    <string name="guest_network_label">Network</string>
 
     <!-- Audit & Recommendations -->
     <string name="audit_title">Router Audit &amp; Radar</string>

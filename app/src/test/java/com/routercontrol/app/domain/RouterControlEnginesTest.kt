@@ -16,6 +16,7 @@ import com.routercontrol.app.data.drivers.zte.WeZteDriver
 import com.routercontrol.app.domain.audit.RouterAuditorEngine
 import com.routercontrol.app.domain.backup.EncryptedBackupManager
 import com.routercontrol.app.domain.backup.RouterBackupPayload
+import com.routercontrol.app.domain.guest.GuestPasswordStrength
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.ClientDevice
@@ -1127,5 +1128,24 @@ class RouterControlEnginesTest {
         assertEquals(0, manual.maxSpeedMbps)
         assertEquals(0L, manual.expiresAtMillis)
         assertEquals("WIFI:T:WPA;S:Home_Guest;P:Guest2027!;;", manual.wifiQrPayload())
+    }
+
+    @Test
+    fun guestWifi_generatesComplexRouterSafePasswordAndEvaluatesStrength() {
+        val guestMgr = TimedGuestWifiManager()
+        repeat(10) {
+            val generated = guestMgr.generateStrongPassword()
+            assertEquals(14, generated.length)
+            assertTrue(generated.any { it.isUpperCase() })
+            assertTrue(generated.any { it.isLowerCase() })
+            assertTrue(generated.any { it.isDigit() })
+            assertTrue(generated.any { it in "@#$!*-_?" })
+            assertFalse(generated.any { it in ";:\\\"'&" })
+            assertEquals(GuestPasswordStrength.STRONG, guestMgr.evaluatePasswordStrength(generated))
+        }
+        assertEquals(GuestPasswordStrength.WEAK, guestMgr.evaluatePasswordStrength("short"))
+        assertEquals(GuestPasswordStrength.WEAK, guestMgr.evaluatePasswordStrength("12345678"))
+        assertEquals(GuestPasswordStrength.MEDIUM, guestMgr.evaluatePasswordStrength("Guest1234"))
+        assertEquals(GuestPasswordStrength.STRONG, guestMgr.evaluatePasswordStrength("Guest#2027!Ab"))
     }
 }

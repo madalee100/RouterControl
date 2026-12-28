@@ -522,6 +522,7 @@ private fun RouterControlRootScaffold(
                                 accessPoints = accessPoints,
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
+                                isUpdatingGuestWifi = isTogglingGuestWifi,
                                 onOpenGuestWifi = { currentRoute = "guest" },
                                 onDisableGuestWifi = { scope.launch { repo.disableGuestWifi() } },
                                 onOpenAccessPoints = { currentRoute = "aps" }

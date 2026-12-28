@@ -121,6 +121,25 @@
     <string name="guest_duration_label">مدة التشغيل التلقائي (تايمر)</string>
     <string name="guest_minutes_left">باقي %1$d دقيقة</string>
     <string name="guest_password_min_8">كلمة المرور يجب أن تكون 8 أحرف على الأقل</string>
+    <string name="guest_hero_off_sub">شارك الإنترنت بأمان بدون كشف باسورد شبكتك الأساسية</string>
+    <string name="guest_applying">جاري التطبيق على الراوتر…</string>
+    <string name="guest_settings_title">إعدادات الشبكة</string>
+    <string name="guest_isolation_title">عزل الضيوف</string>
+    <string name="guest_isolation_sub">منع الضيوف من الوصول لأجهزتك الخاصة أو لوحة الراوتر</string>
+    <string name="guest_copy_password">نسخ الباسورد</string>
+    <string name="guest_copied">تم النسخ</string>
+    <string name="guest_share">مشاركة</string>
+    <string name="guest_share_body">شبكة الواي فاي للضيوف\nاسم الشبكة: %1$s\nكلمة المرور: %2$s</string>
+    <string name="guest_generate_password">توليد كلمة مرور قوية</string>
+    <string name="guest_password_strength_weak">ضعيفة</string>
+    <string name="guest_password_strength_medium">متوسطة</string>
+    <string name="guest_password_strength_strong">قوية</string>
+    <string name="guest_toggle_password_visibility">إظهار أو إخفاء كلمة المرور</string>
+    <string name="guest_badge_isolated">معزولة</string>
+    <string name="guest_badge_band">2.4 GHz</string>
+    <string name="guest_badge_security">WPA2-AES</string>
+    <string name="guest_saved_no_changes">الإعدادات محدّثة</string>
+    <string name="guest_network_label">الشبكة</string>
 
     <!-- الفحص والتوصيات -->
     <string name="audit_title">فحص الراوتر والتوصيات</string>

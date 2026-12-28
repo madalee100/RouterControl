@@ -27,6 +27,7 @@ import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Wifi
+import com.composables.icons.lucide.WifiOff
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ fun NetworkScreen(
     accessPoints: List<AccessPointNode>,
     mainRouterName: String,
     mainRouterIp: String,
+    isUpdatingGuestWifi: Boolean = false,
     onOpenGuestWifi: () -> Unit,
     onDisableGuestWifi: () -> Unit,
     onOpenAccessPoints: () -> Unit
@@ -71,32 +74,39 @@ fun NetworkScreen(
         // 1. Guest Wi-Fi card
         CalmCard(
             onClick = onOpenGuestWifi,
-            borderColor = if (guestWifi.isEnabled) p.blue.border else p.border
+            borderColor = if (guestWifi.isEnabled) p.green.border else p.border
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CalmIconBox(
-                    icon = Lucide.Wifi,
-                    tone = p.blue,
+                    icon = if (guestWifi.isEnabled) Lucide.Wifi else Lucide.WifiOff,
+                    tone = if (guestWifi.isEnabled) p.green else p.sand,
                     size = 42.dp,
                     corner = 15.dp,
                     iconSize = 22.dp
                 )
                 Spacer(modifier = Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(
-                            if (guestWifi.isEnabled) R.string.network_guest_active_title
-                            else R.string.network_guest_off_title
-                        ),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (guestWifi.isEnabled) {
+                        CalmLtrText(
+                            text = guestWifi.ssid,
+                            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold),
+                            color = p.text,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.network_guest_off_title),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = stringResource(
                             when {
+                                isUpdatingGuestWifi -> R.string.guest_applying
                                 !guestWifi.isEnabled -> R.string.network_guest_off_sub
                                 guestWifi.clientIsolation -> R.string.network_guest_active_sub
                                 else -> R.string.network_guest_active_sub_noiso
@@ -104,7 +114,7 @@ fun NetworkScreen(
                         ),
                         fontSize = 10.5.sp,
                         lineHeight = 15.sp,
-                        color = p.muted,
+                        color = if (guestWifi.isEnabled || isUpdatingGuestWifi) p.sageText else p.muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp)
@@ -114,7 +124,7 @@ fun NetworkScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     CalmPill(
                         text = stringResource(R.string.home_card_active),
-                        tone = p.blue
+                        tone = p.green
                     )
                 }
             }
@@ -128,7 +138,8 @@ fun NetworkScreen(
                         text = stringResource(R.string.guest_disable),
                         tone = p.danger,
                         icon = Lucide.Power,
-                        onClick = onDisableGuestWifi,
+                        enabled = !isUpdatingGuestWifi,
+                        onClick = { if (!isUpdatingGuestWifi) onDisableGuestWifi() },
                         modifier = Modifier.weight(1f)
                     )
                     CalmSoftButton(
@@ -144,6 +155,7 @@ fun NetworkScreen(
                     text = stringResource(R.string.guest_enable),
                     tone = p.blue,
                     icon = Lucide.Wifi,
+                    enabled = !isUpdatingGuestWifi,
                     onClick = onOpenGuestWifi,
                     modifier = Modifier.fillMaxWidth()
                 )
