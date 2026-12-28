@@ -1076,8 +1076,7 @@ private fun EditDeviceDialog(
                 DeviceIconPickerGrid(
                     selectedKey = selectedIcon,
                     fallbackCategory = device.category,
-                    onSelect = { selectedIcon = it },
-                    gridHeightDp = 180
+                    onSelect = { selectedIcon = it }
                 )
 
                 ExposedDropdownMenuBox(

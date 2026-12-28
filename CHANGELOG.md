@@ -5,6 +5,27 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-28 — Calm Home UI/UX Overhaul, Animations, Custom Device Icons & Full i18n
+
+### Added
+- **Custom Persistent Device Icons (`DeviceIcons`, `DevicesScreen`, `RouterControlDatabase` `MIGRATION_2_3`):**
+  - Choose from 20 **Lucide** icons (including **Auto**) per device via 1-tap on the device icon box or inside **Devices → Edit**.
+  - Stored in a dedicated `customIcon` column (`known_devices`, Room DB v3) so network rescans never overwrite your choice and Game Mode console detection stays intact.
+  - Non-lazy 4-column `DeviceIconPickerGrid` renders all 20 icons cleanly inside `EditDeviceDialog` and `DeviceIconPickerDialog` with zero nested scrolling.
+- **Bundled `IBM Plex Sans Arabic` Typography (`Theme2027`):**
+  - Shipped local Regular/Medium/SemiBold/Bold weights in `res/font/` wired into `ExpressiveTypography` with a `11.sp` minimum text size.
+- **Calm Motion System (`CalmMotion`, `CalmComponents`, `MainActivity`):**
+  - Press-scale feedback, color/spring transitions, `CalmPulseDot`, `CalmRadarPulse`, staggered card entrances, animated `CalmScoreRing` (`--` before scan), drifting hero accents, animated `CalmFloatingNavBar` sliding indicator, and RTL-aware route transitions.
+
+### Changed
+- **Full Calm Home UI/UX Overhaul Across Core & Sub-Screens:**
+  - Upgraded `DashboardScreen`, `DevicesScreen`, `ProtectionScreen`, `MoreScreen`, `AccessPointsScreen`, `MoodsScreen`, `OnboardingScreen`, `RouterRebootScreen`, `SecondaryFeatureSheets`, `AuditAndToolsScreen`, `RouterAdminWebViewScreen`, `SmartHomeScreen`, `SettingsScreen`, and `RouterGlanceWidget` to **Calm Home** + **Lucide** icons + `calmSwitchColors()`.
+  - Fixed WCAG AA contrast ratios across light and dark palettes (`>= 4.5:1`).
+  - Renamed `OLED Dark` / `داكن OLED` to **`Dark Mode`** / **`الوضع الداكن`**.
+  - Removed duplicate cards/actions (`Dashboard` Guest Wi-Fi duplicate, `More` duplicate edit button, 31-chip renewal selector replaced with stepper + presets) and added interactive `ScheduleHourStepper` start/end pickers in `SchedulesScreen`.
+- **Full EN/AR String Externalization:**
+  - Moved remaining inline Compose strings across UI screens into `values/strings.xml` and `values-ar/strings.xml`.
+
 ## [1.7.2] - 2026-12-28 — Enforce HTTPS on Cloud Bridge & Voice Setup URLs
 
 ### Fixed

@@ -20,10 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -136,12 +135,12 @@ fun DeviceIconPickerGrid(
     selectedKey: String?,
     fallbackCategory: DeviceCategory,
     onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier,
-    gridHeightDp: Int = 216
+    modifier: Modifier = Modifier
 ) {
     val p = calm()
     val haptics = LocalHapticFeedback.current
     val normalizedSelected = selectedKey?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    val rows = remember { deviceIconOptions.chunked(4) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -183,77 +182,84 @@ fun DeviceIconPickerGrid(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(gridHeightDp.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(deviceIconOptions, key = { it.key ?: "auto" }) { option ->
-                val isSelected = normalizedSelected == option.key
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) p.sageSoft else p.cardSoft,
-                    animationSpec = CalmMotion.colorTween,
-                    label = "iconOptBg_${option.key}"
-                )
-                val border by animateColorAsState(
-                    targetValue = if (isSelected) p.sageDeep else p.border,
-                    animationSpec = CalmMotion.colorTween,
-                    label = "iconOptBorder_${option.key}"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (isSelected) p.sageText else p.muted,
-                    animationSpec = CalmMotion.colorTween,
-                    label = "iconOptFg_${option.key}"
-                )
-                val scale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.04f else 1f,
-                    animationSpec = CalmMotion.snappySpring,
-                    label = "iconOptScale_${option.key}"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-
-                Column(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .calmPressScale(interactionSource, targetScale = 0.92f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(bg)
-                        .border(if (isSelected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = androidx.compose.material3.ripple(),
-                            onClick = {
-                                if (!isSelected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                onSelect(option.key)
-                            }
-                        )
-                        .padding(horizontal = 4.dp, vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = option.icon,
-                        contentDescription = stringResource(option.labelRes),
-                        tint = fg,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = stringResource(option.labelRes),
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) p.sageText else p.text,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    rowItems.forEach { option ->
+                        val isSelected = normalizedSelected == option.key
+                        val bg by animateColorAsState(
+                            targetValue = if (isSelected) p.sageSoft else p.cardSoft,
+                            animationSpec = CalmMotion.colorTween,
+                            label = "iconOptBg_${option.key}"
+                        )
+                        val border by animateColorAsState(
+                            targetValue = if (isSelected) p.sageDeep else p.border,
+                            animationSpec = CalmMotion.colorTween,
+                            label = "iconOptBorder_${option.key}"
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (isSelected) p.sageText else p.muted,
+                            animationSpec = CalmMotion.colorTween,
+                            label = "iconOptFg_${option.key}"
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.04f else 1f,
+                            animationSpec = CalmMotion.snappySpring,
+                            label = "iconOptScale_${option.key}"
+                        )
+                        val interactionSource = remember { MutableInteractionSource() }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .calmPressScale(interactionSource, targetScale = 0.92f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bg)
+                                .border(if (isSelected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = androidx.compose.material3.ripple(),
+                                    onClick = {
+                                        if (!isSelected) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onSelect(option.key)
+                                    }
+                                )
+                                .padding(horizontal = 4.dp, vertical = 9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = option.icon,
+                                contentDescription = stringResource(option.labelRes),
+                                tint = fg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(option.labelRes),
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) p.sageText else p.text,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    repeat(4 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -291,12 +297,17 @@ fun DeviceIconPickerDialog(
             }
         },
         text = {
-            DeviceIconPickerGrid(
-                selectedKey = pickedKey,
-                fallbackCategory = device.category,
-                onSelect = { pickedKey = it },
-                gridHeightDp = 250
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                DeviceIconPickerGrid(
+                    selectedKey = pickedKey,
+                    fallbackCategory = device.category,
+                    onSelect = { pickedKey = it }
+                )
+            }
         },
         confirmButton = {
             Button(
