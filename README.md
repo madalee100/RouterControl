@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.5` (Build `36` • Released `2026-12-28 — Exact RE315 Two-Stage MER/GDPR Auth & Lockout Protection`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.6` (Build `37` • Released `2026-12-28 — Guest Wi-Fi Cloud Relay Sync & Huawei ONT Detection Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.5`:**
-> - **TP-Link `RE315` Login & Lockout Bug (`TpLinkDriver`, `TpLinkDriverTest`):**
-> - Fixed the off-by-one challenge parser (`parseMerAuthChallenge`): RE315 `POST /?code=7&asyn=1` prefixes HTTP `401` responses with `00007\r\n`, placing `authInfo[3]` (challenge key) and `authInfo[4]` (255-char dictionary) at lines `[3]` and `[4]` rather than `[2]` and `[3]`.
-> - Fixed two-stage XOR hashing (`computeMerSessionId`) to match RE315 `localLogin/controllers.js` verbatim: Stage 1 `doEncrypt` (`$.su.encrypt(rawPassword)` with default key/dict) followed by Stage 2 `localLoginProxy.auth` (`$.su.encrypt(authInfo[3], hashedPwd, authInfo[4])`).
-> - Added lockout protection: checks status `00001` before attempting login, stops immediately when a confirmed MER/GDPR device rejects auth instead of falling through to other protocols, and never retries login twice after a fresh auth failure (preventing TP-Link's 10-attempt 2-hour lockout).
+> **What's New in `v1.8.6`:**
+> - **Guest Wi-Fi Out of Sync After Google Home Toggle (`RouterControlRepository`):**
+> - Applied `lastState` returned by the Cloud Bridge (`/api/homes/:homeId/relays` and `/command`) so a paired primary phone (`CONTROLLER`) immediately reflects Guest Wi-Fi changes made via Google Home or Alexa.
+> - Updated `syncGuestWifiFromRouter()` and `refreshAll()` to read Guest Wi-Fi state from the paired Active Home Relay Hub before falling back to direct router polling (avoiding Huawei single-session conflicts and working remotely off-LAN).
+> - Routed `disableGuestWifi()` through the Active Home Relay Hub when in `CONTROLLER` mode (falling back to direct router access only when the Hub is offline), keeping both phones, the bridge, and Google Home in sync.
 <!-- AUTO-SYNC:END -->
 
 ---

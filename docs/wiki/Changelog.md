@@ -7,6 +7,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.6] - 2026-12-28 — Guest Wi-Fi Cloud Relay Sync & Huawei ONT Detection Fix
+
+### Fixed
+- **Guest Wi-Fi Out of Sync After Google Home Toggle (`RouterControlRepository`):**
+  - Applied `lastState` returned by the Cloud Bridge (`/api/homes/:homeId/relays` and `/command`) so a paired primary phone (`CONTROLLER`) immediately reflects Guest Wi-Fi changes made via Google Home or Alexa.
+  - Updated `syncGuestWifiFromRouter()` and `refreshAll()` to read Guest Wi-Fi state from the paired Active Home Relay Hub before falling back to direct router polling (avoiding Huawei single-session conflicts and working remotely off-LAN).
+  - Routed `disableGuestWifi()` through the Active Home Relay Hub when in `CONTROLLER` mode (falling back to direct router access only when the Hub is offline), keeping both phones, the bridge, and Google Home in sync.
+- **Huawei ONT Guest SSID Detection (`WeHuaweiDriver`, `RouterControlEnginesTest`):**
+  - Added `mergeOntWlanRadios()` so `getGuestWifiStatus()` and `setOntGuestWifi()` merge `wlan_list.asp` entries with `WlanBasic.asp` instead of ignoring `wlan_list.asp` when `WlanBasic.asp?2G` returns a partial radio list.
+  - Added fallback checks across `WlanBasic.asp`, `WlanGuestWifi.asp`, and `simplewificfg.asp`, and prioritized enabled guest slots over disabled ones.
+  - Added unit test verifying partial `WlanBasic.asp?2G` + `wlan_list.asp` merge behavior.
+
+### Improved
+- **Guest Wi-Fi Manual Turn-Off Escape Hatch (`SecondaryFeatureSheets`, EN/AR strings):**
+  - Added an `"Already on? Turn off on router"` / `"مفتوحة بالفعل؟ إغلاق من الراوتر"` button inside the Guest Wi-Fi card when the switch appears OFF, so users can always disable a Guest network enabled externally.
+
 ## [1.8.5] - 2026-12-28 — Exact RE315 Two-Stage MER/GDPR Auth & Lockout Protection
 
 ### Fixed
