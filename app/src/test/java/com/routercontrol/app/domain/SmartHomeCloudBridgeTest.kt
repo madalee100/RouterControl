@@ -197,6 +197,43 @@ class SmartHomeCloudBridgeTest {
     }
 
     @Test
+    fun normalizeCloudBridgeUrl_upgradesRemoteHttpToHttpsAndKeepsLocalDevHttp() {
+        assertEquals(
+            "https://router-control-cloud-bridge.example.workers.dev",
+            SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(
+                "http://router-control-cloud-bridge.example.workers.dev/"
+            )
+        )
+        assertEquals(
+            "https://router-control-cloud-bridge.example.workers.dev",
+            SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(
+                "HTTP://router-control-cloud-bridge.example.workers.dev///"
+            )
+        )
+        assertEquals(
+            "https://router-control-cloud-bridge.example.workers.dev",
+            SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(
+                "router-control-cloud-bridge.example.workers.dev"
+            )
+        )
+        assertEquals(
+            "http://192.168.1.50:8787",
+            SmartHomeCapabilityResolver.normalizeCloudBridgeUrl("http://192.168.1.50:8787/")
+        )
+        assertEquals(
+            "http://localhost:8787",
+            SmartHomeCapabilityResolver.normalizeCloudBridgeUrl("http://localhost:8787")
+        )
+        assertEquals("", SmartHomeCapabilityResolver.normalizeCloudBridgeUrl("   "))
+
+        val upgradedPair = RelayPairingPayload.parse(
+            "routercontrol://pair?b=http%3A%2F%2Fmy.workers.dev%2F&h=h_1&t=ABCD1234&n=Hub"
+        )
+        assertNotNull(upgradedPair)
+        assertEquals("https://my.workers.dev", upgradedPair!!.bridgeUrl)
+    }
+
+    @Test
     fun guestWifiClient_isGuestWifiAndDeduplicatorPreservesTag() {
         val plain = com.routercontrol.app.domain.model.ClientDevice(
             mac = "AA:BB:CC:11:22:33",

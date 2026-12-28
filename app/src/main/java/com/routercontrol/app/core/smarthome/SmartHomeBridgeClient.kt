@@ -142,14 +142,8 @@ class SmartHomeBridgeClient {
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
-    private fun normalizeBaseUrl(rawUrl: String): String {
-        val trimmed = rawUrl.trim().trimEnd('/')
-        return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
+    private fun normalizeBaseUrl(rawUrl: String): String =
+        SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(rawUrl)
 
     suspend fun checkHealth(bridgeUrl: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {

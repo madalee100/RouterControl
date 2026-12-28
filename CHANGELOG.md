@@ -5,6 +5,15 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.2] - 2026-12-28 — Enforce HTTPS on Cloud Bridge & Voice Setup URLs
+
+### Fixed
+- **Automatic `http://` → `https://` Cloud Bridge URL Upgrade (`SmartHomeProtocol`, `SmartHomeBridgeClient`, `RouterControlRepository`, `SmartHomeScreen`):**
+  - Added `SmartHomeCapabilityResolver.normalizeCloudBridgeUrl()` to enforce `https://` on all remote Cloud Bridge hosts (e.g. `*.workers.dev`) while preserving `http://` only for local dev addresses (`localhost`, `127.0.0.1`, LAN IPs).
+  - Automatically migrates and persists any previously saved `http://` Worker URL in DataStore to `https://` so **Google Home Fulfillment URL**, **Authorization URL**, **Token URL**, **Alexa Endpoint**, **pairing QR links**, and WebSocket connections (`wss://`) always copy and connect securely over HTTPS.
+- **1-Tap `OAuth Client Secret` Generator (`SmartHomeScreen`):**
+  - Added a local `SecureRandom` 32-character **Client Secret** row with **Copy** and **Generate** buttons right below **OAuth Client ID** (`router-control-google`).
+
 ## [1.7.1] - 2026-12-28 — Guided 1-Tap Smart Home Setup (Google Home & Alexa)
 
 ### Improved

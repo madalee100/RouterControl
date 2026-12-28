@@ -145,6 +145,7 @@ fun SmartHomeScreen(
     var pairingInput by remember { mutableStateOf("") }
     var lastCopiedKey by remember { mutableStateOf<String?>(null) }
     var showCapabilities by remember { mutableStateOf(false) }
+    var generatedClientSecret by remember { mutableStateOf(generateOAuthClientSecret()) }
 
     LaunchedEffect(lastCopiedKey) {
         if (lastCopiedKey != null) {
@@ -155,7 +156,7 @@ fun SmartHomeScreen(
 
     val normalizedBridgeUrl = remember(state.bridgeUrl, bridgeUrlInput) {
         val raw = state.bridgeUrl.ifBlank { bridgeUrlInput }.trim()
-        if (raw.isBlank()) "" else raw.trimEnd('/')
+        com.routercontrol.app.core.smarthome.SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(raw)
     }
 
     val parsedPairing = remember(state.pairingQrPayload) {
@@ -586,10 +587,10 @@ fun SmartHomeScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 CopyableFieldRow(
                     label = if (isArabic) "Worker URL" else "Worker URL",
-                    value = state.bridgeUrl,
+                    value = normalizedBridgeUrl,
                     copied = lastCopiedKey == "bridge_url",
                     isArabic = isArabic,
-                    onCopy = { copyWithFeedback("bridge_url", "Worker URL", state.bridgeUrl) }
+                    onCopy = { copyWithFeedback("bridge_url", "Worker URL", normalizedBridgeUrl) }
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -895,6 +896,20 @@ fun SmartHomeScreen(
                             onCopy = { copyWithFeedback("g_client", "Client ID", DEFAULT_GOOGLE_CLIENT_ID) }
                         )
                         CopyableFieldRow(
+                            label = "OAuth Client Secret",
+                            value = generatedClientSecret,
+                            copied = lastCopiedKey == "g_secret",
+                            isArabic = isArabic,
+                            onCopy = { copyWithFeedback("g_secret", "Client Secret", generatedClientSecret) }
+                        )
+                        CalmSoftButton(
+                            text = if (isArabic) "توليد Client Secret جديد (Generate)" else "Generate New Client Secret",
+                            tone = p.purple,
+                            icon = Lucide.RefreshCw,
+                            onClick = { generatedClientSecret = generateOAuthClientSecret() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        CopyableFieldRow(
                             label = if (isArabic) "Privacy Policy URL (لو طلبها)" else "Privacy Policy URL (if asked)",
                             value = REPO_PRIVACY_URL,
                             copied = lastCopiedKey == "g_privacy",
@@ -903,9 +918,9 @@ fun SmartHomeScreen(
                         )
                         Text(
                             text = if (isArabic) {
-                                "• Client Secret: اكتب أي كلمة سر طويلة عشوائية.\n• App Icon: أي صورة مربعة PNG (144×144+).\n• سيب App Flip مقفول → دوس Save ثم Test."
+                                "• App Icon: أي صورة مربعة PNG (144×144+).\n• سيب App Flip مقفول → دوس Save ثم Test."
                             } else {
-                                "• Client Secret: any long random string.\n• App Icon: any square PNG (144×144+).\n• Leave App Flip off → tap Save, then Test."
+                                "• App Icon: any square PNG (144×144+).\n• Leave App Flip off → tap Save, then Test."
                             },
                             fontSize = 11.5.sp,
                             lineHeight = 17.sp,
@@ -1556,4 +1571,12 @@ private fun openUrl(context: Context, url: String) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+private fun generateOAuthClientSecret(length: Int = 32): String {
+    val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    val rng = java.security.SecureRandom()
+    return buildString(length) {
+        repeat(length) { append(alphabet[rng.nextInt(alphabet.length)]) }
+    }
 }

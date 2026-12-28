@@ -99,7 +99,8 @@ data class RelayPairingPayload(
 ) {
     fun toUriString(): String {
         val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
-        return "routercontrol://pair?b=${enc(bridgeUrl.trimEnd('/'))}&h=${enc(homeId)}&t=${enc(pairingToken)}&n=${enc(hubName)}"
+        val normalized = SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(bridgeUrl)
+        return "routercontrol://pair?b=${enc(normalized)}&h=${enc(homeId)}&t=${enc(pairingToken)}&n=${enc(hubName)}"
     }
 
     companion object {
@@ -112,6 +113,7 @@ data class RelayPairingPayload(
                 return runCatching { json.decodeFromString<RelayPairingPayload>(trimmed) }
                     .getOrNull()
                     ?.takeIf { it.bridgeUrl.isNotBlank() && it.homeId.isNotBlank() && it.pairingToken.isNotBlank() }
+                    ?.let { it.copy(bridgeUrl = SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(it.bridgeUrl)) }
             }
             if (trimmed.startsWith("routercontrol://pair", ignoreCase = true)) {
                 val query = trimmed.substringAfter("?", "")
@@ -122,7 +124,7 @@ data class RelayPairingPayload(
                     else URLDecoder.decode(pair.substring(0, idx), "UTF-8") to
                         URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
                 }.toMap()
-                val b = params["b"].orEmpty().trimEnd('/')
+                val b = SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(params["b"].orEmpty())
                 val h = params["h"].orEmpty()
                 val t = params["t"].orEmpty()
                 val n = params["n"].orEmpty().ifBlank { "Home Hub" }
@@ -276,6 +278,31 @@ object SmartHomeCapabilityResolver {
         canReadConnectedDevices = hardware.canReadConnectedDevices,
         canQueryLiveGuestStatus = hardware.canQueryLiveGuestStatus
     )
+
+    /**
+     * Normalizes a Cloud Bridge base URL: trims trailing slashes, adds `https://` when omitted,
+     * and automatically upgrades `http://` to `https://` for all non-local hosts (e.g. `workers.dev`)
+     * so Google Home, Alexa, and WebSocket (`wss://`) always receive secure HTTPS endpoints.
+     */
+    fun normalizeCloudBridgeUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        return when {
+            trimmed.startsWith("https://", ignoreCase = true) ->
+                "https://" + trimmed.substring(8).trimEnd('/')
+            trimmed.startsWith("http://", ignoreCase = true) -> {
+                val rest = trimmed.substring(7).trimEnd('/')
+                val host = rest.substringBefore('/').substringBefore(':').lowercase()
+                val isLocalDevHost = host == "localhost" ||
+                    host == "127.0.0.1" ||
+                    host.startsWith("10.") ||
+                    host.startsWith("192.168.") ||
+                    Regex("^172\\.(1[6-9]|2\\d|3[0-1])\\.").containsMatchIn(host)
+                if (isLocalDevHost) "http://$rest" else "https://$rest"
+            }
+            else -> "https://$trimmed"
+        }
+    }
 
     fun encodeEnvelope(envelope: CloudRelayEnvelope): String = protocolJson.encodeToString(envelope)
 

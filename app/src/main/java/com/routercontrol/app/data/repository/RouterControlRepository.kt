@@ -2589,7 +2589,11 @@ class RouterControlRepository(
         val savedRole = runCatching {
             SmartHomeDeviceRole.valueOf(prefs[KEY_SH_ROLE] ?: SmartHomeDeviceRole.CONTROLLER.name)
         }.getOrDefault(SmartHomeDeviceRole.CONTROLLER)
-        val bridgeUrl = prefs[KEY_SH_BRIDGE_URL].orEmpty()
+        val rawBridgeUrl = prefs[KEY_SH_BRIDGE_URL].orEmpty()
+        val bridgeUrl = SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(rawBridgeUrl)
+        if (bridgeUrl.isNotBlank() && bridgeUrl != rawBridgeUrl) {
+            context.appPrefs.edit { it[KEY_SH_BRIDGE_URL] = bridgeUrl }
+        }
         val homeId = prefs[KEY_SH_HOME_ID].orEmpty()
         val encToken = prefs[KEY_SH_ENC_DEVICE_TOKEN].orEmpty()
         cachedEncryptedSmartHomeToken = encToken
@@ -2768,7 +2772,7 @@ class RouterControlRepository(
     }
 
     suspend fun bootstrapCloudHome(bridgeUrlInput: String, role: SmartHomeDeviceRole): Result<String> {
-        val cleanUrl = bridgeUrlInput.trim().trimEnd('/')
+        val cleanUrl = SmartHomeCapabilityResolver.normalizeCloudBridgeUrl(bridgeUrlInput)
         if (cleanUrl.isBlank()) return Result.failure(IllegalArgumentException("Bridge URL is required"))
         val health = smartHomeBridgeClient.checkHealth(cleanUrl)
         if (health.isFailure || health.getOrDefault(false).not()) {
