@@ -22,6 +22,12 @@ data class DriverActionResult(
     val fallbackRequired: Boolean = false
 )
 
+data class GuestWifiRouterStatus(
+    val enabled: Boolean,
+    val ssid: String = "",
+    val password: String = ""
+)
+
 /**
  * Unified Router & Access Point Driver Contract.
  * Every vendor implementation declares exact capabilities so the UI and
@@ -44,6 +50,7 @@ interface RouterDriver {
     suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot
     suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot
     suspend fun setWifiEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult
+    suspend fun getGuestWifiStatus(credentials: RouterCredentials): GuestWifiRouterStatus? = null
     suspend fun setGuestWifi(
         credentials: RouterCredentials,
         enabled: Boolean,

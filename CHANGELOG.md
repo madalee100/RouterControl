@@ -5,6 +5,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.3] - 2026-12-28 — Live Guest Wi-Fi Status Sync & Huawei ONT Session Reuse Fix
+
+### Fixed
+- **Huawei ONT Session Reuse (`WeHuaweiDriver`):**
+  - Added `hasActiveOntSession()` probe before calling `login.cgi` so `loginOnt()` reuses the already-authenticated session cookie instead of attempting a duplicate admin login (which Huawei ONTs reject with HTTP 200 / lockout errors).
+  - Prevented plain-text password retries when the router indicates an active/locked admin session.
+- **Live Guest Wi-Fi State Sync (`RouterDriver`, `WeHuaweiDriver`, `RouterControlRepository`, `GuestWifiScreen`):**
+  - Added `getGuestWifiStatus()` to read live Guest SSID ON/OFF status directly from `WlanBasic.asp?2G` during refresh and whenever opening the Guest Wi-Fi screen, ensuring the **Turn Off Guest Wi-Fi** button and QR code always match the router's actual state.
+  - Added retry backoff (`loadCurrentRadiosWithRetry`) after WLAN writes to tolerate the brief 1–2 second 2.4 GHz radio re-association on Huawei HG8145V5.
+
 ## [1.6.2] - 2026-12-28 — Simplified Guest Wi-Fi ON/OFF & Huawei ONT `addcfg.cgi` Protocol Fix
 
 ### Fixed & Changed

@@ -631,6 +631,7 @@ private fun RouterControlRootScaffold(
                                 guestState = guestWifi,
                                 guestManager = repo.guestWifiManager,
                                 isUpdating = isTogglingGuestWifi,
+                                onRefreshGuest = { scope.launch(Dispatchers.IO) { repo.syncGuestWifiFromRouter() } },
                                 onStartGuest = { ssid, pass, iso ->
                                     scope.launch { repo.startGuestWifi(ssid, pass, 0, iso, 0) }
                                 },

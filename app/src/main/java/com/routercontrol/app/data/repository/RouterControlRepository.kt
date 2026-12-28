@@ -789,6 +789,23 @@ class RouterControlRepository(
         val config = driver.getRouterConfig(creds)
         _routerConfig.value = config
 
+        // Sync actual Guest Wi-Fi ON/OFF status from router so Turn Off / QR always matches live router state
+        runCatching {
+            driver.getGuestWifiStatus(creds)?.let { live ->
+                val cur = _guestWifi.value
+                val synced = cur.copy(
+                    isEnabled = live.enabled,
+                    ssid = live.ssid.ifBlank { cur.ssid },
+                    password = live.password.ifBlank { cur.password },
+                    expiresAtMillis = if (live.enabled) cur.expiresAtMillis else 0L
+                )
+                if (synced != cur) {
+                    _guestWifi.value = synced
+                    persistGuestWifiState(synced)
+                }
+            }
+        }
+
         // Sync Monthly Quota from router WAN byte counters & auto-reset if renewal date passed
         runCatching {
             val prevPct = _quota.value.usagePercent
@@ -1783,6 +1800,27 @@ class RouterControlRepository(
     // =========================================================================
     // Guest Wi-Fi (Turn ON / Turn OFF + Client Isolation + QR)
     // =========================================================================
+    suspend fun syncGuestWifiFromRouter() {
+        runCatching {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) return
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            driver.getGuestWifiStatus(creds)?.let { live ->
+                val cur = _guestWifi.value
+                val synced = cur.copy(
+                    isEnabled = live.enabled,
+                    ssid = live.ssid.ifBlank { cur.ssid },
+                    password = live.password.ifBlank { cur.password },
+                    expiresAtMillis = if (live.enabled) cur.expiresAtMillis else 0L
+                )
+                if (synced != cur) {
+                    _guestWifi.value = synced
+                    persistGuestWifiState(synced)
+                }
+            }
+        }
+    }
+
     suspend fun startGuestWifi(
         ssid: String,
         password: String,
@@ -1831,9 +1869,11 @@ class RouterControlRepository(
                 )
                 postBanner(res.message.ifBlank { "Guest Wi-Fi '${state.ssid}' ON" })
             } else if (res.fallbackRequired) {
-                // Save chosen Guest Wi-Fi config & QR locally so user can copy/scan after toggling on router
-                persistGuestWifiState(state.copy(isEnabled = false, expiresAtMillis = 0L))
-                _guestWifi.value = state.copy(isEnabled = false, expiresAtMillis = 0L)
+                // Keep live enabled state if already ON while saving chosen SSID/password locally
+                val wasEnabled = _guestWifi.value.isEnabled
+                val saved = state.copy(isEnabled = wasEnabled, expiresAtMillis = if (wasEnabled) _guestWifi.value.expiresAtMillis else 0L)
+                persistGuestWifiState(saved)
+                _guestWifi.value = saved
                 openRouterAdminWebView(
                     titleEn = "Guest Wi-Fi Setup (${state.ssid})",
                     titleAr = "إعداد شبكة الضيوف (${state.ssid})",

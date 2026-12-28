@@ -96,10 +96,14 @@ fun GuestWifiScreen(
     guestState: GuestWifiState,
     guestManager: TimedGuestWifiManager,
     isUpdating: Boolean = false,
+    onRefreshGuest: () -> Unit = {},
     onStartGuest: (String, String, Boolean) -> Unit,
     onDisableGuest: () -> Unit,
     onBack: () -> Unit
 ) {
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        onRefreshGuest()
+    }
     val p = calm()
     var ssid by remember(guestState.ssid) { mutableStateOf(guestState.ssid) }
     var password by remember(guestState.password) { mutableStateOf(guestState.password) }
