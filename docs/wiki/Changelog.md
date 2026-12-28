@@ -7,6 +7,18 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.6] - 2026-12-28 — Redesigned Guest Wi-Fi UI & Complex Password Generator
+
+### Added & Improved
+- **Professional Guest Wi-Fi Screen Redesign (`GuestWifiScreen`, `NetworkScreen`):**
+  - Added a Hero Status card with animated active/inactive border & icon tones, live status pills (`Active`, `2.4 GHz`, `WPA2-AES`, `Isolated`), and an instant 1-tap Master Switch with inline progress feedback while applying changes to the router.
+  - Made the **Turn Off Guest Wi-Fi** button and the white-framed QR Code card strictly appear only when Guest Wi-Fi is active (with smooth expand/collapse animations) — no longer shown when Guest Wi-Fi is OFF.
+  - Added a quick credentials strip with show/hide password toggle, **Copy Password** (with confirmation state), and native **Share** intent for WhatsApp/messaging.
+  - Upgraded **Client Isolation** from a plain checkbox to a dedicated rounded toggle tile and added smart dirty-state tracking (`Turn On Guest Wi-Fi` / `Update Guest Wi-Fi` / `Up to date`) on the primary button.
+  - Synced `NetworkScreen`'s Guest Wi-Fi card with matching active green tones, live SSID display, and double-tap protection while updating.
+- **Complex WPA2 Password Generator & Live Strength Indicator (`TimedGuestWifiManager`, `GuestWifiScreen`):**
+  - Added `generateStrongPassword()` using `SecureRandom` to generate router- and QR-safe 14-character complex WPA2 passwords containing uppercase, lowercase, digits, and symbols (`@#$!*-_?`), paired with a live **Weak / Medium / Strong** strength pill and a 1-tap **Generate strong password** button.
+
 ## [1.6.5] - 2026-12-28 — Explicit Huawei ONT Session Cookie Client & `HTTP 403` Fix
 
 ### Fixed

@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.5` (Build `25` • Released `2026-12-28 — Explicit Huawei ONT Session Cookie Client & `HTTP 403` Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.6` (Build `26` • Released `2026-12-28 — Redesigned Guest Wi-Fi UI & Complex Password Generator`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.5`:**
-> - **Huawei ONT `HTTP 403` (`off=h403`) Root Cause (`WeHuaweiDriver`, `RouterHttpClientFactory`):**
-> - Replaced `CookieJar`-managed ONT cookies with a dedicated `ontClient` (`CookieJar.NO_COOKIES`) and explicit synchronized `ontSessionCookie` interceptor so unauthenticated/403 responses or concurrent refreshes can never corrupt the `sid=` cookie or overwrite `login.cgi`'s `Cookie=body:english:id=-1` header.
-> - Removed the false-positive `GetRandToken.asp` check from `hasActiveOntSession()` (which returned a token even when unauthenticated, causing `loginOnt()` to skip `login.cgi` and triggering `HTTP 403` on every `set.cgi`/`del.cgi` call); active sessions are now strictly verified against `WlanBasic.asp?2G` with an authenticated `hwonttoken`.
-> - Added `fetchOntPageTokenAuthenticated()` + automatic single-retry re-login on `403`, prioritized `WlanBasic.asp?2G` before legacy `WlanGuestWifi.asp`, omitted `Origin` header on ONT CGI writes, and reported full per-step diagnostics (`r, unh, pdel, del, s5, sx`).
+> **What's New in `v1.6.6`:**
+> - **Professional Guest Wi-Fi Screen Redesign (`GuestWifiScreen`, `NetworkScreen`):**
+> - Added a Hero Status card with animated active/inactive border & icon tones, live status pills (`Active`, `2.4 GHz`, `WPA2-AES`, `Isolated`), and an instant 1-tap Master Switch with inline progress feedback while applying changes to the router.
+> - Made the **Turn Off Guest Wi-Fi** button and the white-framed QR Code card strictly appear only when Guest Wi-Fi is active (with smooth expand/collapse animations) — no longer shown when Guest Wi-Fi is OFF.
+> - Added a quick credentials strip with show/hide password toggle, **Copy Password** (with confirmation state), and native **Share** intent for WhatsApp/messaging.
 <!-- AUTO-SYNC:END -->
 
 ---
