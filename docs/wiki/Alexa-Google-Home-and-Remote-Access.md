@@ -7,9 +7,16 @@ Router Control uses an **opt-in Cloud-to-Cloud Smart Home architecture** designe
 - **Primary Phone → Controller Role (Default):** Runs **zero** background services, **zero** WebSockets, and **zero** Wi-Fi locks. Use it to choose which dedicated home device acts as your **Active Relay**, monitor relay battery/temperature, customize exposed router features, and link Google Home or Amazon Alexa.
 - **Dedicated Old Phone (e.g., Redmi Note 7) → Home Relay Hub (24/7):** Keeps an encrypted outbound WebSocket (`wss://`) to your Cloudflare Workers bridge with **zero open router ports** (100% CGNAT-safe for WE / Telecom Egypt and all ISPs). Your router admin password stays encrypted locally inside Android Keystore and **never leaves your home LAN**.
 - **Official Device Schemas & Honest Capabilities:**
-  - **Google Home:** Exposes your router as an official `action.devices.types.ROUTER` with `NetworkControl` (Guest Wi-Fi ON/OFF, Family Shield profile, connected device count, Speed Test) and `Reboot` (with optional voice confirmation protection) — plus **Android App Flip** one-tap account linking.
+  - **Google Home:** Exposes your router as an official `action.devices.types.ROUTER` (`NetworkControl` + `Reboot` with voice confirmation protection) **plus visible clickable `SWITCH` tiles** in the Google Home app for **`Guest Wi-Fi`** (`guest-wifi`) and momentary **`Restart Router`** (`router-reboot`) — because Google Home renders no touch controls for `ROUTER` `NetworkControl`/`Reboot` traits alone. Supports **Android App Flip** one-tap account linking.
   - **Amazon Alexa:** Exposes an official `ROUTER` device via Smart Home Skill v3 (`Alexa.ToggleController`, `Alexa.ModeController`, `Alexa.EndpointHealth`, and `Router Restart` scene trigger) — plus **App-to-App Account Linking**.
   - Only controls natively supported by your active router driver are advertised (for example, Huawei `HG8145V5` ONT exposes Reboot, Guest Wi-Fi, Family Shield DNS, and Speed Test without advertising unsupported main-Wi-Fi kill switches or stub QoS).
+
+> **Personal Use & Safety Tips (Google Home):**
+> - **No company profile required** for personal use / testing — keep the integration in `DRAFT` (`[test] Router Control`).
+> - **Every user deploys their own bridge:** No personal Cloudflare URLs, Google Home project IDs, or OAuth secrets are included in the repository.
+> - **Re-sync after Worker updates:** Say *"Hey Google, sync my devices"* (or unlink/relink `[test] Router Control`) to load new tiles.
+> - **Avoid *"turn on all switches"*** when `Restart Router` is exposed as a `SWITCH` (and note `rebootPin` configured in the app is still enforced).
+> - **Test Suite note:** Because `willReportState` is `false` (no GCP service-account secret required), live controls work immediately while Google's automated Test Suite skips `NetworkControl`/`Reboot` schema tests and fails `OnlineOffline`.
 
 ### Quick Setup
 

@@ -17,3 +17,5 @@ new_sqlite_classes = ["HomeRelayHubDO"]
 ALLOWED_OAUTH_CLIENTS = ""
 # Optional: your public worker origin, e.g. "https://router-control-cloud-bridge.<subdomain>.workers.dev"
 PUBLIC_BASE_URL = ""
+# Optional: set to "false" after creating your own home to block strangers from creating new homes on your Worker.
+ALLOW_HOME_CREATION = "true"

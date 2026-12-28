@@ -5,6 +5,25 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.1] - 2026-12-28 — Google Home Touch Tiles, Privacy Scrub & Setup Guide
+
+### Added
+- **Visible Google Home App Tiles (`cloud-bridge/src/worker.js`, `cloud-bridge/test/worker.test.mjs`):**
+  - Added two virtual `action.devices.types.SWITCH` (`OnOff`) devices alongside the voice-first `main-router` (`action.devices.types.ROUTER`):
+    - **`Guest Wi-Fi` (`guest-wifi`):** Real ON/OFF toggle tile reflecting live `guestWifiEnabled` state (added only when `canManageGuestWifi` is `true`).
+    - **`Restart Router` (`router-reboot`):** Momentary push-button tile that triggers `REBOOT` when toggled ON (still enforcing `rebootPin` if set) and resets to `OFF` immediately (added only when `canReboot` is `true`).
+  - Updated `QUERY` and per-device `EXECUTE` handling so mixed-device commands dispatch safely, while keeping `ackNeeded` voice confirmation on `main-router` `action.devices.commands.Reboot`.
+- **Google Home Troubleshooting & Self-Hosting Docs (`cloud-bridge/README.md`, `docs/wiki/Alexa-Google-Home-and-Remote-Access.md`):**
+  - Documented Windows `npx.cmd wrangler` usage, Dashboard Quick Edit notes (`HOME_HUB` / `HomeRelayHubDO`), optional `Company profile` for personal `DRAFT` testing, `Unlinked Action` fix, `willReportState: false` Test Suite behavior, `"sync my devices"` refresh step, and the *"turn on all switches"* safety tip.
+
+### Fixed & Security
+- **Private Worker Lock (`ALLOW_HOME_CREATION`) (`cloud-bridge/src/worker.js`, `wrangler.toml`, `worker.test.mjs`):**
+  - Added optional `ALLOW_HOME_CREATION` environment variable (defaults to `"true"` for new self-hosters; setting it to `"false"` on Cloudflare returns `403 home_creation_disabled` on `POST /api/homes/create` so strangers cannot create homes on a private Worker while existing homes continue working normally).
+- **Removed Personal Cloudflare Subdomain From Unit Test (`SmartHomeCloudBridgeTest.kt`):**
+  - Replaced hardcoded personal `workers.dev` test fixtures with `router-control-cloud-bridge.example.workers.dev`.
+- **Hardened `.gitignore`:**
+  - Ignored `.dev.vars`, `.dev.vars.*`, and `.wrangler/` so local Cloudflare Wrangler secrets/caches are never committed.
+
 ## [1.8.0] - 2026-12-28 — Calm Home UI/UX Overhaul, Animations, Custom Device Icons & Full i18n
 
 ### Added

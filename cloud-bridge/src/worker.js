@@ -520,30 +520,95 @@ export class HomeRelayHubDO {
       networkProfiles
     };
 
+    const devices = [
+      {
+        id: 'main-router',
+        type: 'action.devices.types.ROUTER',
+        traits,
+        name: {
+          defaultNames: [routerModel],
+          name: 'Home Router',
+          nicknames: ['Router', 'Wi-Fi Router', routerModel]
+        },
+        willReportState: false,
+        roomHint: 'Network',
+        attributes,
+        deviceInfo: {
+          manufacturer: 'Router Control',
+          model: routerModel,
+          hwVersion: active?.driverType || 'GENERIC',
+          swVersion: '2.0.0'
+        }
+      }
+    ];
+
+    if (caps.canManageGuestWifi) {
+      devices.push({
+        id: 'guest-wifi',
+        type: 'action.devices.types.SWITCH',
+        traits: ['action.devices.traits.OnOff'],
+        name: {
+          defaultNames: ['Guest Wi-Fi'],
+          name: 'Guest Wi-Fi',
+          nicknames: ['Guest WiFi', 'Guest Network']
+        },
+        willReportState: false,
+        roomHint: 'Network',
+        deviceInfo: {
+          manufacturer: 'Router Control',
+          model: routerModel,
+          hwVersion: active?.driverType || 'GENERIC',
+          swVersion: '2.0.0'
+        }
+      });
+    }
+
+    if (caps.canReboot) {
+      devices.push({
+        id: 'router-reboot',
+        type: 'action.devices.types.SWITCH',
+        traits: ['action.devices.traits.OnOff'],
+        name: {
+          defaultNames: ['Restart Router'],
+          name: 'Restart Router',
+          nicknames: ['Reboot Router', 'Router Restart', 'Restart Wi-Fi']
+        },
+        willReportState: false,
+        roomHint: 'Network',
+        deviceInfo: {
+          manufacturer: 'Router Control',
+          model: routerModel,
+          hwVersion: active?.driverType || 'GENERIC',
+          swVersion: '2.0.0'
+        }
+      });
+    }
+
     return {
       agentUserId: homeId,
-      devices: [
-        {
-          id: 'main-router',
-          type: 'action.devices.types.ROUTER',
-          traits,
-          name: {
-            defaultNames: [routerModel],
-            name: 'Home Router',
-            nicknames: ['Router', 'Wi-Fi Router', routerModel]
-          },
-          willReportState: false,
-          roomHint: 'Network',
-          attributes,
-          deviceInfo: {
-            manufacturer: 'Router Control',
-            model: routerModel,
-            hwVersion: active?.driverType || 'GENERIC',
-            swVersion: '2.0.0'
-          }
-        }
-      ]
+      devices
     };
+  }
+
+  buildGoogleVirtualSwitchState(deviceId, liveState, isOnline) {
+    if (!isOnline) {
+      return { status: 'OFFLINE', online: false };
+    }
+    if (deviceId === 'guest-wifi') {
+      return {
+        status: 'SUCCESS',
+        online: true,
+        on: Boolean(liveState.guestWifiEnabled)
+      };
+    }
+    if (deviceId === 'router-reboot') {
+      return {
+        status: 'SUCCESS',
+        online: true,
+        on: false
+      };
+    }
+    return null;
   }
 
   buildGoogleDeviceState(liveState, caps, isOnline) {
@@ -626,7 +691,8 @@ export class HomeRelayHubDO {
       }
       const devices = {};
       for (const d of (input.payload?.devices || [{ id: 'main-router' }])) {
-        devices[d.id] = this.buildGoogleDeviceState(liveState, active?.capabilities, isOnline);
+        const virtualState = this.buildGoogleVirtualSwitchState(d.id, liveState, isOnline);
+        devices[d.id] = virtualState || this.buildGoogleDeviceState(liveState, active?.capabilities, isOnline);
       }
       return jsonResponse({ requestId, payload: { devices } });
     }
@@ -638,12 +704,12 @@ export class HomeRelayHubDO {
       const results = [];
 
       for (const cmd of (input.payload?.commands || [])) {
-        const ids = (cmd.devices || []).map((d) => d.id);
         const exec = cmd.execution?.[0];
         if (!exec) continue;
 
+        const targetIds = (cmd.devices || []).map((d) => d.id);
         if (!active || !this.sockets.has(active.deviceId)) {
-          results.push({ ids, status: 'OFFLINE', errorCode: 'deviceOffline' });
+          results.push({ ids: targetIds, status: 'OFFLINE', errorCode: 'deviceOffline' });
           continue;
         }
 
@@ -651,79 +717,142 @@ export class HomeRelayHubDO {
         const params = exec.params || {};
         const challenge = exec.challenge || {};
 
-        let relayCmd = null;
-        if (commandName === 'action.devices.commands.Reboot') {
-          if (!caps.canReboot) {
-            results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
-            continue;
-          }
-          if (active.requireRebootConfirmation && !challenge.ack && !challenge.pin) {
-            results.push({
-              ids,
-              status: 'ERROR',
-              errorCode: 'challengeNeeded',
-              challengeNeeded: { type: 'ackNeeded' }
-            });
-            continue;
-          }
-          relayCmd = {
-            action: 'REBOOT',
-            source: 'google_home',
-            confirmed: Boolean(challenge.ack),
-            pin: challenge.pin || null
-          };
-        } else if (commandName === 'action.devices.commands.EnableDisableGuestNetwork') {
-          if (!caps.canManageGuestWifi) {
-            results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
-            continue;
-          }
-          relayCmd = { action: 'SET_GUEST_WIFI', source: 'google_home', enabled: Boolean(params.enable) };
-        } else if (commandName === 'action.devices.commands.EnableDisableNetworkProfile') {
-          const profileName = String(params.profile || '').toLowerCase();
-          if (profileName.includes('family') || profileName.includes('shield')) {
-            if (!caps.canToggleFamilyShield) {
+        for (const id of targetIds) {
+          const ids = [id];
+          if (id === 'guest-wifi') {
+            if (commandName !== 'action.devices.commands.OnOff') {
               results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
               continue;
             }
-            relayCmd = { action: 'SET_FAMILY_SHIELD', source: 'google_home', enabled: Boolean(params.enable) };
-          } else if (caps.canApplySmartModes) {
-            const modeMap = {
-              'game mode': 'GAME',
-              'streaming mode': 'STREAMING',
-              'downloading mode': 'DOWNLOADING',
-              'browsing mode': 'BROWSING'
+            if (!caps.canManageGuestWifi) {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            const res = await this.sendCommandToActiveRelay({
+              action: 'SET_GUEST_WIFI',
+              source: 'google_home',
+              enabled: Boolean(params.on)
+            });
+            if (res.ok) {
+              const stateSnapshot = res.state || (await this.loadLastState());
+              results.push({
+                ids,
+                status: 'SUCCESS',
+                states: { online: true, on: Boolean(stateSnapshot.guestWifiEnabled) }
+              });
+            } else if (res.errorCode === 'deviceOffline') {
+              results.push({ ids, status: 'OFFLINE', errorCode: 'deviceOffline' });
+            } else {
+              results.push({ ids, status: 'ERROR', errorCode: res.errorCode || 'transientError' });
+            }
+            continue;
+          }
+
+          if (id === 'router-reboot') {
+            if (commandName !== 'action.devices.commands.OnOff') {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            if (!caps.canReboot) {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            if (!params.on) {
+              results.push({ ids, status: 'SUCCESS', states: { online: true, on: false } });
+              continue;
+            }
+            const res = await this.sendCommandToActiveRelay({
+              action: 'REBOOT',
+              source: 'google_home',
+              confirmed: true,
+              pin: challenge.pin || null
+            });
+            if (res.ok) {
+              results.push({ ids, status: 'SUCCESS', states: { online: true, on: false } });
+            } else if (res.errorCode === 'deviceOffline') {
+              results.push({ ids, status: 'OFFLINE', errorCode: 'deviceOffline' });
+            } else if (res.errorCode === 'pinIncorrect') {
+              results.push({ ids, status: 'ERROR', errorCode: 'challengeNeeded', challengeNeeded: { type: 'challengeFailedPinNeeded' } });
+            } else {
+              results.push({ ids, status: 'ERROR', errorCode: res.errorCode || 'transientError' });
+            }
+            continue;
+          }
+
+          let relayCmd = null;
+          if (commandName === 'action.devices.commands.Reboot') {
+            if (!caps.canReboot) {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            if (active.requireRebootConfirmation && !challenge.ack && !challenge.pin) {
+              results.push({
+                ids,
+                status: 'ERROR',
+                errorCode: 'challengeNeeded',
+                challengeNeeded: { type: 'ackNeeded' }
+              });
+              continue;
+            }
+            relayCmd = {
+              action: 'REBOOT',
+              source: 'google_home',
+              confirmed: Boolean(challenge.ack),
+              pin: challenge.pin || null
             };
-            const targetMode = params.enable ? (modeMap[profileName] || 'NORMAL') : 'NORMAL';
-            relayCmd = { action: 'SET_SMART_MODE', source: 'google_home', mode: targetMode, enabled: Boolean(params.enable) };
+          } else if (commandName === 'action.devices.commands.EnableDisableGuestNetwork') {
+            if (!caps.canManageGuestWifi) {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            relayCmd = { action: 'SET_GUEST_WIFI', source: 'google_home', enabled: Boolean(params.enable) };
+          } else if (commandName === 'action.devices.commands.EnableDisableNetworkProfile') {
+            const profileName = String(params.profile || '').toLowerCase();
+            if (profileName.includes('family') || profileName.includes('shield')) {
+              if (!caps.canToggleFamilyShield) {
+                results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+                continue;
+              }
+              relayCmd = { action: 'SET_FAMILY_SHIELD', source: 'google_home', enabled: Boolean(params.enable) };
+            } else if (caps.canApplySmartModes) {
+              const modeMap = {
+                'game mode': 'GAME',
+                'streaming mode': 'STREAMING',
+                'downloading mode': 'DOWNLOADING',
+                'browsing mode': 'BROWSING'
+              };
+              const targetMode = params.enable ? (modeMap[profileName] || 'NORMAL') : 'NORMAL';
+              relayCmd = { action: 'SET_SMART_MODE', source: 'google_home', mode: targetMode, enabled: Boolean(params.enable) };
+            } else {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+          } else if (commandName === 'action.devices.commands.TestNetworkSpeed') {
+            relayCmd = { action: 'RUN_SPEED_TEST', source: 'google_home' };
+          } else if (commandName === 'action.devices.commands.OnOff') {
+            if (!caps.canToggleMainWifi) {
+              results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
+              continue;
+            }
+            relayCmd = { action: 'SET_MAIN_WIFI', source: 'google_home', enabled: Boolean(params.on) };
           } else {
             results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
             continue;
           }
-        } else if (commandName === 'action.devices.commands.TestNetworkSpeed') {
-          relayCmd = { action: 'RUN_SPEED_TEST', source: 'google_home' };
-        } else if (commandName === 'action.devices.commands.OnOff') {
-          if (!caps.canToggleMainWifi) {
-            results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
-            continue;
-          }
-          relayCmd = { action: 'SET_MAIN_WIFI', source: 'google_home', enabled: Boolean(params.on) };
-        } else {
-          results.push({ ids, status: 'ERROR', errorCode: 'functionNotSupported' });
-          continue;
-        }
 
-        const res = await this.sendCommandToActiveRelay(relayCmd);
-        if (res.ok) {
-          const stateSnapshot = res.state || (await this.loadLastState());
-          const states = this.buildGoogleDeviceState(stateSnapshot, caps, true);
-          delete states.status;
-          results.push({ ids, status: 'SUCCESS', states });
-        } else if (res.errorCode === 'deviceOffline') {
-          results.push({ ids, status: 'OFFLINE', errorCode: 'deviceOffline' });
-        } else if (res.errorCode === 'pinIncorrect') {
-          results.push({ ids, status: 'ERROR', errorCode: 'challengeNeeded', challengeNeeded: { type: 'challengeFailedPinNeeded' } });
-        } else {
-          results.push({ ids, status: 'ERROR', errorCode: res.errorCode || 'transientError' });
+          const res = await this.sendCommandToActiveRelay(relayCmd);
+          if (res.ok) {
+            const stateSnapshot = res.state || (await this.loadLastState());
+            const states = this.buildGoogleDeviceState(stateSnapshot, caps, true);
+            delete states.status;
+            results.push({ ids, status: 'SUCCESS', states });
+          } else if (res.errorCode === 'deviceOffline') {
+            results.push({ ids, status: 'OFFLINE', errorCode: 'deviceOffline' });
+          } else if (res.errorCode === 'pinIncorrect') {
+            results.push({ ids, status: 'ERROR', errorCode: 'challengeNeeded', challengeNeeded: { type: 'challengeFailedPinNeeded' } });
+          } else {
+            results.push({ ids, status: 'ERROR', errorCode: res.errorCode || 'transientError' });
+          }
         }
       }
 
@@ -1484,6 +1613,16 @@ export default {
 
     // --- Home & Multi-Relay Management API ---
     if (request.method === 'POST' && path === '/api/homes/create') {
+      const allowCreation = String(env?.ALLOW_HOME_CREATION ?? 'true').trim().toLowerCase();
+      if (allowCreation === 'false' || allowCreation === '0' || allowCreation === 'no') {
+        return jsonResponse(
+          {
+            error: 'home_creation_disabled',
+            message: 'New home creation is disabled on this private Cloud Bridge.'
+          },
+          403
+        );
+      }
       const body = await request.json().catch(() => ({}));
       const homeId = `h_${randomToken(8)}`;
       const stub = getHubStub(env, homeId);

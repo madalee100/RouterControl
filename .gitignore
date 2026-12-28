@@ -18,6 +18,9 @@ signing.properties
 secrets.properties
 .env
 .env.*
+.dev.vars
+.dev.vars.*
+.wrangler/
 google-services.json
 
 # Built application files

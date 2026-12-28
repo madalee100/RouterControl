@@ -17,14 +17,22 @@ Amazon Alexa (Smart Home v3 + ToggleController + App-to-App)
 
 ## 1. Deploy Free on Cloudflare Workers
 
+> **Privacy Note:** This repository contains **zero** personal Cloudflare account IDs, Worker URLs, Google Home project IDs, or OAuth secrets. Every user deploys their own Worker and enters their own credentials in the Google Home / Alexa consoles.
+
 ```bash
 cd cloud-bridge
 npx wrangler login
 npx wrangler deploy
 ```
 
+*(On Windows PowerShell where `npx.ps1` is blocked by execution policy, use `npx.cmd wrangler login` and `npx.cmd wrangler deploy` instead.)*
+
 Note your deployed Worker URL, e.g.:
 `https://router-control-cloud-bridge.<your-subdomain>.workers.dev`
+
+Optionally restrict `ALLOWED_OAUTH_CLIENTS`, set `PUBLIC_BASE_URL`, and — **after creating your own home** — set `ALLOW_HOME_CREATION = "false"` under `wrangler.toml` `[vars]` (or in the Cloudflare Dashboard under **Settings → Variables and secrets**) so no one else can create new homes on your private Worker while your existing home keeps working normally.
+
+*(If updating an already-deployed Worker via the Cloudflare Dashboard **Edit code** screen, paste `cloud-bridge/src/worker.js` into `worker.js` and keep the `HOME_HUB` → `HomeRelayHubDO` Durable Object binding and `export class HomeRelayHubDO` intact.)*
 
 ## 2. Set Up Your Dedicated Old Phone (e.g. Redmi Note 7) as the 24/7 Relay Hub
 
@@ -48,7 +56,12 @@ Note your deployed Worker URL, e.g.:
 
 ## 4. Link Google Home (`Works with Google` + App Flip)
 
-1. Open **Google Home Developer Console** → Create Project → **Cloud-to-cloud**:
+1. Open **Google Home Developer Console** → Create your own Project → **Cloud-to-cloud**:
+   - **Integration name:** `Router Control` (or your preferred name)
+   - **Device type:** `Router`
+   - **App icon:** Transparent PNG (`144 × 144px`)
+   - **OAuth Client ID:** Enter your own client ID (default helper value in the app is `router-control-google`)
+   - **Client secret:** Generate a strong secret using the **Generate** button in the app (never commit it)
    - **Fulfillment URL:** `https://<your-worker>.workers.dev/google/fulfillment`
    - **Authorization URL:** `https://<your-worker>.workers.dev/oauth/authorize`
    - **Token URL:** `https://<your-worker>.workers.dev/oauth/token`
@@ -56,7 +69,20 @@ Note your deployed Worker URL, e.g.:
      - **Application ID:** `com.routercontrol.app`
      - **Authorization Intent:** `com.routercontrol.app.ACTION_GOOGLE_APP_FLIP`
 2. Open **Google Home App** → **Devices → + Add → Works with Google → `[test] Router Control`**.
-3. Your router appears as a native **Router** device (`action.devices.types.ROUTER`) exposing only the real capabilities supported by your router (e.g. Reboot with voice confirmation, Guest Wi-Fi, Family Shield, Speed Test).
+3. Sign in with your **Home ID** and **Pairing Code** from the Router Control app.
+4. Your router exposes **honest capabilities** supported by your active router driver:
+   - **`Home Router` (`main-router`, `action.devices.types.ROUTER`):** Voice-first `NetworkControl` (Guest Wi-Fi, Family Shield, Speed Test) and `Reboot` (with voice `ackNeeded` confirmation when enabled).
+   - **`Guest Wi-Fi` (`guest-wifi`, `action.devices.types.SWITCH`):** Added automatically when `canManageGuestWifi` is `true` — gives a **visible ON/OFF toggle tile** directly in the Google Home app.
+   - **`Restart Router` (`router-reboot`, `action.devices.types.SWITCH`):** Added automatically when `canReboot` is `true` — gives a **visible momentary button tile** in the Google Home app. Tapping it ON triggers `REBOOT` immediately (still enforcing `rebootPin` if set in the app) and resets back to `OFF`.
+
+> **Important Google Home Tips & Troubleshooting:**
+> - **No company / legal entity needed for personal use:** Leave **Company profile** incomplete while using your integration in `DRAFT` (`[test] Router Control`). Google only requires it for public Certification/Launch.
+> - **Why did `Home Router` look empty?** Google Home's mobile UI renders **no touch buttons** for `ROUTER` with only `NetworkControl`/`Reboot` (those are voice-only traits). The virtual **`Guest Wi-Fi`** and **`Restart Router`** `SWITCH` tiles solve this with real clickable tiles.
+> - **Safety warning:** Avoid saying *"Hey Google, turn on all switches"* while `Restart Router` is exposed as a `SWITCH`, so you don't accidentally reboot your router.
+> - **After updating `worker.js`:** Say **"Hey Google, sync my devices"** (or unlink & relink `[test] Router Control`) so new tiles appear in the app.
+> - **Test Suite notes:**
+>   - **`Unlinked Action`:** Link `[test] Router Control` inside the Google Home app first (signed into the same Google account).
+>   - **`willReportState is set to false` / `OnlineOffline` failing:** The Worker currently uses `willReportState: false` so it requires **zero Google Cloud service-account secrets**. Live app toggles and voice commands work immediately, while the automated Certification Test Suite skips `NetworkControl`/`Reboot` schema tests and fails `OnlineOffline` until HomeGraph **Report State** is configured with your own GCP service-account secret.
 
 ## 5. Link Amazon Alexa (`Smart Home Skill v3`)
 
