@@ -1190,4 +1190,24 @@ class RouterControlEnginesTest {
         assertTrue(guest.enabled)
         assertEquals("2.4G", guest.band)
     }
+
+    @Test
+    fun huaweiOntWlanEntries_parsesSingleQuotedAndWifiVariants() {
+        val raw = """
+            var WlanArr = new Array(
+                new stWlanWifi('InternetGatewayDevice.LANDevice.1.WLANConfiguration.1','ath0','1','MainNet'),
+                new stWlanInfo('InternetGatewayDevice.LANDevice.1.WLANConfiguration.2','ath1','Home_Guest','1'),
+                new stWlanData("InternetGatewayDevice.LANDevice.1.WLANConfiguration.3","ath2","0","Old_Guest"),
+                null
+            );
+        """.trimIndent()
+        val entries = WeHuaweiDriver.parseHuaweiOntWlanEntries(raw)
+        assertEquals(3, entries.size)
+        assertEquals("MainNet", entries[0].ssid)
+        assertTrue(entries[0].enabled)
+        assertEquals("Home_Guest", entries[1].ssid)
+        assertTrue(entries[1].enabled)
+        assertEquals("Old_Guest", entries[2].ssid)
+        assertFalse(entries[2].enabled)
+    }
 }

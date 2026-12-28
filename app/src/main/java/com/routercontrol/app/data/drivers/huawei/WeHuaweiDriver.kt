@@ -875,65 +875,98 @@ class WeHuaweiDriver(
         val cfgActionNode = "InternetGatewayDevice.X_HW_DEBUG.WLANConfigAction"
         val wifiCoverNode = "InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanBasic"
 
-        if (!enabled) {
-            val targetOffSlots = existingRadios.filter { w ->
-                w.index !in setOf(1, 5) && w.index !in ispIndices &&
-                    (w.ssid.equals(ssid, ignoreCase = true) || w.ssid.contains("guest", ignoreCase = true) || w.index in 2..4)
-            }.ifEmpty {
-                val fallbackIdx = (2..4).firstOrNull { it !in ispIndices } ?: 2
-                listOf(
-                    OntWlanRadio(
-                        domain = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.$fallbackIdx",
-                        index = fallbackIdx,
-                        band = "2.4G",
-                        ifName = "ath${fallbackIdx - 1}",
-                        ssid = ssid.ifBlank { "Home_Guest" },
-                        enabled = true
-                    )
-                )
-            }
-
-            // Step 0: Clear X_HW_GuestNetwork=0 so any previously hidden guest SSID is visible/removable
-            var unhDiag = "skip"
-            for (slot in targetOffSlots) {
+        fun unhideGuestSlots(indices: List<Int>): String {
+            val parts = mutableListOf<String>()
+            for (idx in indices) {
+                val dom = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.$idx"
                 val r = postWlanCgi(
-                    cgiAction = "set.cgi?q=${slot.domain}.X_HW_AttachConf",
+                    cgiAction = "set.cgi?q=$dom.X_HW_AttachConf",
                     fields = listOf("q.X_HW_GuestNetwork" to "0"),
                     useRootCgi = true
                 )
-                unhDiag = r.diagTag
+                parts += "$idx:${r.diagTag}"
             }
+            return parts.joinToString("+").ifBlank { "skip" }
+        }
 
-            // Step 1: 2-step remove (ParallelDelSsid + del.cgi) — verified on WE HG8145V5
-            val delInstances = targetOffSlots.map { it.index.toString() }.joinToString(",")
-            val step1 = postWlanCgi(
-                cgiAction = "set.cgi?y=InternetGatewayDevice.X_HW_DEBUG.AMP.ParallelDelSsid",
-                fields = listOf("y.DeleteInstArray" to delInstances),
-                useRootCgi = true
-            )
-            val pdelDiag = step1.diagTag
-            val step2 = postWlanCgi(
-                cgiAction = "del.cgi?",
-                fields = targetOffSlots.map { it.domain to "" },
-                useRootCgi = true
-            )
-            val delDiag = step2.diagTag
-            if (step2.ok) {
-                val after = loadCurrentRadiosWithRetry()
-                val stillActive = after.any { r ->
-                    targetOffSlots.any { it.index == r.index } && r.enabled
+        fun tryDisableDedicatedGuestPage(): String {
+            for (guestPage in listOf("html/amp/wlanbasic/WlanGuestWifi.asp", "html/amp/wlanbasic/simplewificfg.asp")) {
+                val guestHtml = fetchOntPageAuthenticated(base, guestPage, credentials)
+                if (guestHtml.isBlank()) continue
+                val guestInfo = parseHuaweiOntGuestWifiPage(guestHtml)
+                if (!guestInfo.hasGuestSupport) continue
+                val gDomain = guestInfo.guestDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi.1" }
+                val wDomain = guestInfo.wlanDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.WLANConfiguration.${guestInfo.wlanIndex}" }
+                val tok = fetchOntPageTokenAuthenticated(base, guestPage, credentials)
+                if (tok.isBlank()) return "notok"
+                val r1 = postOntCgiDetailed(
+                    base = base,
+                    page = guestPage,
+                    cgiAction = "set.cgi?x=$gDomain&y=$wDomain",
+                    fields = listOf("x.Enable" to "0", "y.Enable" to "0"),
+                    token = tok,
+                    useRootCgi = true
+                )
+                if (r1.ok) return "ok"
+                val tok2 = fetchOntPageTokenAuthenticated(base, guestPage, credentials)
+                if (tok2.isBlank()) return r1.diagTag
+                val r2 = postOntCgiDetailed(
+                    base = base,
+                    page = guestPage,
+                    cgiAction = "set.cgi?x=$gDomain",
+                    fields = listOf("x.Enable" to "0"),
+                    token = tok2,
+                    useRootCgi = true
+                )
+                return r2.diagTag
+            }
+            return "skip"
+        }
+
+        if (!enabled) {
+            val detectedOffSlots = existingRadios.filter { w ->
+                w.index !in setOf(1, 5) && w.index !in ispIndices &&
+                    (w.ssid.equals(ssid, ignoreCase = true) || w.ssid.contains("guest", ignoreCase = true) || w.index in 2..4)
+            }
+            val candidateHiddenIndices = (2..4).filter { it !in ispIndices }
+
+            // Step 0: Clear X_HW_GuestNetwork=0 on visible guest slots (or hidden candidate slots 2..4)
+            val unhideIndices = if (detectedOffSlots.isNotEmpty()) {
+                detectedOffSlots.map { it.index }
+            } else {
+                candidateHiddenIndices
+            }
+            val unhDiag = unhideGuestSlots(unhideIndices)
+
+            // If no guest slot was visible initially, re-read after unhiding so we target real instances
+            val resolvedOffSlots = if (detectedOffSlots.isNotEmpty()) {
+                detectedOffSlots
+            } else {
+                val afterUnhide = loadCurrentRadios()
+                afterUnhide.filter { w ->
+                    w.index !in setOf(1, 5) && w.index !in ispIndices &&
+                        (w.ssid.equals(ssid, ignoreCase = true) || w.ssid.contains("guest", ignoreCase = true) || w.index in 2..4)
                 }
-                if (after.isEmpty() || !stillActive) {
-                    return@runCatching DriverActionResult(
-                        true,
-                        "Huawei ONT Guest Wi-Fi '${targetOffSlots.first().ssid}' turned OFF & removed"
+            }
+            val hadConfirmedSlot = resolvedOffSlots.isNotEmpty()
+            val targetOffSlots = resolvedOffSlots.ifEmpty {
+                candidateHiddenIndices.ifEmpty { listOf(2) }.map { idx ->
+                    OntWlanRadio(
+                        domain = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.$idx",
+                        index = idx,
+                        band = "2.4G",
+                        ifName = "ath${idx - 1}",
+                        ssid = ssid.ifBlank { "Home_Guest" },
+                        enabled = true
                     )
                 }
             }
 
-            // Step 2: Fallback — disable Enable=0 via 5-node set.cgi then root set.cgi
-            var set5Diag = "skip"
-            var setxDiag = "skip"
+            // Step 1: Turn radio OFF immediately (Enable=0 + hide SSID) via WifiCover/WLANConfigAction trigger
+            //         so Guest Wi-Fi stops broadcasting even if instance deletion is blocked by firmware.
+            val set5Parts = mutableListOf<String>()
+            val setxParts = mutableListOf<String>()
+            var anyDisableAccepted = false
             for (slot in targetOffSlots) {
                 val offPass = slot.password.ifBlank { password.ifBlank { "Guest2027!" } }
                 val res5 = postWlanCgi(
@@ -941,29 +974,62 @@ class WeHuaweiDriver(
                     fields = buildOntWlanSetFields(slot, enabled = false, ssid = slot.ssid.ifBlank { ssid }, password = offPass),
                     useRootCgi = true
                 )
-                set5Diag = res5.diagTag
+                set5Parts += "${slot.index}:${res5.diagTag}"
                 if (res5.ok) {
-                    val after = loadCurrentRadiosWithRetry()
-                    val updated = after.firstOrNull { it.index == slot.index }
-                    if (after.isEmpty() || updated == null || !updated.enabled) {
-                        return@runCatching DriverActionResult(true, "Huawei ONT Guest Wi-Fi '${slot.ssid}' turned OFF")
-                    }
+                    anyDisableAccepted = true
+                    continue
                 }
                 val resX = postWlanCgi(
                     cgiAction = "set.cgi?x=${slot.domain}",
-                    fields = listOf("x.Enable" to "0"),
+                    fields = listOf("x.Enable" to "0", "x.SSIDAdvertisementEnabled" to "0"),
                     useRootCgi = true
                 )
-                setxDiag = resX.diagTag
-                if (resX.ok) {
-                    val after = loadCurrentRadiosWithRetry()
-                    val updated = after.firstOrNull { it.index == slot.index }
-                    if (after.isEmpty() || updated == null || !updated.enabled) {
-                        return@runCatching DriverActionResult(true, "Huawei ONT Guest Wi-Fi '${slot.ssid}' turned OFF")
-                    }
-                }
+                setxParts += "${slot.index}:${resX.diagTag}"
+                if (resX.ok) anyDisableAccepted = true
             }
-            val offDiag = "r=${existingRadios.size},unh=$unhDiag,pdel=$pdelDiag,del=$delDiag,s5=$set5Diag,sx=$setxDiag"
+
+            // Step 2: Best-effort 2-step remove (ParallelDelSsid + del.cgi) — verified on WE HG8145V5
+            var anyDeleteAccepted = false
+            val pdelParts = mutableListOf<String>()
+            val delParts = mutableListOf<String>()
+            val deleteGroups = if (hadConfirmedSlot) listOf(targetOffSlots) else targetOffSlots.map { listOf(it) }
+            for (group in deleteGroups) {
+                val delInstances = group.joinToString(",") { it.index.toString() }
+                val step1 = postWlanCgi(
+                    cgiAction = "set.cgi?y=InternetGatewayDevice.X_HW_DEBUG.AMP.ParallelDelSsid",
+                    fields = listOf("y.DeleteInstArray" to delInstances),
+                    useRootCgi = true
+                )
+                pdelParts += "$delInstances:${step1.diagTag}"
+                val step2 = postWlanCgi(
+                    cgiAction = "del.cgi?",
+                    fields = group.map { it.domain to "" },
+                    useRootCgi = true
+                )
+                delParts += "$delInstances:${step2.diagTag}"
+                if (step1.ok && step2.ok) anyDeleteAccepted = true
+            }
+
+            // Step 3: Also disable dedicated X_HW_GuestWifi node if this firmware exposes it
+            val gwDiag = tryDisableDedicatedGuestPage()
+            val guestPageTurnedOff = gwDiag == "ok"
+
+            // Step 4: Verify honestly — never claim OFF unless the router actually confirmed removal/disable
+            val after = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 900L)
+            val stillActive = after.any { r ->
+                targetOffSlots.any { it.index == r.index } && r.enabled
+            }
+            val confirmedOff = !stillActive && (anyDisableAccepted || anyDeleteAccepted || guestPageTurnedOff)
+            if (confirmedOff) {
+                val label = targetOffSlots.first().ssid
+                val suffix = if (anyDeleteAccepted) "turned OFF & removed" else "turned OFF"
+                return@runCatching DriverActionResult(
+                    true,
+                    "Huawei ONT Guest Wi-Fi '$label' $suffix"
+                )
+            }
+
+            val offDiag = "r=${existingRadios.size},had=$hadConfirmedSlot,unh=$unhDiag,s5=${set5Parts.joinToString("+").ifBlank { "skip" }},sx=${setxParts.joinToString("+").ifBlank { "skip" }},pdel=${pdelParts.joinToString("+").ifBlank { "skip" }},del=${delParts.joinToString("+").ifBlank { "skip" }},gw=$gwDiag"
             return@runCatching DriverActionResult(
                 success = false,
                 message = "Could not disable Huawei ONT Guest Wi-Fi automatically ($offDiag) — opening router admin WebView",
@@ -971,8 +1037,19 @@ class WeHuaweiDriver(
             )
         }
 
-        // Enabling Guest Wi-Fi: create a secondary 2.4G SSID with addcfg.cgi if none exists yet
-        var lastAddDiag = "skip"
+        // Enabling Guest Wi-Fi: first unhide any hidden X_HW_GuestNetwork=1 slot in 2..4
+        var unhEnableDiag = "skip"
+        if (guestSlot == null) {
+            val hiddenCandidates = (2..4).filter { it !in ispIndices }
+            if (hiddenCandidates.isNotEmpty()) {
+                unhEnableDiag = unhideGuestSlots(hiddenCandidates)
+                val afterUnhide = loadCurrentRadios()
+                guestSlot = pickGuestSlot(afterUnhide)
+            }
+        }
+
+        // Create a secondary 2.4G SSID with addcfg.cgi / add.cgi only if none exists yet
+        val addDiags = mutableListOf<String>()
         val createdNewSlot = guestSlot == null
         if (guestSlot == null) {
             val addCfgFields = listOf(
@@ -985,8 +1062,7 @@ class WeHuaweiDriver(
                 "y.BeaconType" to "11i",
                 "y.IEEE11iAuthenticationMode" to "PSKAuthentication",
                 "y.IEEE11iEncryptionModes" to "AESEncryption",
-                "y.X_HW_GroupRekey" to "3600",
-                "y.IsolationEnable" to if (clientIsolation) "1" else "0"
+                "y.X_HW_GroupRekey" to "3600"
             )
             val addAttempts = listOf(
                 Triple("addcfg.cgi?y=InternetGatewayDevice.LANDevice.1.WLANConfiguration", addCfgFields, true),
@@ -1021,10 +1097,11 @@ class WeHuaweiDriver(
                     false
                 )
             )
-            for ((cgiAction, fields, rootCgi) in addAttempts) {
+            for ((idx, attempt) in addAttempts.withIndex()) {
+                val (cgiAction, fields, rootCgi) = attempt
                 val res = postWlanCgi(cgiAction, fields, useRootCgi = rootCgi)
-                lastAddDiag = res.diagTag
-                val refreshed = loadCurrentRadiosWithRetry()
+                addDiags += "a${idx + 1}=${res.diagTag}"
+                val refreshed = if (res.ok) loadCurrentRadiosWithRetry(attempts = 2, delayMs = 900L) else loadCurrentRadios()
                 guestSlot = refreshed.firstOrNull { w ->
                     w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.equals(ssid, ignoreCase = true)
                 } ?: refreshed.firstOrNull { w ->
@@ -1079,12 +1156,23 @@ class WeHuaweiDriver(
         )
 
         var applied = false
-        var lastSetDiag = "none"
-        for ((cgiAction, fields, rootCgi) in setAttempts) {
+        val setDiags = mutableListOf<String>()
+        var afterCount = -1
+        for ((idx, attempt) in setAttempts.withIndex()) {
+            val (cgiAction, fields, rootCgi) = attempt
             val res = postWlanCgi(cgiAction, fields, useRootCgi = rootCgi)
-            lastSetDiag = res.diagTag
+            setDiags += "s${idx + 1}=${res.diagTag}"
             if (res.ok) {
-                val afterRadios = loadCurrentRadiosWithRetry()
+                // Ensure X_HW_GuestNetwork=0 stays clear so the SSID remains visible on WlanBasic.asp
+                runCatching {
+                    postWlanCgi(
+                        cgiAction = "set.cgi?q=$targetDomain.X_HW_AttachConf",
+                        fields = listOf("q.X_HW_GuestNetwork" to "0"),
+                        useRootCgi = true
+                    )
+                }
+                val afterRadios = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 900L)
+                afterCount = afterRadios.size
                 val match = afterRadios.firstOrNull {
                     it.domain.equals(targetDomain, ignoreCase = true) ||
                         (it.index !in setOf(1, 5) && it.ssid.equals(ssid, ignoreCase = true))
@@ -1123,7 +1211,7 @@ class WeHuaweiDriver(
                 message = "Huawei ONT Guest Wi-Fi '$ssid' turned ON"
             )
         } else {
-            val diag = "slots=${existingRadios.size},isp=${ispIndices.joinToString("+").ifBlank { "none" }},add=$lastAddDiag,set=$lastSetDiag"
+            val diag = "slots=${existingRadios.size},after=$afterCount,isp=${ispIndices.joinToString("+").ifBlank { "none" }},unh=$unhEnableDiag,add=${addDiags.joinToString("+").ifBlank { "skip" }},set=${setDiags.joinToString("+").ifBlank { "none" }}"
             DriverActionResult(
                 success = false,
                 message = "Huawei ONT Guest Wi-Fi requires manual setup ($diag) — opening router admin WebView",
@@ -2447,8 +2535,19 @@ class WeHuaweiDriver(
         }
 
         private fun extractQuotedJsArgs(argList: String): List<String> =
-            Regex(""""((?:[^"\\]|\\.)*)"""").findAll(argList)
-                .map { unescapeHuaweiJsHex(it.groupValues[1]).replace("\\\"", "\"").replace("\\\\", "\\").trim() }
+            Regex("""(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""").findAll(argList)
+                .map { m ->
+                    val raw = if (m.groupValues[1].isNotEmpty() || m.value.startsWith("\"")) {
+                        m.groupValues[1]
+                    } else {
+                        m.groupValues[2]
+                    }
+                    unescapeHuaweiJsHex(raw)
+                        .replace("\\\"", "\"")
+                        .replace("\\'", "'")
+                        .replace("\\\\", "\\")
+                        .trim()
+                }
                 .toList()
 
         fun extractOntPageToken(html: String): String {
@@ -2701,7 +2800,7 @@ class WeHuaweiDriver(
             val html = unescapeHuaweiJsHex(rawAsp)
             val byIndex = LinkedHashMap<Int, OntWlanEntry>()
             val idxRegex = Regex("""WLANConfiguration\.(\d+)""", RegexOption.IGNORE_CASE)
-            val calls = Regex("""new\s+(?:stWlanInfo|stWlan)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html)
+            val calls = Regex("""new\s+stWlan(?:Info|Wifi|Data)?\b\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(html)
             for (call in calls) {
                 val args = extractQuotedJsArgs(call.groupValues[1])
                 val domain = args.firstOrNull { it.contains("WLANConfiguration.", ignoreCase = true) } ?: continue
