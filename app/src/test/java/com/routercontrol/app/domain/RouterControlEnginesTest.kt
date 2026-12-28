@@ -1077,4 +1077,55 @@ class RouterControlEnginesTest {
         )
         assertEquals(12.0, synced.consumedGb, 0.01)
     }
+
+    @Test
+    fun huaweiOntWlanBasicRadioParser_andManualGuestMode_workAccurately() {
+        val wlanBasicHtml = """
+            <script>
+            var WlanArr = new Array(
+                new stWlan("InternetGatewayDevice\x2eLANDevice\x2e1\x2eWLANConfiguration\x2e1","ath0","1","WE_A8C715","1","32","1","WPAand11i","","","","","TKIPandAESEncryption","PSKAuthentication","AESEncryption","PSKAuthentication","TKIPandAESEncryption","PSKAuthentication","3600","","","","","InternetGatewayDevice.LANDevice.1.WiFi.Radio.1"),
+                new stWlan("InternetGatewayDevice.LANDevice.1.WLANConfiguration.2","ath1","1","Home_Guest","1","32","1","11i","","","","","","","AESEncryption","PSKAuthentication","","","3600","","","","","InternetGatewayDevice.LANDevice.1.WiFi.Radio.1"),
+                new stWlan("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","ath4","1","WE_A8C715_5G","1","32","1","11i","","","","","","","AESEncryption","PSKAuthentication","","","3600","","","","","InternetGatewayDevice.LANDevice.1.WiFi.Radio.2"),
+                null
+            );
+            var wpaPskKey = new Array(
+                new stPreSharedKey("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1","MainPass123",""),
+                new stPreSharedKey("InternetGatewayDevice.LANDevice.1.WLANConfiguration.2.PreSharedKey.1","Guest2027!",""),
+                null
+            );
+            </script>
+        """.trimIndent()
+
+        val radios = WeHuaweiDriver.parseHuaweiOntWlanRadios(wlanBasicHtml)
+        assertEquals(3, radios.size)
+        assertEquals("WE_A8C715", radios[0].ssid)
+        assertEquals("2.4G", radios[0].band)
+        assertEquals("WPAand11i", radios[0].beaconType)
+        assertEquals("TKIPandAESEncryption", radios[0].encModes)
+        assertEquals("MainPass123", radios[0].password)
+
+        assertEquals(2, radios[1].index)
+        assertEquals("Home_Guest", radios[1].ssid)
+        assertTrue(radios[1].enabled)
+        assertEquals("11i", radios[1].beaconType)
+        assertEquals("AESEncryption", radios[1].encModes)
+        assertEquals("Guest2027!", radios[1].password)
+
+        assertEquals(5, radios[2].index)
+        assertEquals("5G", radios[2].band)
+
+        // ErrCode extractor
+        assertEquals("0x0", WeHuaweiDriver.extractOntErrCode("""var ErrCode = "0x0";"""))
+        assertEquals("0x1", WeHuaweiDriver.extractOntErrCode("""ErrCode = "0x1""""))
+        assertEquals(null, WeHuaweiDriver.extractOntErrCode("<html>ok</html>"))
+
+        // Manual Guest Wi-Fi ON/OFF (no timer, no speed cap)
+        val guestMgr = TimedGuestWifiManager()
+        val manual = guestMgr.startSession(ssid = "Home_Guest", password = "Guest2027!", durationMinutes = 0, clientIsolation = true, maxSpeedMbps = 0)
+        assertTrue(manual.isEnabled)
+        assertEquals(0, manual.durationMinutes)
+        assertEquals(0, manual.maxSpeedMbps)
+        assertEquals(0L, manual.expiresAtMillis)
+        assertEquals("WIFI:T:WPA;S:Home_Guest;P:Guest2027!;;", manual.wifiQrPayload())
+    }
 }

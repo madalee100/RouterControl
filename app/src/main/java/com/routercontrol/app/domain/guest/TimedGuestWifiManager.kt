@@ -18,19 +18,21 @@ class TimedGuestWifiManager {
     fun startSession(
         ssid: String,
         password: String,
-        durationMinutes: Int,
-        clientIsolation: Boolean,
-        maxSpeedMbps: Int,
+        durationMinutes: Int = 0,
+        clientIsolation: Boolean = true,
+        maxSpeedMbps: Int = 0,
         nowMillis: Long = System.currentTimeMillis()
     ): GuestWifiState {
+        val effectiveDuration = if (durationMinutes <= 0) 0 else durationMinutes.coerceIn(15, 1440)
+        val effectiveSpeed = if (maxSpeedMbps <= 0) 0 else maxSpeedMbps.coerceIn(1, 500)
         return GuestWifiState(
             isEnabled = true,
             ssid = ssid.ifBlank { "Home_Guest" },
             password = password.ifBlank { "Guest2027!" },
             clientIsolation = clientIsolation,
-            maxSpeedMbps = maxSpeedMbps.coerceIn(1, 500),
-            durationMinutes = durationMinutes.coerceIn(15, 1440),
-            expiresAtMillis = nowMillis + durationMinutes * 60_000L
+            maxSpeedMbps = effectiveSpeed,
+            durationMinutes = effectiveDuration,
+            expiresAtMillis = if (effectiveDuration > 0) nowMillis + effectiveDuration * 60_000L else 0L
         )
     }
 

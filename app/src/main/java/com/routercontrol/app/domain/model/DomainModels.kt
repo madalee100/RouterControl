@@ -273,8 +273,8 @@ data class GuestWifiState(
     val ssid: String = "Home_Guest",
     val password: String = "Guest2027!",
     val clientIsolation: Boolean = true,
-    val maxSpeedMbps: Int = 15,
-    val durationMinutes: Int = 120,
+    val maxSpeedMbps: Int = 0,
+    val durationMinutes: Int = 0,
     val expiresAtMillis: Long = 0L
 ) {
     fun remainingMinutes(nowMillis: Long = System.currentTimeMillis()): Int {

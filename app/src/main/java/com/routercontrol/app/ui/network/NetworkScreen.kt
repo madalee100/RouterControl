@@ -22,18 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Wifi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +48,6 @@ import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.theme.CalmTone
-import kotlinx.coroutines.delay
 
 @Composable
 fun NetworkScreen(
@@ -62,23 +56,10 @@ fun NetworkScreen(
     mainRouterName: String,
     mainRouterIp: String,
     onOpenGuestWifi: () -> Unit,
-    onExtendGuestWifi: () -> Unit,
+    onDisableGuestWifi: () -> Unit,
     onOpenAccessPoints: () -> Unit
 ) {
     val p = calm()
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(guestWifi.isEnabled, guestWifi.expiresAtMillis) {
-        while (guestWifi.isEnabled) {
-            nowMillis = System.currentTimeMillis()
-            delay(15_000L)
-        }
-    }
-    val remainingMinutes = if (guestWifi.isEnabled && guestWifi.expiresAtMillis > nowMillis) {
-        (((guestWifi.expiresAtMillis - nowMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
-    } else {
-        0
-    }
 
     Column(
         modifier = Modifier
@@ -132,7 +113,7 @@ fun NetworkScreen(
                 if (guestWifi.isEnabled) {
                     Spacer(modifier = Modifier.width(8.dp))
                     CalmPill(
-                        text = stringResource(R.string.network_countdown_minutes, remainingMinutes),
+                        text = stringResource(R.string.home_card_active),
                         tone = p.blue
                     )
                 }
@@ -144,10 +125,10 @@ fun NetworkScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CalmSoftButton(
-                        text = stringResource(R.string.guest_extend_30),
-                        tone = p.blue,
-                        icon = Lucide.Clock,
-                        onClick = onExtendGuestWifi,
+                        text = stringResource(R.string.guest_disable),
+                        tone = p.danger,
+                        icon = Lucide.Power,
+                        onClick = onDisableGuestWifi,
                         modifier = Modifier.weight(1f)
                     )
                     CalmSoftButton(

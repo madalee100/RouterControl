@@ -245,6 +245,7 @@ private fun RouterControlRootScaffold(
     val auditReport by repo.auditReport.collectAsState()
     val smartMode by repo.smartMode.collectAsState()
     val guestWifi by repo.guestWifi.collectAsState()
+    val isTogglingGuestWifi by repo.isTogglingGuestWifi.collectAsState()
     val quota by repo.quota.collectAsState()
     val adultShield by repo.adultShield.collectAsState()
     val profile by repo.activeProfile.collectAsState()
@@ -522,7 +523,7 @@ private fun RouterControlRootScaffold(
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
                                 onOpenGuestWifi = { currentRoute = "guest" },
-                                onExtendGuestWifi = { scope.launch { repo.extendGuestWifi(30) } },
+                                onDisableGuestWifi = { scope.launch { repo.disableGuestWifi() } },
                                 onOpenAccessPoints = { currentRoute = "aps" }
                             )
 
@@ -629,10 +630,10 @@ private fun RouterControlRootScaffold(
                             "guest" -> GuestWifiScreen(
                                 guestState = guestWifi,
                                 guestManager = repo.guestWifiManager,
-                                onStartGuest = { ssid, pass, mins, iso, spd ->
-                                    scope.launch { repo.startGuestWifi(ssid, pass, mins, iso, spd) }
+                                isUpdating = isTogglingGuestWifi,
+                                onStartGuest = { ssid, pass, iso ->
+                                    scope.launch { repo.startGuestWifi(ssid, pass, 0, iso, 0) }
                                 },
-                                onExtend30m = { scope.launch { repo.extendGuestWifi(30) } },
                                 onDisableGuest = { scope.launch { repo.disableGuestWifi() } },
                                 onBack = { currentRoute = parentRouteOf("guest") }
                             )

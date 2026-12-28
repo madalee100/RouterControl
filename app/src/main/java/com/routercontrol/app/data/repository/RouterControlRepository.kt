@@ -161,6 +161,9 @@ class RouterControlRepository(
     private val _guestWifi = MutableStateFlow(GuestWifiState())
     val guestWifi: StateFlow<GuestWifiState> = _guestWifi.asStateFlow()
 
+    private val _isTogglingGuestWifi = MutableStateFlow(false)
+    val isTogglingGuestWifi: StateFlow<Boolean> = _isTogglingGuestWifi.asStateFlow()
+
     private val _quota = MutableStateFlow(QuotaState())
     val quota: StateFlow<QuotaState> = _quota.asStateFlow()
 
@@ -298,14 +301,15 @@ class RouterControlRepository(
             persistQuotaState(rolledQuota)
         }
         val guestExp = prefs[KEY_GUEST_EXPIRES] ?: 0L
-        val guestEnabled = (prefs[KEY_GUEST_ENABLED] ?: false) && guestExp > System.currentTimeMillis()
+        val savedGuestEnabled = prefs[KEY_GUEST_ENABLED] ?: false
+        val guestEnabled = savedGuestEnabled && (guestExp == 0L || guestExp > System.currentTimeMillis())
         _guestWifi.value = GuestWifiState(
             isEnabled = guestEnabled,
             ssid = prefs[KEY_GUEST_SSID] ?: "Home_Guest",
             password = prefs[KEY_GUEST_PASS] ?: "Guest2027!",
             clientIsolation = prefs[KEY_GUEST_ISOLATION] ?: true,
-            maxSpeedMbps = prefs[KEY_GUEST_MAX_SPEED] ?: 15,
-            durationMinutes = prefs[KEY_GUEST_DURATION] ?: 120,
+            maxSpeedMbps = prefs[KEY_GUEST_MAX_SPEED] ?: 0,
+            durationMinutes = prefs[KEY_GUEST_DURATION] ?: 0,
             expiresAtMillis = if (guestEnabled) guestExp else 0L
         )
         _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
@@ -1777,55 +1781,72 @@ class RouterControlRepository(
     }
 
     // =========================================================================
-    // Timed Guest Wi-Fi + Speed Limit + QR + Auto-Off + Extend
+    // Guest Wi-Fi (Turn ON / Turn OFF + Client Isolation + QR)
     // =========================================================================
     suspend fun startGuestWifi(
         ssid: String,
         password: String,
-        durationMinutes: Int,
-        clientIsolation: Boolean,
-        maxSpeedMbps: Int
+        durationMinutes: Int = 0,
+        clientIsolation: Boolean = true,
+        maxSpeedMbps: Int = 0
     ): DriverActionResult {
-        val state = guestWifiManager.startSession(ssid, password, durationMinutes, clientIsolation, maxSpeedMbps)
-        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
-            driver.login(creds)
+        if (_isTogglingGuestWifi.value) {
+            return DriverActionResult(false, "Guest Wi-Fi update already in progress")
         }
-        val res = driver.setGuestWifi(
-            credentials = creds,
-            enabled = true,
-            ssid = state.ssid,
-            password = state.password,
-            clientIsolation = state.clientIsolation,
-            maxSpeedMbps = state.maxSpeedMbps
-        )
-        if (res.success) {
-            _guestWifi.value = state
-            persistGuestWifiState(state)
-            logEvent(
-                category = "Guest Wi-Fi",
-                titleEn = "Guest Wi-Fi Started ($durationMinutes min • ${state.maxSpeedMbps} Mbps)",
-                titleAr = "تم تشغيل شبكة الضيوف ($durationMinutes د • ${state.maxSpeedMbps} Mbps)",
-                detailEn = "SSID: ${state.ssid} • Isolation: $clientIsolation",
-                detailAr = "الشبكة: ${state.ssid} • العزل: $clientIsolation",
-                severity = AuditSeverity.INFO
-            )
-            postBanner(res.message.ifBlank { "Guest Wi-Fi '${state.ssid}' ON (${state.maxSpeedMbps} Mbps)" })
-        } else if (res.fallbackRequired) {
-            // Still save chosen Guest Wi-Fi config & QR locally so user can copy/scan after toggling on router
-            persistGuestWifiState(state.copy(isEnabled = false, expiresAtMillis = 0L))
-            _guestWifi.value = state.copy(isEnabled = false, expiresAtMillis = 0L)
-            openRouterAdminWebView(
-                titleEn = "Guest Wi-Fi Setup (${state.ssid})",
-                titleAr = "إعداد شبكة الضيوف (${state.ssid})",
-                hintEn = "${res.message}. Enable Guest SSID '${state.ssid}', password '${state.password}', speed cap ${state.maxSpeedMbps} Mbps.",
-                hintAr = "فعّل شبكة الضيوف '${state.ssid}'، كلمة المرور '${state.password}'، حد السرعة ${state.maxSpeedMbps} Mbps."
-            )
-        } else {
-            postBanner(res.message)
+        val cleanSsid = ssid.trim().ifBlank { "Home_Guest" }
+        val cleanPassword = password.trim()
+        if (cleanPassword.length < 8) {
+            val isAr = Locale.getDefault().language.startsWith("ar")
+            val msg = if (isAr) "كلمة مرور شبكة الضيوف يجب أن تكون 8 أحرف على الأقل"
+            else "Guest Wi-Fi password must be at least 8 characters"
+            postBanner(msg)
+            return DriverActionResult(false, msg)
         }
-        return res
+        _isTogglingGuestWifi.value = true
+        try {
+            val state = guestWifiManager.startSession(cleanSsid, cleanPassword, durationMinutes, clientIsolation, maxSpeedMbps)
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+                driver.login(creds)
+            }
+            val res = driver.setGuestWifi(
+                credentials = creds,
+                enabled = true,
+                ssid = state.ssid,
+                password = state.password,
+                clientIsolation = state.clientIsolation,
+                maxSpeedMbps = state.maxSpeedMbps
+            )
+            if (res.success) {
+                _guestWifi.value = state
+                persistGuestWifiState(state)
+                logEvent(
+                    category = "Guest Wi-Fi",
+                    titleEn = "Guest Wi-Fi Turned On",
+                    titleAr = "تم تشغيل شبكة الضيوف",
+                    detailEn = "SSID: ${state.ssid} • Isolation: $clientIsolation",
+                    detailAr = "الشبكة: ${state.ssid} • العزل: $clientIsolation",
+                    severity = AuditSeverity.INFO
+                )
+                postBanner(res.message.ifBlank { "Guest Wi-Fi '${state.ssid}' ON" })
+            } else if (res.fallbackRequired) {
+                // Save chosen Guest Wi-Fi config & QR locally so user can copy/scan after toggling on router
+                persistGuestWifiState(state.copy(isEnabled = false, expiresAtMillis = 0L))
+                _guestWifi.value = state.copy(isEnabled = false, expiresAtMillis = 0L)
+                openRouterAdminWebView(
+                    titleEn = "Guest Wi-Fi Setup (${state.ssid})",
+                    titleAr = "إعداد شبكة الضيوف (${state.ssid})",
+                    hintEn = "${res.message}. Enable Guest SSID '${state.ssid}', password '${state.password}'.",
+                    hintAr = "${res.message}. فعّل شبكة الضيوف '${state.ssid}'، كلمة المرور '${state.password}'."
+                )
+            } else {
+                postBanner(res.message)
+            }
+            return res
+        } finally {
+            _isTogglingGuestWifi.value = false
+        }
     }
 
     suspend fun extendGuestWifi(extraMinutes: Int = 30) {
@@ -1836,39 +1857,47 @@ class RouterControlRepository(
     }
 
     suspend fun disableGuestWifi() {
-        val stopped = guestWifiManager.stopSession(_guestWifi.value)
-        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
-        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
-        if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
-            driver.login(creds)
-        }
-        val res = driver.setGuestWifi(
-            credentials = creds,
-            enabled = false,
-            ssid = stopped.ssid,
-            password = stopped.password,
-            clientIsolation = stopped.clientIsolation,
-            maxSpeedMbps = stopped.maxSpeedMbps
-        )
-        _guestWifi.value = stopped
-        persistGuestWifiState(stopped)
-        if (!res.success && res.fallbackRequired) {
-            openRouterAdminWebView(
-                titleEn = "Disable Guest Wi-Fi",
-                titleAr = "إغلاق شبكة الضيوف",
-                hintEn = res.message,
-                hintAr = "افتح لوحة الراوتر لإغلاق شبكة الضيوف يدوياً."
+        if (_isTogglingGuestWifi.value) return
+        _isTogglingGuestWifi.value = true
+        try {
+            val stopped = guestWifiManager.stopSession(_guestWifi.value)
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
+                driver.login(creds)
+            }
+            val res = driver.setGuestWifi(
+                credentials = creds,
+                enabled = false,
+                ssid = stopped.ssid,
+                password = stopped.password,
+                clientIsolation = stopped.clientIsolation,
+                maxSpeedMbps = 0
             )
-        } else {
-            logEvent(
-                category = "Guest Wi-Fi",
-                titleEn = "Guest Wi-Fi Turned Off",
-                titleAr = "تم إغلاق شبكة الضيوف تلقائياً",
-                detailEn = "Guest timer ended or manually closed.",
-                detailAr = "انتهى مؤقت شبكة الضيوف أو تم إغلاقها يدوياً.",
-                severity = AuditSeverity.INFO
-            )
-            postBanner("Guest Wi-Fi turned OFF")
+            if (res.success) {
+                _guestWifi.value = stopped
+                persistGuestWifiState(stopped)
+                logEvent(
+                    category = "Guest Wi-Fi",
+                    titleEn = "Guest Wi-Fi Turned Off",
+                    titleAr = "تم إغلاق شبكة الضيوف",
+                    detailEn = "Guest Wi-Fi '${stopped.ssid}' turned off.",
+                    detailAr = "تم إغلاق شبكة الضيوف '${stopped.ssid}'.",
+                    severity = AuditSeverity.INFO
+                )
+                postBanner(res.message.ifBlank { "Guest Wi-Fi turned OFF" })
+            } else if (res.fallbackRequired) {
+                openRouterAdminWebView(
+                    titleEn = "Disable Guest Wi-Fi",
+                    titleAr = "إغلاق شبكة الضيوف",
+                    hintEn = res.message,
+                    hintAr = "${res.message}. افتح لوحة الراوتر لإغلاق شبكة الضيوف يدوياً."
+                )
+            } else {
+                postBanner(res.message)
+            }
+        } finally {
+            _isTogglingGuestWifi.value = false
         }
     }
 
@@ -2364,7 +2393,7 @@ class RouterControlRepository(
                     .setWifiEnabled(buildCredentials(profile, _networkStatus.value.ssid, true), turnOn)
             }
             "TOGGLE_GUEST_WIFI" -> {
-                if (turnOn) startGuestWifi(_guestWifi.value.ssid, _guestWifi.value.password, 120, true, 15)
+                if (turnOn) startGuestWifi(_guestWifi.value.ssid, _guestWifi.value.password, 0, _guestWifi.value.clientIsolation, 0)
                 else disableGuestWifi()
             }
             "TOGGLE_ADULT_SHIELD" -> setAdultContentShield(turnOn)

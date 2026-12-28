@@ -611,7 +611,7 @@ fun DashboardScreen(
                     )
                     CalmPill(
                         text = if (guestWifi.isEnabled) {
-                            stringResource(R.string.network_countdown_minutes, guestWifi.remainingMinutes())
+                            stringResource(R.string.home_card_active)
                         } else {
                             stringResource(R.string.home_card_off)
                         },
@@ -629,7 +629,7 @@ fun DashboardScreen(
                 )
                 Text(
                     text = if (guestWifi.isEnabled) {
-                        stringResource(R.string.guest_speed_limit_badge, guestWifi.maxSpeedMbps)
+                        guestWifi.ssid
                     } else {
                         stringResource(R.string.home_card_guest_tap_to_start)
                     },

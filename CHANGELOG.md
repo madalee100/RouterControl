@@ -5,6 +5,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.2] - 2026-12-28 — Simplified Guest Wi-Fi ON/OFF & Huawei ONT `addcfg.cgi` Protocol Fix
+
+### Fixed & Changed
+- **Huawei EchoLife ONT Guest Wi-Fi ON/OFF (`WeHuaweiDriver`):**
+  - Switched secondary Guest SSID creation on WE / Telecom Egypt Huawei ONTs (HG8145V5 / `TEDATA2`) to root `addcfg.cgi` with `y.LowerLayers=InternetGatewayDevice.LANDevice.1.WiFi.Radio.1`, followed by the 5-node `set.cgi` (`WLANConfigAction` + `WifiCoverSetWlanBasic` + `WLANConfiguration` + `PreSharedKey`) to set password and toggle ON/OFF cleanly.
+  - Added full `WlanBasic.asp` `stWlan` + `stPreSharedKey` radio parsing (`parseHuaweiOntWlanRadios`), `ErrCode` response inspection (`extractOntErrCode`), and separate best-effort `X_HW_AttachConf` Guest/Isolation flags without rate-limit or timer parameters.
+- **Simplified Guest Wi-Fi to Pure ON/OFF (`GuestWifiScreen`, `NetworkScreen`, `DashboardScreen`, `RouterControlRepository`):**
+  - Temporarily removed Auto-off Timer and Speed Limit controls from Guest Wi-Fi to focus cleanly on reliable Turn ON / Turn OFF, Client Isolation, WPA2 8+ character password validation, live loading indicator, and QR code sharing.
+  - Fixed persisted Guest Wi-Fi state restoration across app restarts when no auto-off timer is active.
+
 ## [1.6.1] - 2026-12-27 — Huawei ONT Guest Wi-Fi, Phantom Device Elimination & Router Quota Sync Fixes
 
 ### Fixed

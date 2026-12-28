@@ -95,18 +95,16 @@ import java.util.Locale
 fun GuestWifiScreen(
     guestState: GuestWifiState,
     guestManager: TimedGuestWifiManager,
-    onStartGuest: (String, String, Int, Boolean, Int) -> Unit,
-    onExtend30m: () -> Unit,
+    isUpdating: Boolean = false,
+    onStartGuest: (String, String, Boolean) -> Unit,
     onDisableGuest: () -> Unit,
     onBack: () -> Unit
 ) {
     val p = calm()
     var ssid by remember(guestState.ssid) { mutableStateOf(guestState.ssid) }
     var password by remember(guestState.password) { mutableStateOf(guestState.password) }
-    var duration by remember(guestState.durationMinutes) { mutableIntStateOf(guestState.durationMinutes) }
     var isolation by remember(guestState.clientIsolation) { mutableStateOf(guestState.clientIsolation) }
-    var maxSpeed by remember(guestState.maxSpeedMbps) { mutableIntStateOf(guestState.maxSpeedMbps.coerceIn(1, 200)) }
-    var speedSlider by remember(guestState.maxSpeedMbps) { mutableFloatStateOf(guestState.maxSpeedMbps.coerceIn(1, 100).toFloat()) }
+    val passwordTooShort = password.trim().length < 8
 
     val qrBitmap = remember(guestState.isEnabled, guestState.ssid, guestState.password) {
         if (guestState.isEnabled) guestManager.generateQrBitmap(guestState.wifiQrPayload(), 420) else null
@@ -142,7 +140,10 @@ fun GuestWifiScreen(
                                 color = p.text
                             )
                             Text(
-                                text = stringResource(R.string.guest_speed_limit_badge, guestState.maxSpeedMbps),
+                                text = stringResource(
+                                    if (guestState.clientIsolation) R.string.network_guest_active_sub
+                                    else R.string.network_guest_active_sub_noiso
+                                ),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = p.sageText
@@ -150,7 +151,7 @@ fun GuestWifiScreen(
                         }
                     }
                     CalmPill(
-                        text = stringResource(R.string.guest_minutes_left, guestState.remainingMinutes()),
+                        text = stringResource(R.string.home_card_active),
                         tone = p.green
                     )
                 }
@@ -174,23 +175,13 @@ fun GuestWifiScreen(
                     color = p.muted
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CalmSoftButton(
-                        text = stringResource(R.string.guest_extend_30),
-                        tone = p.blue,
-                        onClick = onExtend30m,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CalmSoftButton(
-                        text = stringResource(R.string.guest_disable),
-                        tone = p.danger,
-                        onClick = onDisableGuest,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                CalmSoftButton(
+                    text = stringResource(R.string.guest_disable),
+                    tone = p.danger,
+                    icon = Lucide.Power,
+                    onClick = { if (!isUpdating) onDisableGuest() },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -200,99 +191,30 @@ fun GuestWifiScreen(
                 onValueChange = { ssid = it },
                 label = { Text(stringResource(R.string.guest_ssid_label)) },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+                enabled = !isUpdating
             )
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text(stringResource(R.string.password)) },
+                supportingText = if (passwordTooShort) {
+                    { Text(stringResource(R.string.guest_password_min_8)) }
+                } else null,
+                isError = passwordTooShort,
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+                enabled = !isUpdating
             )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Auto-off Timer
-            Text(
-                text = stringResource(R.string.guest_duration_label),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(30, 60, 120, 240).forEach { mins ->
-                    CalmChip(
-                        text = if (mins < 60) "${mins}m" else "${mins / 60}h",
-                        selected = duration == mins,
-                        onClick = { duration = mins },
-                        tone = p.blue
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Guest Speed Limit Control
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Lucide.Gauge,
-                        contentDescription = null,
-                        tint = p.sageText,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.guest_speed_limit_title),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = p.text
-                    )
-                }
-                CalmPill(
-                    text = "$maxSpeed Mbps",
-                    tone = p.green
-                )
-            }
-            Slider(
-                value = speedSlider,
-                onValueChange = {
-                    speedSlider = it
-                    maxSpeed = it.toInt().coerceIn(1, 100)
-                },
-                valueRange = 2f..100f
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(5, 10, 15, 25, 50, 100).forEach { preset ->
-                    CalmChip(
-                        text = "$preset Mbps",
-                        selected = maxSpeed == preset,
-                        onClick = {
-                            maxSpeed = preset
-                            speedSlider = preset.toFloat()
-                        }
-                    )
-                }
-            }
 
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = isolation, onCheckedChange = { isolation = it })
+                Checkbox(
+                    checked = isolation,
+                    onCheckedChange = { isolation = it },
+                    enabled = !isUpdating
+                )
                 Text(
                     text = stringResource(R.string.guest_isolation),
                     fontSize = 12.5.sp,
@@ -301,11 +223,20 @@ fun GuestWifiScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Button(
-                onClick = { onStartGuest(ssid, password, duration, isolation, maxSpeed) },
+                onClick = { onStartGuest(ssid, password, isolation) },
+                enabled = !isUpdating && !passwordTooShort,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.sageDeep)
             ) {
+                if (isUpdating) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = androidx.compose.ui.graphics.Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     text = stringResource(
                         if (guestState.isEnabled) R.string.guest_update_settings else R.string.guest_enable

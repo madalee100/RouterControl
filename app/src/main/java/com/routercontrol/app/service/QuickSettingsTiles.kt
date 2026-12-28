@@ -51,7 +51,7 @@ class GuestWifiTileService : TileService() {
         scope.launch {
             if (enable) {
                 val cur = repo.guestWifi.value
-                repo.startGuestWifi(cur.ssid, cur.password, 120, cur.clientIsolation, cur.maxSpeedMbps)
+                repo.startGuestWifi(cur.ssid, cur.password, 0, cur.clientIsolation, 0)
             } else {
                 repo.disableGuestWifi()
             }

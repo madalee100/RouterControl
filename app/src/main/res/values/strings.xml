@@ -112,10 +112,10 @@
     <string name="ap_too_far">Too Far — Move Closer to Router</string>
     <string name="ap_too_close">Very Close — Can Move Further for Coverage</string>
 
-    <!-- Timed Guest Wi-Fi -->
-    <string name="guest_wifi_title">Timed Guest Wi-Fi</string>
-    <string name="guest_enable">Start Guest Wi-Fi</string>
-    <string name="guest_disable">Turn Off Now</string>
+    <!-- Guest Wi-Fi -->
+    <string name="guest_wifi_title">Guest Wi-Fi</string>
+    <string name="guest_enable">Turn On Guest Wi-Fi</string>
+    <string name="guest_disable">Turn Off Guest Wi-Fi</string>
     <string name="guest_extend_30">Extend +30 min</string>
     <string name="guest_isolation">Client Isolation (Block LAN access)</string>
     <string name="guest_qr_hint">Scan to join Guest Wi-Fi without sharing your main password</string>
@@ -123,6 +123,7 @@
     <string name="guest_ssid_label">Guest network name</string>
     <string name="guest_duration_label">Auto-off timer</string>
     <string name="guest_minutes_left">%1$d min left</string>
+    <string name="guest_password_min_8">Password must be at least 8 characters</string>
 
     <!-- Audit & Recommendations -->
     <string name="audit_title">Router Audit &amp; Radar</string>
