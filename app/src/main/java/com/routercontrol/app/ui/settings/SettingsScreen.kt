@@ -37,7 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -102,6 +101,7 @@ import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.theme.CalmTone
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -186,13 +186,7 @@ fun SettingsScreen(
     var backupError by remember { mutableStateOf(false) }
     var copiedBackup by remember { mutableStateOf(false) }
 
-    val switchColors = SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = p.sageDeep,
-        uncheckedThumbColor = p.muted,
-        uncheckedTrackColor = p.cardSoft,
-        uncheckedBorderColor = p.border
-    )
+    val switchColors = calmSwitchColors()
 
     val themeLabel = when (themeMode) {
         AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
@@ -220,7 +214,7 @@ fun SettingsScreen(
         // =====================================================================
         if (showRouterGroup) {
             SettingsSectionLabel(
-                title = if (isArabic) "الراوتر والاتصال" else "ROUTER & CONNECTION",
+                title = stringResource(R.string.settings_section_router),
                 color = p.muted
             )
             CalmCard(
@@ -257,9 +251,9 @@ fun SettingsScreen(
                     }
                     CalmPill(
                         text = if (isRouterAuthenticated) {
-                            if (isArabic) "متصل ✓" else "Connected ✓"
+                            stringResource(R.string.settings_status_connected)
                         } else {
-                            if (isArabic) "يحتاج إعداد" else "Setup"
+                            stringResource(R.string.settings_status_setup)
                         },
                         tone = if (isRouterAuthenticated) p.green else p.orange
                     )
@@ -303,7 +297,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(14.dp)
                             )
                             CalmSoftButton(
-                                text = if (isArabic) "تلقائي" else "Auto",
+                                text = stringResource(R.string.settings_auto_btn),
                                 tone = p.blue,
                                 onClick = { scope.launch { gatewayIp = onAutoDetectIp() } }
                             )
@@ -347,7 +341,7 @@ fun SettingsScreen(
                             label = {
                                 Text(
                                     if (hasSavedPassword && password.isBlank()) {
-                                        if (isArabic) "كلمة المرور محفوظة (اتركها فارغة للإبقاء)" else "Saved & encrypted (leave blank to keep)"
+                                        stringResource(R.string.settings_password_saved_hint)
                                     } else {
                                         stringResource(R.string.password)
                                     }
@@ -537,14 +531,14 @@ fun SettingsScreen(
         // =====================================================================
         if (showGeneralGroups) {
             SettingsSectionLabel(
-                title = if (isArabic) "التفضيلات والأمان" else "PREFERENCES & SECURITY",
+                title = stringResource(R.string.settings_section_prefs),
                 color = p.muted
             )
             CalmCard(contentPadding = PaddingValues(horizontal = 15.dp, vertical = 6.dp)) {
                 SettingsNavRow(
                     icon = Lucide.Palette,
                     tone = p.green,
-                    title = if (isArabic) "المظهر واللغة والألوان" else "Appearance, language & colors",
+                    title = stringResource(R.string.settings_prefs_row_title),
                     subtitle = "$themeLabel • $langLabel • $hexColor",
                     onClick = onOpenPreferencesSheet,
                     showDivider = false
@@ -554,7 +548,7 @@ fun SettingsScreen(
                     icon = Lucide.Fingerprint,
                     tone = p.blue,
                     title = stringResource(R.string.biometric_lock),
-                    subtitle = if (isArabic) "طلب البصمة أو الوجه عند فتح التطبيق" else "Require fingerprint or face unlock to open app",
+                    subtitle = stringResource(R.string.settings_biometric_sub),
                     checked = biometricEnabled,
                     onCheckedChange = onBiometricChange,
                     switchColors = switchColors
@@ -565,15 +559,15 @@ fun SettingsScreen(
             // 3. Alerts & Background Monitoring (Monthly Quota removed — lives in More)
             // =================================================================
             SettingsSectionLabel(
-                title = if (isArabic) "التنبيهات والمراقبة" else "ALERTS & MONITORING",
+                title = stringResource(R.string.settings_section_alerts),
                 color = p.muted
             )
             CalmCard(contentPadding = PaddingValues(horizontal = 15.dp, vertical = 6.dp)) {
                 SettingsSwitchRow(
                     icon = Lucide.Bell,
                     tone = p.purple,
-                    title = if (isArabic) "تنبيه عند اتصال أي جهاز" else "Alert when any device joins",
-                    subtitle = if (isArabic) "إشعار فوري فور دخول أي جهاز للشبكة" else "Notify immediately when a device connects",
+                    title = stringResource(R.string.settings_notify_all_title),
+                    subtitle = stringResource(R.string.settings_notify_all_sub),
                     checked = notifyAllConnections,
                     onCheckedChange = onNotifyAllConnectionsChange,
                     switchColors = switchColors
@@ -582,8 +576,8 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     icon = Lucide.Activity,
                     tone = p.orange,
-                    title = if (isArabic) "مراقبة الشبكة في الخلفية" else "Background Live Guard",
-                    subtitle = if (isArabic) "استمرار التنبيهات حتى والتطبيق مغلق" else "Keep monitoring alerts while app is closed",
+                    title = stringResource(R.string.settings_live_guard_title),
+                    subtitle = stringResource(R.string.settings_live_guard_sub),
                     checked = liveGuardEnabled,
                     onCheckedChange = onLiveGuardChange,
                     switchColors = switchColors
@@ -603,7 +597,7 @@ fun SettingsScreen(
                             CalmIconBox(icon = Lucide.Gauge, tone = p.sand, size = 36.dp, corner = 12.dp, iconSize = 18.dp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (isArabic) "حد تنبيه السرعة العالية" else "Speed anomaly threshold",
+                                text = stringResource(R.string.settings_speed_threshold_title),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = p.text
@@ -635,7 +629,7 @@ fun SettingsScreen(
         // =====================================================================
         if (showUpdatesGroup) {
             SettingsSectionLabel(
-                title = if (isArabic) "التحديثات والنسخ الاحتياطي" else "UPDATES & BACKUP",
+                title = stringResource(R.string.settings_section_updates),
                 color = p.muted
             )
             CalmCard(
@@ -687,7 +681,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = p.border)
                         CalmSoftButton(
                             text = if (isCheckingUpdate) {
-                                if (isArabic) "جاري الفحص..." else "Checking..."
+                                stringResource(R.string.settings_checking_short)
                             } else {
                                 stringResource(R.string.check_updates)
                             },
@@ -697,26 +691,18 @@ fun SettingsScreen(
                             onClick = {
                                 scope.launch {
                                     isCheckingUpdate = true
-                                    updateStatus = if (isArabic) "جاري الفحص من GitHub..." else "Checking GitHub Releases..."
+                                    updateStatus = context.getString(R.string.settings_checking_github)
                                     when (val res = updater.checkForUpdate()) {
                                         is UpdateCheckResult.UpdateAvailable -> {
                                             availableRelease = res.release
-                                            updateStatus = if (isArabic) {
-                                                "يتوفر إصدار جديد ${res.release.tagName}"
-                                            } else {
-                                                "New version ${res.release.tagName} available!"
-                                            }
+                                            updateStatus = context.getString(R.string.settings_update_available_msg, res.release.tagName)
                                         }
                                         is UpdateCheckResult.UpToDate -> {
                                             availableRelease = null
-                                            updateStatus = if (isArabic) {
-                                                "لديك أحدث إصدار (v${res.currentVersion})"
-                                            } else {
-                                                "Up to date (v${res.currentVersion})"
-                                            }
+                                            updateStatus = context.getString(R.string.settings_up_to_date_msg, res.currentVersion)
                                         }
                                         is UpdateCheckResult.Error -> {
-                                            updateStatus = "Error: ${res.message}"
+                                            updateStatus = context.getString(R.string.settings_update_error, res.message)
                                         }
                                     }
                                     isCheckingUpdate = false
@@ -788,7 +774,7 @@ fun SettingsScreen(
                             color = p.text
                         )
                         Text(
-                            text = if (isArabic) "AES-256-GCM • محلي بدون سحابة" else "AES-256-GCM • Local offline export",
+                            text = stringResource(R.string.settings_backup_sub),
                             fontSize = 11.5.sp,
                             color = p.muted
                         )
@@ -813,7 +799,7 @@ fun SettingsScreen(
                             value = backupPass,
                             onValueChange = { backupPass = it },
                             label = {
-                                Text(if (isArabic) "كلمة سر النسخة المشفّرة (6+ أحرف)" else "Backup Passphrase (6+ chars)")
+                                Text(stringResource(R.string.settings_backup_pass_label))
                             },
                             visualTransformation = if (showBackupPass) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
@@ -835,7 +821,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CalmSoftButton(
-                                text = if (isArabic) "تصدير" else "Export",
+                                text = stringResource(R.string.settings_backup_export),
                                 tone = p.green,
                                 onClick = {
                                     scope.launch {
@@ -844,11 +830,7 @@ fun SettingsScreen(
                                                 backupBlob = it
                                                 copiedBackup = false
                                                 backupError = false
-                                                backupStatus = if (isArabic) {
-                                                    "تم إنشاء نسخة مشفّرة (${it.length} حرف)"
-                                                } else {
-                                                    "Encrypted backup generated (${it.length} chars)"
-                                                }
+                                                backupStatus = context.getString(R.string.settings_backup_created, it.length)
                                             }
                                             .onFailure {
                                                 backupError = true
@@ -859,14 +841,14 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             CalmSoftButton(
-                                text = if (isArabic) "استيراد" else "Restore",
+                                text = stringResource(R.string.settings_backup_restore),
                                 tone = p.blue,
                                 onClick = {
                                     scope.launch {
                                         val r = onImportBackup(backupBlob, backupPass)
                                         backupError = r.isFailure
                                         backupStatus = if (r.isSuccess) {
-                                            if (isArabic) "تم الاستيراد بنجاح ✓" else "Restored successfully ✓"
+                                            context.getString(R.string.settings_backup_restored)
                                         } else {
                                             r.exceptionOrNull()?.message
                                         }
@@ -879,7 +861,7 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = backupBlob,
                                 onValueChange = { backupBlob = it },
-                                label = { Text(if (isArabic) "محتوى النسخة المشفّرة" else "Encrypted Backup Payload") },
+                                label = { Text(stringResource(R.string.settings_backup_payload_label)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 maxLines = 3,
                                 shape = RoundedCornerShape(14.dp)
@@ -889,8 +871,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CalmSoftButton(
-                                    text = if (copiedBackup) (if (isArabic) "تم النسخ" else "Copied")
-                                    else (if (isArabic) "نسخ" else "Copy"),
+                                    text = stringResource(if (copiedBackup) R.string.settings_copied else R.string.settings_copy),
                                     tone = p.sand,
                                     icon = if (copiedBackup) Lucide.Check else Lucide.Copy,
                                     onClick = {
@@ -901,7 +882,7 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 CalmSoftButton(
-                                    text = if (isArabic) "مشاركة" else "Share",
+                                    text = stringResource(R.string.settings_share),
                                     tone = p.purple,
                                     icon = Lucide.Share2,
                                     onClick = {
@@ -931,7 +912,7 @@ fun SettingsScreen(
             // 5. About & Open Source License
             // =================================================================
             SettingsSectionLabel(
-                title = if (isArabic) "حول التطبيق" else "ABOUT",
+                title = stringResource(R.string.settings_section_about),
                 color = p.muted
             )
             CalmCard(contentPadding = PaddingValues(15.dp)) {

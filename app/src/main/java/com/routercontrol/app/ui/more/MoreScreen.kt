@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,22 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import com.composables.icons.lucide.Bot
-import com.composables.icons.lucide.CalendarDays
-import com.composables.icons.lucide.ChartPie
-import com.composables.icons.lucide.ChevronLeft
-import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.Clock
-import com.composables.icons.lucide.CloudDownload
-import com.composables.icons.lucide.History
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Pencil
-import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Router
-import com.composables.icons.lucide.Settings
-import com.composables.icons.lucide.Wrench
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,15 +42,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Bot
+import com.composables.icons.lucide.CalendarDays
+import com.composables.icons.lucide.ChartPie
+import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.CloudDownload
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Wrench
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.NetworkStatusSummary
@@ -78,7 +82,9 @@ import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmProgressBar
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.CalmStaggeredEntrance
 import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.calmPressScale
 import com.routercontrol.app.ui.theme.CalmTone
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,11 +122,12 @@ fun MoreScreen(
         QuotaUsageSource.ROUTER_PLUS_BASELINE -> R.string.quota_source_hybrid
         QuotaUsageSource.MANUAL -> R.string.quota_source_manual
     }
-    val dateFmt = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val dateFmt = remember(currentLocale) { SimpleDateFormat("MMM d", currentLocale) }
     val nextDateText = if (quota.nextRenewalMillis > 0L) {
         dateFmt.format(Date(quota.nextRenewalMillis))
     } else {
-        "Day ${quota.renewalDayOfMonth}"
+        stringResource(R.string.quota_day_badge, quota.renewalDayOfMonth)
     }
 
     Column(
@@ -130,197 +137,202 @@ fun MoreScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        // 1. Interactive Monthly Plan card
-        CalmCard(
-            onClick = { showQuotaSheet = true },
-            borderColor = if (quota.usagePercent >= 0.85f) p.orange.border else p.border
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // 1. Interactive Monthly Plan card (single clear edit trigger + sync button)
+        CalmStaggeredEntrance(index = 0) {
+            CalmCard(
+                onClick = { showQuotaSheet = true },
+                borderColor = if (quota.usagePercent >= 0.85f) p.orange.border else p.border
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CalmIconBox(
-                        icon = Lucide.ChartPie,
-                        tone = if (quota.usagePercent >= 0.85f) p.orange else p.green,
-                        size = 36.dp,
-                        corner = 12.dp,
-                        iconSize = 19.dp
-                    )
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.more_plan_title),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = p.text
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        CalmIconBox(
+                            icon = Lucide.ChartPie,
+                            tone = if (quota.usagePercent >= 0.85f) p.orange else p.green,
+                            size = 38.dp,
+                            corner = 12.dp,
+                            iconSize = 19.dp
                         )
-                        Text(
-                            text = stringResource(sourceLabelRes),
-                            fontSize = 10.sp,
-                            color = p.muted
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.more_plan_title),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(sourceLabelRes),
+                                fontSize = 11.sp,
+                                color = p.muted
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CalmLtrText(
+                            text = stringResource(R.string.more_quota_value, consumedText, capText),
+                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                            color = if (quota.usagePercent >= 0.85f) p.orange.text else p.sageText
+                        )
+                        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        Icon(
+                            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                            contentDescription = stringResource(R.string.quota_configure),
+                            tint = p.faint,
+                            modifier = Modifier
+                                .padding(start = 2.dp)
+                                .size(18.dp)
                         )
                     }
                 }
-                CalmLtrText(
-                    text = stringResource(R.string.more_quota_value, consumedText, capText),
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Black),
-                    color = if (quota.usagePercent >= 0.85f) p.orange.text else p.sageText
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            CalmProgressBar(progress = quota.usagePercent)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (leftGb <= 0.0) stringResource(R.string.more_quota_over)
-                    else stringResource(R.string.more_quota_left, leftText),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (leftGb <= 0.0) p.orange.text else p.text
-                )
-                Text(
-                    text = stringResource(R.string.more_quota_renews_date, nextDateText, quota.daysUntilRenewal),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = p.muted
-                )
-            }
-            Text(
-                text = stringResource(
-                    R.string.more_quota_daily_avg,
-                    dailyAvgText,
-                    quota.renewalDayOfMonth
-                ),
-                fontSize = 10.sp,
-                color = p.faint,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            if (quota.archivedLastCycleGb > 0.0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                CalmProgressBar(progress = quota.usagePercent)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (leftGb <= 0.0) stringResource(R.string.more_quota_over)
+                        else stringResource(R.string.more_quota_left, leftText),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (leftGb <= 0.0) p.orange.text else p.text
+                    )
+                    Text(
+                        text = stringResource(R.string.more_quota_renews_date, nextDateText, quota.daysUntilRenewal),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                }
                 Text(
                     text = stringResource(
-                        R.string.quota_last_cycle,
-                        String.format(Locale.US, "%.1f", quota.archivedLastCycleGb)
+                        R.string.more_quota_daily_avg,
+                        dailyAvgText,
+                        quota.renewalDayOfMonth
                     ),
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = p.faint,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                if (quota.archivedLastCycleGb > 0.0) {
+                    Text(
+                        text = stringResource(
+                            R.string.quota_last_cycle,
+                            String.format(Locale.US, "%.1f", quota.archivedLastCycleGb)
+                        ),
+                        fontSize = 11.sp,
+                        color = p.faint,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 CalmSoftButton(
                     text = stringResource(R.string.quota_sync_now),
                     tone = p.green,
                     icon = Lucide.RefreshCw,
                     onClick = onSyncQuotaFromRouter,
-                    modifier = Modifier.weight(1f)
-                )
-                CalmSoftButton(
-                    text = stringResource(R.string.quota_configure),
-                    tone = p.blue,
-                    icon = Lucide.Pencil,
-                    onClick = { showQuotaSheet = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
         // 2. Quick tools card
-        CalmCard {
-            Text(
-                text = stringResource(R.string.more_tools_title),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text
-            )
-            Spacer(modifier = Modifier.height(11.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ToolTile(
-                    icon = Lucide.Clock,
-                    tone = p.blue,
-                    label = stringResource(R.string.more_tool_schedules),
-                    onClick = onOpenSchedules,
-                    modifier = Modifier.weight(1f)
+        CalmStaggeredEntrance(index = 1) {
+            CalmCard {
+                Text(
+                    text = stringResource(R.string.more_tools_title),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text
                 )
-                ToolTile(
-                    icon = Lucide.Bot,
-                    tone = p.purple,
-                    label = stringResource(R.string.more_tool_smarthome),
-                    onClick = onOpenSmartHome,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolTile(
-                    icon = Lucide.Wrench,
-                    tone = p.orange,
-                    label = stringResource(R.string.more_tool_toolkit),
-                    onClick = onOpenToolkit,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolTile(
-                    icon = Lucide.History,
-                    tone = p.green,
-                    label = stringResource(R.string.more_tool_timeline),
-                    onClick = onOpenTimeline,
-                    modifier = Modifier.weight(1f)
-                )
+                Spacer(modifier = Modifier.height(11.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ToolTile(
+                        icon = Lucide.Clock,
+                        tone = p.blue,
+                        label = stringResource(R.string.more_tool_schedules),
+                        onClick = onOpenSchedules,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolTile(
+                        icon = Lucide.Bot,
+                        tone = p.purple,
+                        label = stringResource(R.string.more_tool_smarthome),
+                        onClick = onOpenSmartHome,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolTile(
+                        icon = Lucide.Wrench,
+                        tone = p.orange,
+                        label = stringResource(R.string.more_tool_toolkit),
+                        onClick = onOpenToolkit,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolTile(
+                        icon = Lucide.History,
+                        tone = p.green,
+                        label = stringResource(R.string.more_tool_timeline),
+                        onClick = onOpenTimeline,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
         // 3. Settings rows card
-        CalmCard(contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)) {
-            Text(
-                text = stringResource(R.string.more_settings_title),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = p.text,
-                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-            )
-            SettingsRow(
-                icon = Lucide.Router,
-                tone = p.green,
-                title = stringResource(R.string.more_row_router),
-                subtitle = stringResource(
-                    if (isOffline) R.string.more_row_router_sub_off else R.string.more_row_router_sub,
-                    status.routerModel
-                ),
-                onClick = onOpenRouterSettings,
-                showDivider = false
-            )
-            SettingsRow(
-                icon = Lucide.CloudDownload,
-                tone = p.blue,
-                title = stringResource(R.string.more_row_updates),
-                subtitle = if (availableUpdate != null) {
-                    stringResource(R.string.more_row_updates_available, availableUpdate.tagName)
-                } else {
-                    stringResource(R.string.more_row_updates_uptodate)
-                },
-                onClick = onOpenUpdatesSettings,
-                showDivider = true
-            )
-            SettingsRow(
-                icon = Lucide.Settings,
-                tone = p.sand,
-                title = stringResource(R.string.more_row_general),
-                subtitle = stringResource(R.string.more_row_general_sub),
-                onClick = onOpenSettings,
-                showDivider = true
-            )
+        CalmStaggeredEntrance(index = 2) {
+            CalmCard(contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)) {
+                Text(
+                    text = stringResource(R.string.more_settings_title),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                )
+                SettingsRow(
+                    icon = Lucide.Router,
+                    tone = p.green,
+                    title = stringResource(R.string.more_row_router),
+                    subtitle = stringResource(
+                        if (isOffline) R.string.more_row_router_sub_off else R.string.more_row_router_sub,
+                        status.routerModel
+                    ),
+                    onClick = onOpenRouterSettings,
+                    showDivider = false
+                )
+                SettingsRow(
+                    icon = Lucide.CloudDownload,
+                    tone = p.blue,
+                    title = stringResource(R.string.more_row_updates),
+                    subtitle = if (availableUpdate != null) {
+                        stringResource(R.string.more_row_updates_available, availableUpdate.tagName)
+                    } else {
+                        stringResource(R.string.more_row_updates_uptodate)
+                    },
+                    onClick = onOpenUpdatesSettings,
+                    showDivider = true
+                )
+                SettingsRow(
+                    icon = Lucide.Settings,
+                    tone = p.sand,
+                    title = stringResource(R.string.more_row_general),
+                    subtitle = stringResource(R.string.more_row_general_sub),
+                    onClick = onOpenSettings,
+                    showDivider = true
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(88.dp))
+        Spacer(modifier = Modifier.height(92.dp))
     }
 
     if (showQuotaSheet) {
@@ -362,12 +374,12 @@ fun MoreScreen(
                             Text(
                                 text = stringResource(R.string.quota_sheet_title),
                                 fontSize = 17.sp,
-                                fontWeight = FontWeight.Black,
+                                fontWeight = FontWeight.Bold,
                                 color = p.text
                             )
                             Text(
                                 text = stringResource(R.string.quota_sheet_subtitle),
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 color = p.muted
                             )
                         }
@@ -382,7 +394,7 @@ fun MoreScreen(
                 Text(
                     text = stringResource(R.string.quota_cap_label),
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = p.text
                 )
                 Row(
@@ -408,20 +420,53 @@ fun MoreScreen(
                     singleLine = true
                 )
 
-                // Renewal Day Picker (1..31)
+                // Sleek Renewal Day Stepper + Quick Presets (replaces 31-chip scroll!)
                 Text(
                     text = stringResource(R.string.quota_renewal_day_label),
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = p.text
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.cardSoft)
+                        .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmIconBox(
+                        icon = Lucide.Minus,
+                        tone = p.blue,
+                        size = 44.dp,
+                        corner = 13.dp,
+                        iconSize = 18.dp,
+                        onClick = { if (renewalDay > 1) renewalDay-- }
+                    )
+                    Text(
+                        text = stringResource(R.string.quota_day_badge, renewalDay),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
+                    CalmIconBox(
+                        icon = Lucide.Plus,
+                        tone = p.blue,
+                        size = 44.dp,
+                        corner = 13.dp,
+                        iconSize = 18.dp,
+                        onClick = { if (renewalDay < 31) renewalDay++ }
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    (1..31).forEach { day ->
+                    listOf(1, 5, 10, 15, 20, 25, 28).forEach { day ->
                         CalmChip(
                             text = "$day",
                             selected = renewalDay == day,
@@ -463,11 +508,16 @@ fun MoreScreen(
                             onSaveQuota(cap, renewalDay, used)
                             showQuotaSheet = false
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.sageDeep)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = p.sageDeep,
+                            contentColor = Color.White
+                        )
                     ) {
-                        Text(stringResource(R.string.save), fontWeight = FontWeight.ExtraBold)
+                        Text(stringResource(R.string.save), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -485,28 +535,34 @@ private fun ToolTile(
 ) {
     val p = calm()
     val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 82.dp)
+            .calmPressScale(interactionSource, targetScale = 0.94f)
+            .defaultMinSize(minHeight = 86.dp)
             .clip(shape)
             .background(p.cardSoft)
             .border(1.dp, p.border, shape)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
     ) {
         CalmIconBox(
             icon = icon,
             tone = tone,
-            size = 36.dp,
+            size = 38.dp,
             corner = 12.dp,
-            iconSize = 18.dp
+            iconSize = 19.dp
         )
         Text(
             text = label,
-            fontSize = 9.5.sp,
-            lineHeight = 13.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Bold,
             color = p.text,
             textAlign = TextAlign.Center,
@@ -541,7 +597,7 @@ private fun SettingsRow(
         CalmIconBox(
             icon = icon,
             tone = tone,
-            size = 38.dp,
+            size = 40.dp,
             corner = 13.dp,
             iconSize = 19.dp
         )
@@ -549,15 +605,15 @@ private fun SettingsRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
                 color = p.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
-                fontSize = 9.5.sp,
+                fontSize = 11.sp,
                 color = p.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

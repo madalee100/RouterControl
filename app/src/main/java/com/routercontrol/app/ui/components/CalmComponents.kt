@@ -3,22 +3,36 @@
  */
 package com.routercontrol.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,25 +44,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.composables.icons.lucide.ArrowLeft
-import com.composables.icons.lucide.ArrowRight
-import com.composables.icons.lucide.Bell
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.SlidersHorizontal
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,7 +67,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -71,12 +82,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowRight
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.SlidersHorizontal
 import com.routercontrol.app.R
 import com.routercontrol.app.ui.theme.CalmPalette
 import com.routercontrol.app.ui.theme.CalmTone
 import com.routercontrol.app.ui.theme.LocalCalmPalette
 
-/** Soft rounded Calm Home card with gentle border & shadow. */
+/** Soft rounded Calm Home card with gentle border, shadow & tactile press scale. */
 @Composable
 fun CalmCard(
     modifier: Modifier = Modifier,
@@ -87,15 +104,37 @@ fun CalmCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(26.dp)
+    val animatedBg by animateColorAsState(
+        targetValue = background,
+        animationSpec = CalmMotion.colorTween,
+        label = "cardBg"
+    )
+    val animatedBorder by animateColorAsState(
+        targetValue = borderColor,
+        animationSpec = CalmMotion.colorTween,
+        label = "cardBorder"
+    )
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier
+            .then(if (onClick != null) Modifier.calmPressScale(interactionSource, targetScale = 0.98f) else Modifier)
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = shape,
-        color = background,
+        color = animatedBg,
         tonalElevation = 0.dp,
         shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, borderColor)
+        border = BorderStroke(1.dp, animatedBorder)
     ) {
         Column(
             modifier = Modifier
@@ -106,7 +145,7 @@ fun CalmCard(
     }
 }
 
-/** Rounded tinted icon container (soft background + colored icon). */
+/** Rounded tinted icon container (soft background + colored icon) with optional click. */
 @Composable
 fun CalmIconBox(
     icon: ImageVector,
@@ -114,42 +153,60 @@ fun CalmIconBox(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     corner: Dp = 14.dp,
-    iconSize: Dp = 20.dp
+    iconSize: Dp = 20.dp,
+    onClick: (() -> Unit)? = null
 ) {
+    val bg by animateColorAsState(tone.soft, CalmMotion.colorTween, label = "iconBoxBg")
+    val fg by animateColorAsState(tone.text, CalmMotion.colorTween, label = "iconBoxFg")
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .then(if (onClick != null) Modifier.calmPressScale(interactionSource, targetScale = 0.9f) else Modifier)
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(tone.soft),
+            .background(bg)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = tone.text,
+            tint = fg,
             modifier = Modifier.size(iconSize)
         )
     }
 }
 
-/** Small non-interactive status pill. */
+/** Small non-interactive status pill (minimum 11sp for crisp Arabic legibility). */
 @Composable
 fun CalmPill(
     text: String,
     tone: CalmTone,
     modifier: Modifier = Modifier
 ) {
+    val bg by animateColorAsState(tone.soft, CalmMotion.colorTween, label = "pillBg")
+    val fg by animateColorAsState(tone.text, CalmMotion.colorTween, label = "pillFg")
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(tone.soft)
+            .background(bg)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = tone.text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = fg,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
@@ -157,7 +214,7 @@ fun CalmPill(
     }
 }
 
-/** Interactive soft pill button (minimum 48dp touch target). */
+/** Interactive soft pill button (minimum 48dp touch target + spring press feedback). */
 @Composable
 fun CalmSoftButton(
     text: String,
@@ -168,14 +225,25 @@ fun CalmSoftButton(
     enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(14.dp)
-    val alpha = if (enabled) 1f else 0.5f
+    val alphaFactor = if (enabled) 1f else 0.5f
+    val bg by animateColorAsState(tone.soft.copy(alpha = tone.soft.alpha * alphaFactor), CalmMotion.colorTween, label = "softBtnBg")
+    val border by animateColorAsState(tone.border.copy(alpha = tone.border.alpha * alphaFactor), CalmMotion.colorTween, label = "softBtnBorder")
+    val fg by animateColorAsState(tone.text.copy(alpha = alphaFactor), CalmMotion.colorTween, label = "softBtnFg")
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
+            .calmPressScale(interactionSource, enabled = enabled, targetScale = 0.96f)
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(tone.soft.copy(alpha = tone.soft.alpha * alpha))
-            .border(1.dp, tone.border.copy(alpha = tone.border.alpha * alpha), shape)
-            .clickable(enabled = enabled, onClick = onClick)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -187,16 +255,16 @@ fun CalmSoftButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = tone.text.copy(alpha = alpha),
+                    tint = fg,
                     modifier = Modifier.size(17.dp)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = text,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = tone.text.copy(alpha = alpha),
+                fontWeight = FontWeight.Bold,
+                color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -204,7 +272,7 @@ fun CalmSoftButton(
     }
 }
 
-/** Interactive pill chip used for filters and selectable options (minimum 48dp touch target). */
+/** Interactive pill chip used for filters & selectable options (48dp touch target + smooth color transition). */
 @Composable
 fun CalmChip(
     text: String,
@@ -217,17 +285,25 @@ fun CalmChip(
 ) {
     val p = LocalCalmPalette.current
     val shape = CircleShape
-    val bg = if (selected) tone.soft else p.card
-    val fg = if (selected) tone.text else p.muted
-    val border = if (selected) tone.border else p.border
+    val bg by animateColorAsState(if (selected) tone.soft else p.card, CalmMotion.colorTween, label = "chipBg")
+    val fg by animateColorAsState(if (selected) tone.text else p.muted, CalmMotion.colorTween, label = "chipFg")
+    val border by animateColorAsState(if (selected) tone.border else p.border, CalmMotion.colorTween, label = "chipBorder")
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
+            .calmPressScale(interactionSource, enabled = enabled, targetScale = 0.94f)
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 13.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -239,14 +315,14 @@ fun CalmChip(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = fg,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
             }
             Text(
                 text = text,
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 color = fg,
                 maxLines = 1,
                 softWrap = false,
@@ -256,15 +332,21 @@ fun CalmChip(
     }
 }
 
-/** Rounded sage progress bar. */
+/** Rounded animated sage progress bar. */
 @Composable
 fun CalmProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
-    height: Dp = 9.dp
+    height: Dp = 9.dp,
+    startColor: Color = LocalCalmPalette.current.sage,
+    endColor: Color = LocalCalmPalette.current.sageDeep
 ) {
     val p = LocalCalmPalette.current
-    val fraction = progress.coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
+        label = "calmProgressFill"
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -273,22 +355,21 @@ fun CalmProgressBar(
             .background(p.cardSoft)
             .border(1.dp, p.border, CircleShape)
     ) {
-        if (fraction > 0f) {
+        if (animatedFraction > 0.005f) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(fraction)
+                    .fillMaxWidth(animatedFraction)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(p.sage, p.sageDeep)))
+                    .background(Brush.horizontalGradient(listOf(startColor, endColor)))
             )
         }
     }
 }
 
 /**
- * Animated APK update progress bar with smooth spring/tween fill interpolation,
- * continuous diagonal shimmer sweep across the filled track, a subtle glowing tip dot,
- * and an indeterminate gliding state while connecting (progress == 0f).
+ * Animated APK update progress bar with smooth fill interpolation,
+ * continuous diagonal shimmer sweep, pulsing tip dot, and indeterminate gliding state.
  */
 @Composable
 fun CalmAnimatedUpdateBar(
@@ -336,7 +417,7 @@ fun CalmAnimatedUpdateBar(
             ) {
                 Text(
                     text = label,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.sageText,
                     maxLines = 1,
@@ -346,7 +427,7 @@ fun CalmAnimatedUpdateBar(
                 Spacer(modifier = Modifier.width(8.dp))
                 CalmLtrText(
                     text = if (clamped <= 0f) "..." else "${(animatedFill * 100).toInt()}%",
-                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
+                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
                     color = p.sageText
                 )
             }
@@ -365,7 +446,6 @@ fun CalmAnimatedUpdateBar(
             val corner = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f)
 
             if (clamped <= 0.005f) {
-                // Smooth gliding indeterminate capsule while starting download
                 val pillW = w * 0.34f
                 val startX = (shimmerShift - 0.17f) * w
                 drawRoundRect(
@@ -385,7 +465,6 @@ fun CalmAnimatedUpdateBar(
                 )
             } else {
                 val fillW = (w * animatedFill).coerceAtLeast(h)
-                // Base gradient fill
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(p.sage, p.sageDeep),
@@ -397,7 +476,6 @@ fun CalmAnimatedUpdateBar(
                     cornerRadius = corner
                 )
 
-                // Moving glossy shimmer highlight sweeping inside the filled portion
                 val bandW = (w * 0.28f).coerceAtLeast(h * 2f)
                 val bandStart = (shimmerShift * fillW) - bandW * 0.5f
                 if (bandStart < fillW && bandStart + bandW > 0f) {
@@ -419,7 +497,6 @@ fun CalmAnimatedUpdateBar(
                     )
                 }
 
-                // Subtle pulsing tip glow on the moving edge
                 if (animatedFill < 0.995f) {
                     val tipX = (fillW - h / 2f).coerceIn(h / 2f, w - h / 2f)
                     drawCircle(
@@ -473,30 +550,46 @@ fun LtrRow(
     }
 }
 
-/** Multi-layered circular health/score ring in Calm Home style. */
+/**
+ * Multi-layered animated circular health/score ring in Calm Home style.
+ * Supports animated count-up integers and optional [displayText] (e.g. "--" before first scan).
+ */
 @Composable
 fun CalmScoreRing(
     score: Int,
     label: String,
     modifier: Modifier = Modifier,
+    displayText: String? = null,
     size: Dp = 76.dp,
     ringColor: Color = Color.White,
     ringEndColor: Color? = null,
     trackColor: Color = Color.White.copy(alpha = 0.22f),
     innerFillColor: Color = Color.White.copy(alpha = 0.08f),
     numberColor: Color = Color.White,
-    labelColor: Color = Color.White.copy(alpha = 0.88f),
+    labelColor: Color = Color.White.copy(alpha = 0.90f),
     strokeWidth: Dp = 6.dp,
     numberSize: Int = 22,
-    labelSize: Int = 10,
+    labelSize: Int = 11,
     showDenominator: Boolean = false
 ) {
     val clamped = score.coerceIn(0, 100)
+    val isPlaceholder = displayText != null
     val animatedSweep by animateFloatAsState(
-        targetValue = (clamped / 100f) * 360f,
-        animationSpec = spring(stiffness = 160f, dampingRatio = 0.78f),
+        targetValue = if (isPlaceholder) 0f else (clamped / 100f) * 360f,
+        animationSpec = spring(stiffness = 140f, dampingRatio = 0.78f),
         label = "calm_ring"
     )
+    val animatedScore by animateIntAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "calm_ring_count"
+    )
+    val animatedRingColor by animateColorAsState(
+        targetValue = ringColor,
+        animationSpec = CalmMotion.colorTween,
+        label = "calm_ring_color"
+    )
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -509,13 +602,11 @@ fun CalmScoreRing(
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val innerRadius = (arcSize.width / 2f) - strokePx * 0.55f
 
-                // Subtle filled backing inside ring
                 drawCircle(
                     color = innerFillColor,
                     radius = innerRadius.coerceAtLeast(0f),
                     center = center
                 )
-                // Full track circle
                 drawArc(
                     color = trackColor,
                     startAngle = 0f,
@@ -525,57 +616,57 @@ fun CalmScoreRing(
                     size = arcSize,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
-                // Gradient progress arc
-                val endCol = ringEndColor ?: ringColor.copy(alpha = 0.82f)
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        0f to endCol,
-                        0.5f to ringColor,
-                        1f to ringColor
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = animatedSweep.coerceAtLeast(4f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
-                // Glowing tip indicator dot
-                if (animatedSweep > 8f) {
-                    val angleRad = Math.toRadians((-90f + animatedSweep).toDouble())
-                    val r = arcSize.width / 2f
-                    val tip = Offset(
-                        x = center.x + (r * kotlin.math.cos(angleRad)).toFloat(),
-                        y = center.y + (r * kotlin.math.sin(angleRad)).toFloat()
+                if (!isPlaceholder) {
+                    val endCol = ringEndColor ?: animatedRingColor.copy(alpha = 0.82f)
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            0f to endCol,
+                            0.5f to animatedRingColor,
+                            1f to animatedRingColor
+                        ),
+                        startAngle = -90f,
+                        sweepAngle = animatedSweep.coerceAtLeast(4f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
                     )
-                    drawCircle(
-                        color = ringColor.copy(alpha = 0.30f),
-                        radius = strokePx * 0.95f,
-                        center = tip
-                    )
-                    drawCircle(
-                        color = ringColor,
-                        radius = strokePx * 0.42f,
-                        center = tip
-                    )
+                    if (animatedSweep > 8f) {
+                        val angleRad = Math.toRadians((-90f + animatedSweep).toDouble())
+                        val r = arcSize.width / 2f
+                        val tip = Offset(
+                            x = center.x + (r * kotlin.math.cos(angleRad)).toFloat(),
+                            y = center.y + (r * kotlin.math.sin(angleRad)).toFloat()
+                        )
+                        drawCircle(
+                            color = animatedRingColor.copy(alpha = 0.30f),
+                            radius = strokePx * 0.95f,
+                            center = tip
+                        )
+                        drawCircle(
+                            color = animatedRingColor,
+                            radius = strokePx * 0.42f,
+                            center = tip
+                        )
+                    }
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "$clamped",
+                        text = displayText ?: "$animatedScore",
                         fontSize = numberSize.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         color = numberColor,
-                        lineHeight = (numberSize + 1).sp,
+                        lineHeight = (numberSize + 2).sp,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
-                    if (showDenominator) {
+                    if (showDenominator && !isPlaceholder) {
                         Text(
                             text = "%",
-                            fontSize = (numberSize * 0.46f).toInt().coerceAtLeast(9).sp,
+                            fontSize = (numberSize * 0.48f).toInt().coerceAtLeast(11).sp,
                             fontWeight = FontWeight.Bold,
-                            color = numberColor.copy(alpha = 0.72f),
+                            color = numberColor.copy(alpha = 0.78f),
                             modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
@@ -586,8 +677,8 @@ fun CalmScoreRing(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = label,
-                fontSize = labelSize.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = labelSize.coerceAtLeast(11).sp,
+                fontWeight = FontWeight.SemiBold,
                 color = labelColor,
                 maxLines = 1,
                 softWrap = false,
@@ -597,7 +688,7 @@ fun CalmScoreRing(
     }
 }
 
-/** Compact icon button with a full 48dp touch target and a 38dp visual circle. */
+/** Compact icon button with a full 48dp touch target, press scale, and optional spinning icon. */
 @Composable
 fun CalmIconButton(
     icon: ImageVector,
@@ -609,44 +700,59 @@ fun CalmIconButton(
     loading: Boolean = false
 ) {
     val p = LocalCalmPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val rotation = if (loading) {
+        val transition = rememberInfiniteTransition(label = "iconSpin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "iconSpinAngle"
+        ).value
+    } else {
+        0f
+    }
+
     Box(
         modifier = modifier
+            .calmPressScale(interactionSource, targetScale = 0.9f)
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(39.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(p.card)
                 .border(1.dp, p.border, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = tint
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier
+                    .size(19.dp)
+                    .graphicsLayer { rotationZ = rotation }
+            )
         }
         if (badgeDot) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 7.dp)
+                    .padding(top = 7.dp, end = 8.dp)
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE08B4C))
+                    .background(p.notificationDot)
                     .border(1.5.dp, p.card, CircleShape)
             )
         }
@@ -662,16 +768,22 @@ fun CalmLangButton(
     modifier: Modifier = Modifier
 ) {
     val p = LocalCalmPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .calmPressScale(interactionSource, targetScale = 0.9f)
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(39.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(p.card)
                 .border(1.dp, p.border, CircleShape),
@@ -679,8 +791,8 @@ fun CalmLangButton(
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
                 color = p.sageText,
                 style = TextStyle(textDirection = TextDirection.Ltr)
             )
@@ -688,7 +800,7 @@ fun CalmLangButton(
     }
 }
 
-/** Fixed Calm Home header used across all tabs & sub-screens. */
+/** Fixed Calm Home header with animated titles, pulsing status dot & spinning refresh icon. */
 @Composable
 fun CalmTopBar(
     hi: String,
@@ -701,65 +813,81 @@ fun CalmTopBar(
     isRefreshing: Boolean,
     hasNotificationDot: Boolean,
     onNotifications: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isOnline: Boolean = true
 ) {
     val p = LocalCalmPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+            .padding(start = if (showBack) 8.dp else 16.dp, end = 6.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showBack) {
+        AnimatedVisibility(
+            visible = showBack,
+            enter = expandHorizontally() + fadeIn(),
+            exit = shrinkHorizontally() + fadeOut()
+        ) {
             val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             CalmIconButton(
                 icon = if (isRtl) Lucide.ArrowRight else Lucide.ArrowLeft,
                 contentDescription = stringResource(R.string.calm_cd_back),
                 onClick = onBack,
-                modifier = Modifier.padding(end = 6.dp)
+                modifier = Modifier.padding(end = 2.dp)
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = hi,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = title,
-                fontSize = 23.sp,
-                lineHeight = 28.sp,
-                fontWeight = FontWeight.Black,
-                color = p.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 2.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(p.sage)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
+
+        AnimatedContent(
+            targetState = Triple(hi, title, subtitle),
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 5 })
+            },
+            modifier = Modifier.weight(1f),
+            label = "topBarCopy"
+        ) { (curHi, curTitle, curSub) ->
+            Column {
                 Text(
-                    text = subtitle,
-                    fontSize = 10.5.sp,
+                    text = curHi,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = p.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = curTitle,
+                    fontSize = 21.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 1.dp)
+                ) {
+                    CalmPulseDot(
+                        color = if (isOnline) p.sage else p.orange.text,
+                        size = 6.dp,
+                        active = isOnline
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = curSub,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
+
         Row(
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            horizontalArrangement = Arrangement.spacedBy((-4).dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CalmIconButton(
@@ -783,13 +911,138 @@ fun CalmTopBar(
     }
 }
 
-/** Small decorative soft gradient background card helper (Calm hero card). */
+/** Floating Calm Home bottom navigation bar with sliding spring pill & haptic feedback. */
+@Composable
+fun CalmFloatingNavBar(
+    items: List<PillNavItem>,
+    selectedRoute: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalCalmPalette.current
+    val haptics = LocalHapticFeedback.current
+    val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = p.card.copy(alpha = 0.96f),
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, p.border)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            val itemCount = items.size.coerceAtLeast(1)
+            val slotWidth = maxWidth / itemCount
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 380f
+                ),
+                label = "navPillOffset"
+            )
+
+            // Sliding active capsule indicator
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .height(54.dp)
+                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(p.sageSoft)
+                    .border(1.dp, p.sageBorder, RoundedCornerShape(20.dp))
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val selected = idx == selectedIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) p.sageText else p.muted,
+                        animationSpec = CalmMotion.colorTween,
+                        label = "navTint_${item.route}"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1.0f,
+                        animationSpec = CalmMotion.snappySpring,
+                        label = "navScale_${item.route}"
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(item.route)
+                                }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Calm Home hero gradient container with slow drifting ambient highlights. */
 @Composable
 fun CalmHeroContainer(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalCalmPalette.current
+    val transition = rememberInfiniteTransition(label = "heroAmbient")
+    val drift by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "heroDrift"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -798,19 +1051,28 @@ fun CalmHeroContainer(
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(
-                color = Color.White.copy(alpha = 0.09f),
-                radius = size.width * 0.30f,
-                center = Offset(size.width * 0.06f, size.height * -0.05f)
+                color = Color.White.copy(alpha = 0.08f),
+                radius = size.width * 0.31f,
+                center = Offset(
+                    x = size.width * (0.06f + drift * 0.03f),
+                    y = size.height * (-0.04f + drift * 0.02f)
+                )
             )
             drawCircle(
                 color = Color.White.copy(alpha = 0.06f),
-                radius = size.width * 0.22f,
-                center = Offset(size.width * 0.92f, size.height * 0.14f)
+                radius = size.width * 0.23f,
+                center = Offset(
+                    x = size.width * (0.92f - drift * 0.03f),
+                    y = size.height * (0.14f + drift * 0.03f)
+                )
             )
             drawCircle(
                 color = Color.White.copy(alpha = 0.05f),
-                radius = size.width * 0.18f,
-                center = Offset(size.width * 0.62f, size.height * 1.05f)
+                radius = size.width * 0.19f,
+                center = Offset(
+                    x = size.width * (0.62f + drift * 0.04f),
+                    y = size.height * 1.05f
+                )
             )
         }
         Column(

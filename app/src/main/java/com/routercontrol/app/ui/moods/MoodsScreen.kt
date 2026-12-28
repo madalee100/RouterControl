@@ -3,9 +3,16 @@
  */
 package com.routercontrol.app.ui.moods
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,10 +47,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Gamepad2
+import com.composables.icons.lucide.Lucide
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.SmartModeState
@@ -55,9 +60,11 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.calmPressScale
 import java.util.Locale
 
 @Composable
@@ -93,11 +100,15 @@ fun MoodsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.moods_current_title),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
                     color = p.text
                 )
-                if (smartMode.activeMode != SmartModeType.NORMAL) {
+                AnimatedVisibility(
+                    visible = smartMode.activeMode != SmartModeType.NORMAL,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut()
+                ) {
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -108,8 +119,8 @@ fun MoodsScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.moods_turn_off),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
                             color = p.orange.text
                         )
                     }
@@ -122,13 +133,13 @@ fun MoodsScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .background(p.cardSoft)
                     .border(1.dp, activeTone.border, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CalmIconBox(
                     icon = activeSpec.icon,
                     tone = activeTone,
-                    size = 38.dp,
+                    size = 40.dp,
                     corner = 13.dp,
                     iconSize = 19.dp
                 )
@@ -136,13 +147,13 @@ fun MoodsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(activeSpec.nameRes),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
                         color = p.text
                     )
                     Text(
                         text = stringResource(activeSpec.descRes),
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         color = p.muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -151,12 +162,18 @@ fun MoodsScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 CalmPill(text = stringResource(R.string.mood_ping_pill, activePing), tone = activeTone)
             }
-            if (smartMode.activeMode == SmartModeType.GAME && !consoleName.isNullOrBlank() && !smartMode.activationError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                CalmPill(
-                    text = stringResource(R.string.mood_active_on, consoleName),
-                    tone = activeTone
-                )
+            AnimatedVisibility(
+                visible = smartMode.activeMode == SmartModeType.GAME && !consoleName.isNullOrBlank() && !smartMode.activationError
+            ) {
+                consoleName?.let { name ->
+                    Column {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CalmPill(
+                            text = stringResource(R.string.mood_active_on, name),
+                            tone = activeTone
+                        )
+                    }
+                }
             }
         }
 
@@ -169,13 +186,13 @@ fun MoodsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.moods_choose),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
                     color = p.text
                 )
                 Text(
                     text = stringResource(R.string.moods_count, moodSpecs.size),
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.muted
                 )
@@ -196,7 +213,7 @@ fun MoodsScreen(
         }
 
         // 3. Runtime note / console picker when activation needs attention
-        if (smartMode.activationError && noteText.isNotBlank()) {
+        AnimatedVisibility(visible = smartMode.activationError && noteText.isNotBlank()) {
             CalmCard(borderColor = p.orange.border) {
                 val badgeLabel = when {
                     smartMode.isTargetOffline && !smartMode.targetDeviceName.isNullOrBlank() ->
@@ -218,13 +235,14 @@ fun MoodsScreen(
                     CalmSoftButton(
                         text = stringResource(R.string.mood_select_console),
                         tone = p.orange,
-                        icon = Icons.Rounded.SportsEsports,
+                        icon = Lucide.Gamepad2,
                         onClick = { showConsolePicker = true },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-        } else if (smartMode.activeMode != SmartModeType.NORMAL && noteText.isNotBlank()) {
+        }
+        AnimatedVisibility(visible = !smartMode.activationError && smartMode.activeMode != SmartModeType.NORMAL && noteText.isNotBlank()) {
             CalmCard {
                 Text(
                     text = noteText,
@@ -235,7 +253,7 @@ fun MoodsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
     }
 
     if (showConsolePicker) {
@@ -244,6 +262,7 @@ fun MoodsScreen(
         }
         AlertDialog(
             onDismissRequest = { showConsolePicker = false },
+            containerColor = p.card,
             title = { Text(stringResource(R.string.mood_select_console_title)) },
             text = {
                 Column(
@@ -287,7 +306,7 @@ fun MoodsScreen(
                                 )
                                 CalmLtrText(
                                     text = "${dev.ip} • ${dev.band}",
-                                    style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                                    style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                                     color = p.muted,
                                     modifier = Modifier.padding(top = 2.dp)
                                 )
@@ -303,7 +322,10 @@ fun MoodsScreen(
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showConsolePicker = false }) {
+                OutlinedButton(
+                    onClick = { showConsolePicker = false },
+                    shape = RoundedCornerShape(14.dp)
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -325,22 +347,38 @@ private fun MoodOptionRow(
     } else {
         Brush.verticalGradient(listOf(p.cardSoft, p.cardSoft))
     }
-    val borderColor = if (selected) tone.border else p.border
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) tone.border else p.border,
+        animationSpec = CalmMotion.colorTween,
+        label = "moodBorder"
+    )
+    val checkBg by animateColorAsState(
+        targetValue = if (selected) tone.text else p.card,
+        animationSpec = CalmMotion.colorTween,
+        label = "moodCheckBg"
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .calmPressScale(interactionSource, targetScale = 0.975f)
+            .defaultMinSize(minHeight = 60.dp)
             .clip(shape)
             .background(bgBrush)
-            .border(1.dp, borderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 9.dp),
+            .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CalmIconBox(
             icon = spec.icon,
             tone = tone,
-            size = 38.dp,
+            size = 40.dp,
             corner = 13.dp,
             iconSize = 19.dp
         )
@@ -348,15 +386,15 @@ private fun MoodOptionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(spec.nameRes),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
                 color = p.text
             )
             Text(
                 text = stringResource(spec.descRes),
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
                 color = p.muted,
-                lineHeight = 15.sp,
+                lineHeight = 16.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -364,18 +402,22 @@ private fun MoodOptionRow(
         Spacer(modifier = Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(22.dp)
+                .size(24.dp)
                 .clip(CircleShape)
-                .background(if (selected) tone.text else p.card)
+                .background(checkBg)
                 .border(1.5.dp, if (selected) tone.text else p.border, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selected,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut()
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = Lucide.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }

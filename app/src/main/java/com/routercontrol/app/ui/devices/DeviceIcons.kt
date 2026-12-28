@@ -1,0 +1,322 @@
+/*
+ * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.ui.devices
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Camera
+import com.composables.icons.lucide.Car
+import com.composables.icons.lucide.Cast
+import com.composables.icons.lucide.Cpu
+import com.composables.icons.lucide.Gamepad2
+import com.composables.icons.lucide.Headphones
+import com.composables.icons.lucide.Laptop
+import com.composables.icons.lucide.Lightbulb
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Monitor
+import com.composables.icons.lucide.MonitorSmartphone
+import com.composables.icons.lucide.Plug
+import com.composables.icons.lucide.Printer
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Server
+import com.composables.icons.lucide.Smartphone
+import com.composables.icons.lucide.Speaker
+import com.composables.icons.lucide.Tablet
+import com.composables.icons.lucide.Tv
+import com.composables.icons.lucide.WandSparkles
+import com.composables.icons.lucide.Watch
+import com.routercontrol.app.R
+import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.ui.components.CalmIconBox
+import com.routercontrol.app.ui.components.CalmMotion
+import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.calmPressScale
+
+data class DeviceIconOption(
+    val key: String?,
+    val icon: ImageVector,
+    @StringRes val labelRes: Int
+)
+
+val deviceIconOptions: List<DeviceIconOption> = listOf(
+    DeviceIconOption(null, Lucide.WandSparkles, R.string.device_icon_auto),
+    DeviceIconOption("phone", Lucide.Smartphone, R.string.device_icon_phone),
+    DeviceIconOption("tablet", Lucide.Tablet, R.string.device_icon_tablet),
+    DeviceIconOption("laptop", Lucide.Laptop, R.string.device_icon_laptop),
+    DeviceIconOption("desktop", Lucide.Monitor, R.string.device_icon_desktop),
+    DeviceIconOption("tv", Lucide.Tv, R.string.device_icon_tv),
+    DeviceIconOption("streaming", Lucide.Cast, R.string.device_icon_streaming),
+    DeviceIconOption("console", Lucide.Gamepad2, R.string.device_icon_console),
+    DeviceIconOption("router", Lucide.Router, R.string.device_icon_router),
+    DeviceIconOption("printer", Lucide.Printer, R.string.device_icon_printer),
+    DeviceIconOption("speaker", Lucide.Speaker, R.string.device_icon_speaker),
+    DeviceIconOption("headphones", Lucide.Headphones, R.string.device_icon_headphones),
+    DeviceIconOption("watch", Lucide.Watch, R.string.device_icon_watch),
+    DeviceIconOption("camera", Lucide.Camera, R.string.device_icon_camera),
+    DeviceIconOption("smart_bulb", Lucide.Lightbulb, R.string.device_icon_smart_bulb),
+    DeviceIconOption("smart_plug", Lucide.Plug, R.string.device_icon_smart_plug),
+    DeviceIconOption("server", Lucide.Server, R.string.device_icon_server),
+    DeviceIconOption("iot", Lucide.Cpu, R.string.device_icon_iot),
+    DeviceIconOption("car", Lucide.Car, R.string.device_icon_car),
+    DeviceIconOption("generic", Lucide.MonitorSmartphone, R.string.device_icon_generic)
+)
+
+fun categoryDefaultIcon(category: DeviceCategory): ImageVector = when (category) {
+    DeviceCategory.CONSOLE -> Lucide.Gamepad2
+    DeviceCategory.SMART_TV -> Lucide.Tv
+    DeviceCategory.STREAMING_BOX -> Lucide.Cast
+    DeviceCategory.PHONE -> Lucide.Smartphone
+    DeviceCategory.LAPTOP -> Lucide.Laptop
+    DeviceCategory.ACCESS_POINT -> Lucide.Router
+    DeviceCategory.PRINTER -> Lucide.Printer
+    DeviceCategory.IOT -> Lucide.Plug
+    else -> Lucide.MonitorSmartphone
+}
+
+fun resolveDeviceIcon(customIcon: String?, category: DeviceCategory): ImageVector {
+    val key = customIcon?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    if (key != null) {
+        deviceIconOptions.firstOrNull { it.key == key }?.let { return it.icon }
+    }
+    return categoryDefaultIcon(category)
+}
+
+fun resolveDeviceIcon(device: ClientDevice): ImageVector =
+    resolveDeviceIcon(device.customIcon, device.category)
+
+/** Animated grid picker for choosing a persistent custom icon for a device. */
+@Composable
+fun DeviceIconPickerGrid(
+    selectedKey: String?,
+    fallbackCategory: DeviceCategory,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+    gridHeightDp: Int = 216
+) {
+    val p = calm()
+    val haptics = LocalHapticFeedback.current
+    val normalizedSelected = selectedKey?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(p.cardSoft)
+                .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CalmIconBox(
+                icon = resolveDeviceIcon(normalizedSelected, fallbackCategory),
+                tone = p.green,
+                size = 40.dp,
+                corner = 13.dp,
+                iconSize = 20.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.device_icon_picker_preview),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.muted
+                )
+                val selectedOption = deviceIconOptions.firstOrNull { it.key == normalizedSelected }
+                    ?: deviceIconOptions.first()
+                Text(
+                    text = stringResource(selectedOption.labelRes),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(gridHeightDp.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(deviceIconOptions, key = { it.key ?: "auto" }) { option ->
+                val isSelected = normalizedSelected == option.key
+                val bg by animateColorAsState(
+                    targetValue = if (isSelected) p.sageSoft else p.cardSoft,
+                    animationSpec = CalmMotion.colorTween,
+                    label = "iconOptBg_${option.key}"
+                )
+                val border by animateColorAsState(
+                    targetValue = if (isSelected) p.sageDeep else p.border,
+                    animationSpec = CalmMotion.colorTween,
+                    label = "iconOptBorder_${option.key}"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (isSelected) p.sageText else p.muted,
+                    animationSpec = CalmMotion.colorTween,
+                    label = "iconOptFg_${option.key}"
+                )
+                val scale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.04f else 1f,
+                    animationSpec = CalmMotion.snappySpring,
+                    label = "iconOptScale_${option.key}"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .calmPressScale(interactionSource, targetScale = 0.92f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(bg)
+                        .border(if (isSelected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = {
+                                if (!isSelected) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onSelect(option.key)
+                            }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = option.icon,
+                        contentDescription = stringResource(option.labelRes),
+                        tint = fg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(option.labelRes),
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) p.sageText else p.text,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Standalone 1-tap dialog opened when tapping a device's icon box directly. */
+@Composable
+fun DeviceIconPickerDialog(
+    device: ClientDevice,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = calm()
+    var pickedKey by remember(device.mac, device.customIcon) { mutableStateOf(device.customIcon) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.card,
+        title = {
+            Column {
+                Text(
+                    text = stringResource(R.string.device_icon_picker_title),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text
+                )
+                Text(
+                    text = device.displayLabel,
+                    fontSize = 12.sp,
+                    color = p.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            DeviceIconPickerGrid(
+                selectedKey = pickedKey,
+                fallbackCategory = device.category,
+                onSelect = { pickedKey = it },
+                gridHeightDp = 250
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSelect(pickedKey) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = p.sageDeep,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}

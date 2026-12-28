@@ -684,7 +684,8 @@ class RouterControlRepository(
                     isTrusted = saved.isTrusted || d.isTrusted,
                     isBlocked = saved.isBlocked || d.isBlocked,
                     parentalGroup = saved.parentalGroup ?: d.parentalGroup,
-                    blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null
+                    blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null,
+                    customIcon = saved.customIcon ?: d.customIcon
                 )
             } else {
                 d.copy(mac = normMac)
@@ -1185,6 +1186,15 @@ class RouterControlRepository(
         _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(parentalGroup = cleaned) else it }
         if (cleaned != null && _savedGroups.value.none { it.equals(cleaned, ignoreCase = true) }) {
             persistSavedGroups(_savedGroups.value + cleaned)
+        }
+    }
+
+    suspend fun setDeviceCustomIcon(mac: String, iconKey: String?) {
+        val normMac = DeviceDeduplicator.normalizeMac(mac)
+        val cleaned = iconKey?.trim()?.takeIf { it.isNotBlank() }
+        db.deviceDao().setCustomIcon(normMac, cleaned)
+        _devices.value = _devices.value.map {
+            if (it.mac.equals(normMac, true)) it.copy(customIcon = cleaned) else it
         }
     }
 
@@ -1809,7 +1819,8 @@ class RouterControlRepository(
                     isBlocked = entity.isBlocked,
                     isOnline = false,
                     parentalGroup = entity.parentalGroup,
-                    blockedUntilMillis = entity.blockedUntilMillis
+                    blockedUntilMillis = entity.blockedUntilMillis,
+                    customIcon = entity.customIcon
                 )
                 if (device.isGamingConsole || (explicitMac != null && norm.equals(explicitMac, ignoreCase = true))) {
                     device
@@ -3391,6 +3402,7 @@ private fun ClientDevice.toEntity() = DeviceEntity(
     totalConsumedGb = totalConsumedGb,
     parentalGroup = parentalGroup,
     blockedUntilMillis = blockedUntilMillis,
+    customIcon = customIcon,
     lastSeenMillis = lastSeenMillis
 )
 
@@ -3407,6 +3419,7 @@ private fun DeviceEntity.toDomain() = ClientDevice(
     totalConsumedGb = totalConsumedGb,
     parentalGroup = parentalGroup,
     blockedUntilMillis = blockedUntilMillis,
+    customIcon = customIcon,
     lastSeenMillis = lastSeenMillis
 )
 

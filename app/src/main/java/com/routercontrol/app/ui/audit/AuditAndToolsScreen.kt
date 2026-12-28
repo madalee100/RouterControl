@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,12 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,25 +32,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Gauge
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ShieldCheck
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.toolkit.PingStats
-import com.routercontrol.app.ui.components.BentoGlassCard
-import com.routercontrol.app.ui.components.BentoIconBadge
-import com.routercontrol.app.ui.components.CompactButtonPadding
-import com.routercontrol.app.ui.components.HealthScoreRing
-import com.routercontrol.app.ui.components.SignalBadgePill
+import com.routercontrol.app.ui.components.CalmCard
+import com.routercontrol.app.ui.components.CalmEmptyState
+import com.routercontrol.app.ui.components.CalmIconBox
+import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmScoreRing
 import com.routercontrol.app.ui.components.WifiChannelGraph
-import com.routercontrol.app.ui.theme.AuraAmberWarn
-import com.routercontrol.app.ui.theme.AuraCoralDanger
-import com.routercontrol.app.ui.theme.AuraEmeraldSafe
-import com.routercontrol.app.ui.theme.BrandCyanGlow
+import com.routercontrol.app.ui.components.calm
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -64,6 +66,7 @@ fun AuditAndToolsScreen(
     onRunPing: suspend (String) -> PingStats,
     onScanPorts: suspend (String) -> List<Int>
 ) {
+    val p = calm()
     val isArabic = Locale.getDefault().language.startsWith("ar")
     val scope = rememberCoroutineScope()
     var targetHost by remember { mutableStateOf("1.1.1.1") }
@@ -74,10 +77,10 @@ fun AuditAndToolsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        item(key = "run_btn") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -86,44 +89,68 @@ fun AuditAndToolsScreen(
                 Button(
                     onClick = onRunAudit,
                     shape = RoundedCornerShape(16.dp),
-                    contentPadding = CompactButtonPadding
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = p.sageDeep,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.ShieldCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.run_audit), maxLines = 1)
+                    Text(stringResource(R.string.run_audit), maxLines = 1, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Health Score Overview
-        auditReport?.let { report ->
-            item {
-                BentoGlassCard(accentGlow = if (report.healthScore >= 80) AuraEmeraldSafe else AuraAmberWarn) {
+        if (auditReport == null) {
+            item(key = "empty_audit") {
+                CalmEmptyState(
+                    icon = Lucide.ShieldCheck,
+                    title = stringResource(R.string.audit_empty_title),
+                    subtitle = stringResource(R.string.audit_empty_sub),
+                    tone = p.green,
+                    actionLabel = stringResource(R.string.run_audit),
+                    onAction = onRunAudit
+                )
+            }
+        } else {
+            // Health Score Overview
+            item(key = "score_overview") {
+                val scoreTone = if (auditReport.healthScore >= 80) p.green else p.orange
+                CalmCard(borderColor = scoreTone.border) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        HealthScoreRing(score = report.healthScore, size = 96.dp, label = "/ 100")
-                        Spacer(modifier = Modifier.width(16.dp))
+                        CalmScoreRing(
+                            score = auditReport.healthScore,
+                            label = "",
+                            size = 92.dp,
+                            ringColor = scoreTone.text,
+                            trackColor = scoreTone.soft,
+                            innerFillColor = p.cardSoft,
+                            numberColor = p.text,
+                            strokeWidth = 7.dp,
+                            numberSize = 26,
+                            showDenominator = true
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isArabic) "تقييم أمان وأداء الراوتر" else "Router Security & Health",
-                                style = MaterialTheme.typography.titleMedium
+                                text = stringResource(R.string.audit_health_title),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
                             )
                             Text(
                                 text = "${routerConfig.modelName} • ${routerConfig.wifiEncryption}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontSize = 12.sp,
+                                color = p.muted
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (isArabic) {
-                                    "أفضل قناة 2.4GHz مقترحة: القناة ${report.recommendedChannel24}"
-                                } else {
-                                    "Recommended 2.4 GHz Channel: Ch ${report.recommendedChannel24}"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = AuraEmeraldSafe
+                            CalmPill(
+                                text = stringResource(R.string.audit_best_channel, auditReport.recommendedChannel24),
+                                tone = p.green
                             )
                         }
                     }
@@ -132,42 +159,68 @@ fun AuditAndToolsScreen(
 
             // VDSL Line Health Card (WE Huawei / ZTE)
             routerConfig.vdslStats?.let { vdsl ->
-                item {
-                    BentoGlassCard(accentGlow = if (vdsl.snrDownDb >= 8.0) AuraEmeraldSafe else AuraCoralDanger) {
-                        Text(stringResource(R.string.vdsl_line_health), style = MaterialTheme.typography.titleMedium)
+                item(key = "vdsl") {
+                    val vdslTone = if (vdsl.snrDownDb >= 8.0) p.green else p.danger
+                    CalmCard(borderColor = vdslTone.border) {
+                        Text(
+                            text = stringResource(R.string.vdsl_line_health),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("SNR ↓ ${"%.1f".format(vdsl.snrDownDb)} dB")
-                            Text("Atten ↓ ${"%.1f".format(vdsl.attenuationDownDb)} dB")
-                            Text("Max ${"%.0f".format(vdsl.maxRateDownMbps)} Mbps")
+                            CalmLtrText(
+                                text = "SNR ↓ ${"%.1f".format(Locale.US, vdsl.snrDownDb)} dB",
+                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = vdslTone.text
+                            )
+                            CalmLtrText(
+                                text = "Atten ↓ ${"%.1f".format(Locale.US, vdsl.attenuationDownDb)} dB",
+                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = p.muted
+                            )
+                            CalmLtrText(
+                                text = "Max ${"%.0f".format(Locale.US, vdsl.maxRateDownMbps)} Mbps",
+                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                color = p.text
+                            )
                         }
                     }
                 }
             }
 
-            // Wi-Fi 2.4GHz Channel Congestion Graph
-            item {
-                BentoGlassCard {
-                    Text(stringResource(R.string.wifi_channels), style = MaterialTheme.typography.titleMedium)
+            // Wi-Fi 2.4GHz Channel Congestion Graph (animated bars!)
+            item(key = "channels") {
+                CalmCard {
+                    Text(
+                        text = stringResource(R.string.wifi_channels),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
                     WifiChannelGraph(
-                        channelCounts = report.channelCongestion,
-                        recommendedChannel = report.recommendedChannel24
+                        channelCounts = auditReport.channelCongestion,
+                        recommendedChannel = auditReport.recommendedChannel24
                     )
                 }
             }
 
             // Recommendations List
-            items(report.recommendations, key = { it.id }) { rec ->
-                val color = when (rec.severity) {
-                    AuditSeverity.CRITICAL -> AuraCoralDanger
-                    AuditSeverity.WARNING -> AuraAmberWarn
-                    AuditSeverity.INFO -> BrandCyanGlow
-                    AuditSeverity.PASS -> AuraEmeraldSafe
+            items(auditReport.recommendations, key = { it.id }) { rec ->
+                val tone = when (rec.severity) {
+                    AuditSeverity.CRITICAL -> p.danger
+                    AuditSeverity.WARNING -> p.orange
+                    AuditSeverity.INFO -> p.blue
+                    AuditSeverity.PASS -> p.green
                 }
-                BentoGlassCard(accentGlow = color) {
+                CalmCard(
+                    modifier = Modifier.animateItem(),
+                    borderColor = tone.border
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -175,33 +228,47 @@ fun AuditAndToolsScreen(
                     ) {
                         Text(
                             text = if (isArabic) rec.titleAr else rec.titleEn,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
                             modifier = Modifier.weight(1f)
                         )
-                        SignalBadgePill(rec.severity.name, color)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        CalmPill(rec.severity.name, tone)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (isArabic) rec.detailAr else rec.detailEn,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = p.muted
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "→ " + if (isArabic) rec.actionHintAr else rec.actionHintEn,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = color
+                        text = stringResource(
+                            R.string.protection_solution_prefix,
+                            if (isArabic) rec.actionHintAr else rec.actionHintEn
+                        ),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tone.text
                     )
                 }
             }
 
             // DNS & Family Safe DNS Benchmarks
-            if (report.dnsBenchmarks.isNotEmpty()) {
-                item {
-                    BentoGlassCard {
-                        Text(stringResource(R.string.dns_benchmark), style = MaterialTheme.typography.titleMedium)
+            if (auditReport.dnsBenchmarks.isNotEmpty()) {
+                item(key = "dns_bench") {
+                    CalmCard {
+                        Text(
+                            text = stringResource(R.string.dns_benchmark),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
-                        report.dnsBenchmarks.forEach { dns ->
+                        auditReport.dnsBenchmarks.forEachIndexed { idx, dns ->
+                            if (idx > 0) HorizontalDivider(color = p.border, modifier = Modifier.padding(vertical = 4.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -209,17 +276,17 @@ fun AuditAndToolsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(dns.name, fontWeight = FontWeight.SemiBold)
-                                    Text(
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(dns.name, fontWeight = FontWeight.Bold, color = p.text, fontSize = 13.sp)
+                                    CalmLtrText(
                                         text = "${dns.primaryIp} / ${dns.secondaryIp}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = TextStyle(fontSize = 11.sp),
+                                        color = p.muted
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (dns.isFamilySafe) SignalBadgePill("Family Safe", AuraEmeraldSafe)
-                                    SignalBadgePill("${dns.latencyMs} ms", BrandCyanGlow)
+                                    if (dns.isFamilySafe) CalmPill(stringResource(R.string.audit_family_safe_badge), p.green)
+                                    CalmPill("${dns.latencyMs} ms", p.blue)
                                 }
                             }
                         }
@@ -228,23 +295,34 @@ fun AuditAndToolsScreen(
             }
         }
 
-        // Pro Offline Network Toolkit (Ping + Jitter + Port Scanner)
-        item {
-            BentoGlassCard(accentGlow = BrandCyanGlow) {
+        // Offline Network Toolkit (Ping + Jitter + Port Scanner)
+        item(key = "toolkit") {
+            CalmCard(borderColor = p.blue.border) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoIconBadge(icon = Icons.Rounded.Speed, tint = BrandCyanGlow)
+                    CalmIconBox(
+                        icon = Lucide.Gauge,
+                        tone = p.blue,
+                        size = 40.dp,
+                        corner = 13.dp,
+                        iconSize = 20.dp
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(stringResource(R.string.toolkit_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = stringResource(R.string.toolkit_title),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = targetHost,
                     onValueChange = { targetHost = it },
-                    label = { Text(if (isArabic) "العنوان المستهدف (IP / DNS)" else "Target Host / IP") },
+                    label = { Text(stringResource(R.string.audit_target_host_label)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !isRunningTool,
@@ -255,9 +333,16 @@ fun AuditAndToolsScreen(
                                 isRunningTool = false
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = p.sageDeep,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Ping & Jitter")
+                        Text(stringResource(R.string.audit_ping_btn), fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         enabled = !isRunningTool,
@@ -268,30 +353,39 @@ fun AuditAndToolsScreen(
                                 isRunningTool = false
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(if (isArabic) "فحص البورتات" else "Port Scan")
+                        Text(stringResource(R.string.audit_port_scan_btn), fontWeight = FontWeight.Bold)
                     }
                 }
-                pingResult?.let { p ->
+                pingResult?.let { stat ->
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Ping ${p.host}: avg ${p.avgMs}ms (min ${p.minMs}ms / max ${p.maxMs}ms) • Jitter ${p.jitterMs}ms • Loss ${"%.0f".format(p.packetLossPercent)}%",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AuraEmeraldSafe
+                    CalmLtrText(
+                        text = "Ping ${stat.host}: avg ${stat.avgMs}ms (${stat.minMs}-${stat.maxMs}ms) • Jitter ${stat.jitterMs}ms • Loss ${"%.0f".format(Locale.US, stat.packetLossPercent)}%",
+                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = p.sageText,
+                        maxLines = 2
                     )
                 }
                 openPortsResult?.let { ports ->
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (ports.isEmpty()) "No common open TCP ports found."
-                        else "Open Ports: ${ports.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AuraAmberWarn
+                        text = if (ports.isEmpty()) {
+                            stringResource(R.string.audit_no_open_ports)
+                        } else {
+                            stringResource(R.string.audit_open_ports, ports.joinToString(", "))
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (ports.isEmpty()) p.sageText else p.orange.text
                     )
                 }
             }
         }
 
+        item { Spacer(modifier = Modifier.height(28.dp)) }
     }
 }

@@ -267,7 +267,7 @@ fun PreferencesBottomSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.prefs_live_badge),
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
@@ -314,7 +314,7 @@ fun PreferencesBottomSheet(
                             }
                             Text(
                                 text = if (isArabic) preset.labelAr else preset.labelEn,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = if (isSelected) p.sageText else p.muted,
                                 maxLines = 1

@@ -13,6 +13,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,8 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
@@ -54,8 +67,8 @@ import com.routercontrol.app.data.repository.RouterControlRepository
 import com.routercontrol.app.domain.model.AppThemeMode
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.audit.AuditAndToolsScreen
+import com.routercontrol.app.ui.components.CalmFloatingNavBar
 import com.routercontrol.app.ui.components.CalmTopBar
-import com.routercontrol.app.ui.components.FloatingPillNavBar
 import com.routercontrol.app.ui.components.PillNavItem
 import com.routercontrol.app.ui.components.PreferencesBottomSheet
 import com.routercontrol.app.ui.theme.DEFAULT_ACCENT_SEED_ARGB
@@ -453,11 +466,36 @@ private fun RouterControlRootScaffold(
                         },
                         isRefreshing = isRefreshing,
                         hasNotificationDot = hasNotificationDot,
-                        onNotifications = { currentRoute = "timeline" }
+                        onNotifications = { currentRoute = "timeline" },
+                        isOnline = status.connectionMode != "OFFLINE"
                     )
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        when (currentRoute) {
+                    val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    AnimatedContent(
+                        targetState = currentRoute,
+                        transitionSpec = {
+                            val fromMain = initialState in MAIN_ROUTES
+                            val toMain = targetState in MAIN_ROUTES
+                            val dir = if (isRtlLayout) -1 else 1
+                            when {
+                                fromMain && toMain -> {
+                                    (fadeIn(tween(190)) + scaleIn(tween(220), initialScale = 0.985f)) togetherWith
+                                        fadeOut(tween(140))
+                                }
+                                fromMain && !toMain -> {
+                                    (slideInHorizontally(tween(260)) { it / 4 * dir } + fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(220)) { -it / 8 * dir } + fadeOut(tween(150)))
+                                }
+                                else -> {
+                                    (slideInHorizontally(tween(240)) { -it / 8 * dir } + fadeIn(tween(180))) togetherWith
+                                        (slideOutHorizontally(tween(240)) { it / 4 * dir } + fadeOut(tween(180)))
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "routeTransition"
+                    ) { activeRoute ->
+                        when (activeRoute) {
                             "dashboard" -> DashboardScreen(
                                 status = status,
                                 bandwidth = bandwidth,
@@ -515,6 +553,7 @@ private fun RouterControlRootScaffold(
                                 onResumeDevice = { mac -> scope.launch { repo.resumeDevice(mac) } },
                                 onTrustDevice = { mac -> scope.launch { repo.trustDevice(mac) } },
                                 onRenameDevice = { mac, name -> scope.launch { repo.renameDevice(mac, name) } },
+                                onSetDeviceIcon = { mac, iconKey -> scope.launch { repo.setDeviceCustomIcon(mac, iconKey) } },
                                 onAssignParentalGroup = { mac, grp -> scope.launch { repo.assignParentalGroup(mac, grp) } },
                                 onPauseGroup = { grp, mins -> scope.launch { repo.pauseParentalGroup(grp, mins) } },
                                 onResumeGroup = { grp -> scope.launch { repo.resumeParentalGroup(grp) } },
@@ -711,12 +750,16 @@ private fun RouterControlRootScaffold(
                 }
             }
 
-            if (showBottomBar) {
-                FloatingPillNavBar(
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                CalmFloatingNavBar(
                     items = navItems,
                     selectedRoute = currentRoute,
-                    onSelect = { currentRoute = it },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    onSelect = { currentRoute = it }
                 )
             }
 

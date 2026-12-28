@@ -265,6 +265,7 @@ object DeviceDeduplicator {
             isBlocked = mergedIsBlocked,
             parentalGroup = primary.parentalGroup ?: secondary.parentalGroup,
             blockedUntilMillis = mergedBlockedUntil,
+            customIcon = primary.customIcon ?: secondary.customIcon,
             lastSeenMillis = maxOf(primary.lastSeenMillis, secondary.lastSeenMillis)
         )
     }

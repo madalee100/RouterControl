@@ -27,12 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Refresh
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowRight
+import com.composables.icons.lucide.ExternalLink
+import com.composables.icons.lucide.KeyRound
+import com.composables.icons.lucide.Lock
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RefreshCw
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,17 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.RouterAdminWebViewRequest
 import com.routercontrol.app.ui.components.CompactButtonPadding
-import com.routercontrol.app.ui.theme.AuraAmberWarn
-import com.routercontrol.app.ui.theme.BrandCyanGlow
-import com.routercontrol.app.ui.theme.BrandElectricBlue
+import com.routercontrol.app.ui.components.calm
 import org.json.JSONObject
 import java.util.Locale
 
@@ -71,6 +72,8 @@ fun RouterAdminWebViewScreen(
     request: RouterAdminWebViewRequest,
     onClose: () -> Unit
 ) {
+    val p = calm()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isArabic = Locale.getDefault().language.startsWith("ar")
     val context = LocalContext.current
 
@@ -159,8 +162,10 @@ fun RouterAdminWebViewScreen(
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.webview_close)
+                            imageVector = if (isRtl) Lucide.ArrowRight else Lucide.ArrowLeft,
+                            contentDescription = stringResource(R.string.webview_close),
+                            tint = p.text,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -168,13 +173,14 @@ fun RouterAdminWebViewScreen(
                             text = if (isArabic) request.titleAr else request.titleEn,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            color = p.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = currentUrl,
                             style = MaterialTheme.typography.labelMedium,
-                            color = BrandCyanGlow,
+                            color = p.sageText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -183,23 +189,22 @@ fun RouterAdminWebViewScreen(
                         loadError = null
                         webViewRef?.reload()
                     }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+                        Icon(Lucide.RefreshCw, contentDescription = stringResource(R.string.webview_reload_cd), tint = p.text, modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = {
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
                         }
                     }) {
-                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = stringResource(R.string.webview_open_browser))
+                        Icon(Lucide.ExternalLink, contentDescription = stringResource(R.string.webview_open_browser), tint = p.text, modifier = Modifier.size(20.dp))
                     }
                 }
 
-                // Helpful Action Hint + Quick Auto-Fill & HTTP/HTTPS Switcher
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isArabic) request.hintAr else request.hintEn,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = p.muted,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -214,10 +219,13 @@ fun RouterAdminWebViewScreen(
                             onClick = injectAutofill,
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = CompactButtonPadding,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = p.sageDeep,
+                                contentColor = androidx.compose.ui.graphics.Color.White
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Lucide.KeyRound, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.webview_autofill),
@@ -231,7 +239,7 @@ fun RouterAdminWebViewScreen(
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = CompactButtonPadding
                     ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Lucide.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (currentUrl.startsWith("https://", true)) "HTTP" else "HTTPS",
@@ -253,13 +261,14 @@ fun RouterAdminWebViewScreen(
             LinearProgressIndicator(
                 progress = { progress / 100f },
                 modifier = Modifier.fillMaxWidth(),
-                color = BrandCyanGlow
+                color = p.sageDeep,
+                trackColor = p.sageSoft
             )
         }
 
         loadError?.let { err ->
             Surface(
-                color = AuraAmberWarn.copy(alpha = 0.14f),
+                color = p.orange.soft,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -272,7 +281,7 @@ fun RouterAdminWebViewScreen(
                     Text(
                         text = err,
                         style = MaterialTheme.typography.bodySmall,
-                        color = AuraAmberWarn,
+                        color = p.orange.text,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -284,7 +293,7 @@ fun RouterAdminWebViewScreen(
                         contentPadding = CompactButtonPadding
                     ) {
                         Text(
-                            text = if (isArabic) "إعادة المحاولة" else "Retry",
+                            text = stringResource(R.string.webview_retry),
                             maxLines = 1
                         )
                     }
@@ -315,7 +324,7 @@ fun RouterAdminWebViewScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (isArabic) "تعذر فتح المتصفح الداخلي" else "Unable to open embedded browser",
+                        text = stringResource(R.string.webview_open_error),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -333,7 +342,7 @@ fun RouterAdminWebViewScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.webview_open_browser))
                     }

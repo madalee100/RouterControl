@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,13 +35,16 @@ import androidx.compose.foundation.verticalScroll
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.EyeOff
+import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Laptop
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.Radio
@@ -98,26 +102,18 @@ import com.routercontrol.app.domain.guest.GuestPasswordStrength
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.ClientDevice
-import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.RouterSchedule
 import com.routercontrol.app.domain.model.ScheduleType
 import com.routercontrol.app.domain.model.TimelineEvent
-import com.routercontrol.app.ui.components.BentoGlassCard
-import com.routercontrol.app.ui.components.BentoIconBadge
 import com.routercontrol.app.ui.components.CalmCard
+import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
-import com.routercontrol.app.ui.components.CompactButtonPadding
-import com.routercontrol.app.ui.components.SignalBadgePill
 import com.routercontrol.app.ui.components.calm
-import com.routercontrol.app.ui.theme.AuraAmberWarn
-import com.routercontrol.app.ui.theme.AuraCoralDanger
-import com.routercontrol.app.ui.theme.AuraEmeraldSafe
-import com.routercontrol.app.ui.theme.BrandCyanGlow
-import com.routercontrol.app.ui.theme.BrandElectricBlue
+import com.routercontrol.app.ui.components.calmSwitchColors
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -287,7 +283,7 @@ fun GuestWifiScreen(
                         tone = p.green
                     )
                     CalmPill(
-                        text = if (isArabic) "${guestDevices.size} متصل" else "${guestDevices.size} connected",
+                        text = stringResource(R.string.guest_connected_count, guestDevices.size),
                         tone = if (guestDevices.isNotEmpty()) p.blue else p.sand
                     )
                     CalmPill(
@@ -690,20 +686,19 @@ fun GuestWifiScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isArabic) "الأجهزة المتصلة بواي فاي الضيوف" else "Connected Guest Devices",
+                            text = stringResource(R.string.guest_devices_title),
                             fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             color = p.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (guestState.isEnabled) {
-                                if (isArabic) "مباشر من الراوتر" else "Live from router"
-                            } else {
-                                if (isArabic) "الشبكة متوقفة حالياً" else "Guest Wi-Fi is currently OFF"
-                            },
-                            fontSize = 10.5.sp,
+                            text = stringResource(
+                                if (guestState.isEnabled) R.string.guest_devices_live_sub
+                                else R.string.guest_devices_off_sub
+                            ),
+                            fontSize = 11.sp,
                             color = p.muted
                         )
                     }
@@ -731,11 +726,7 @@ fun GuestWifiScreen(
 
             if (!guestState.isEnabled) {
                 Text(
-                    text = if (isArabic) {
-                        "فعّل واي فاي الضيوف لعرض الأجهزة المتصلة بها هنا وإدارتها."
-                    } else {
-                        "Turn ON Guest Wi-Fi to view and manage connected guest devices here."
-                    },
+                    text = stringResource(R.string.guest_devices_enable_hint),
                     fontSize = 11.5.sp,
                     color = p.muted
                 )
@@ -749,11 +740,7 @@ fun GuestWifiScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isArabic) {
-                            "لا توجد أجهزة متصلة بشبكة الضيوف حالياً"
-                        } else {
-                            "No devices are connected to Guest Wi-Fi right now"
-                        },
+                        text = stringResource(R.string.guest_devices_empty),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = p.muted,
@@ -763,11 +750,7 @@ fun GuestWifiScreen(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     guestDevices.forEachIndexed { idx, dev ->
-                        val devIcon = when (dev.category) {
-                            DeviceCategory.LAPTOP -> Lucide.Laptop
-                            DeviceCategory.SMART_TV, DeviceCategory.STREAMING_BOX -> Lucide.Tv
-                            else -> Lucide.Smartphone
-                        }
+                        val devIcon = com.routercontrol.app.ui.devices.resolveDeviceIcon(dev)
                         if (idx > 0) HorizontalDivider(color = p.border)
                         Row(
                             modifier = Modifier
@@ -786,8 +769,8 @@ fun GuestWifiScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = dev.displayLabel,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
                                     color = p.text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -797,13 +780,13 @@ fun GuestWifiScreen(
                                         append(dev.ip)
                                         dev.signalDbm?.let { append(" • ${it} dBm") }
                                     },
-                                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                     color = p.muted
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             CalmSoftButton(
-                                text = if (isArabic) "حظر" else "Block",
+                                text = stringResource(R.string.guest_block_btn),
                                 tone = p.danger,
                                 icon = Lucide.Ban,
                                 onClick = { onBlockDevice(dev.mac) }
@@ -825,7 +808,7 @@ fun SchedulesScreen(
     onDelete: (RouterSchedule) -> Unit,
     onBack: () -> Unit
 ) {
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val p = calm()
     var newTitle by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(ScheduleType.WIFI_SLEEP) }
     var startHour by remember { mutableIntStateOf(1) }
@@ -834,24 +817,26 @@ fun SchedulesScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            BentoGlassCard(accentGlow = BrandCyanGlow) {
+        item(key = "add_schedule") {
+            CalmCard(borderColor = p.green.border) {
                 Text(
-                    text = if (isArabic) "إضافة جدول جديد (إطفاء الواي فاي / ريستارت / إيقاف أجهزة)" else "Add Smart Schedule",
-                    style = MaterialTheme.typography.titleMedium
+                    text = stringResource(R.string.schedule_add_title),
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it },
-                    label = { Text(if (isArabic) "اسم الجدول" else "Schedule Name") },
+                    label = { Text(stringResource(R.string.schedule_name_label)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -859,14 +844,42 @@ fun SchedulesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ScheduleType.entries.forEach { t ->
-                        FilterChip(
+                        val typeLabel = when (t) {
+                            ScheduleType.WIFI_SLEEP -> R.string.schedule_type_wifi_sleep
+                            ScheduleType.DEVICE_BEDTIME -> R.string.schedule_type_bedtime
+                            ScheduleType.AUTO_REBOOT -> R.string.schedule_type_reboot
+                        }
+                        CalmChip(
+                            text = stringResource(typeLabel),
                             selected = selectedType == t,
-                            onClick = { selectedType = t },
-                            label = { Text(t.name.replace("_", " "), maxLines = 1) }
+                            onClick = { selectedType = t }
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Interactive Hour Pickers (fixes previously hardcoded 01:00 -> 07:00!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ScheduleHourStepper(
+                        label = stringResource(R.string.schedule_start_hour),
+                        hour = startHour,
+                        onChange = { startHour = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selectedType != ScheduleType.AUTO_REBOOT) {
+                        ScheduleHourStepper(
+                            label = stringResource(R.string.schedule_end_hour),
+                            hour = endHour,
+                            onChange = { endHour = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = {
                         onUpsert(
@@ -883,96 +896,209 @@ fun SchedulesScreen(
                         )
                         newTitle = ""
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = p.sageDeep,
+                        contentColor = Color.White
+                    )
                 ) {
                     Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isArabic) "حفظ الجدول" else "Add Schedule")
+                    Text(stringResource(R.string.schedule_save_btn), fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        items(schedules, key = { it.id }) { sched ->
-            BentoGlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        if (schedules.isEmpty()) {
+            item(key = "empty_schedules") {
+                com.routercontrol.app.ui.components.CalmEmptyState(
+                    icon = Lucide.Clock,
+                    title = stringResource(R.string.schedule_empty_title),
+                    subtitle = stringResource(R.string.schedule_empty_sub),
+                    tone = p.blue
+                )
+            }
+        } else {
+            items(schedules, key = { it.id }) { sched ->
+                CalmCard(
+                    modifier = Modifier.animateItem(),
+                    borderColor = if (sched.enabled) p.green.border else p.border
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(sched.title, style = MaterialTheme.typography.titleMedium)
-                        val timeRange = if (sched.endHour != null) {
-                            "%02d:%02d → %02d:%02d".format(sched.startHour, sched.startMinute, sched.endHour, sched.endMinute ?: 0)
-                        } else {
-                            "%02d:%02d".format(sched.startHour, sched.startMinute)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sched.title,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
+                            )
+                            val timeRange = if (sched.endHour != null) {
+                                "%02d:%02d → %02d:%02d".format(Locale.US, sched.startHour, sched.startMinute, sched.endHour, sched.endMinute ?: 0)
+                            } else {
+                                "%02d:%02d".format(Locale.US, sched.startHour, sched.startMinute)
+                            }
+                            CalmLtrText(
+                                text = "${sched.type.name.replace("_", " ")} • $timeRange",
+                                style = TextStyle(fontSize = 11.5.sp),
+                                color = p.muted
+                            )
                         }
-                        Text("${sched.type.name} • $timeRange", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Switch(
-                        checked = sched.enabled,
-                        onCheckedChange = { onUpsert(sched.copy(enabled = it)) }
-                    )
-                    IconButton(onClick = { onDelete(sched) }, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Lucide.Trash2,
-                            contentDescription = "Delete",
-                            tint = AuraCoralDanger,
-                            modifier = Modifier.size(20.dp)
+                        Switch(
+                            checked = sched.enabled,
+                            onCheckedChange = { onUpsert(sched.copy(enabled = it)) },
+                            colors = com.routercontrol.app.ui.components.calmSwitchColors()
                         )
+                        IconButton(
+                            onClick = { onDelete(sched) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Lucide.Trash2,
+                                contentDescription = stringResource(R.string.schedule_delete_cd),
+                                tint = p.danger.text,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+
+        item { Spacer(modifier = Modifier.height(28.dp)) }
     }
 }
 
-
-
+@Composable
+private fun ScheduleHourStepper(
+    label: String,
+    hour: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = calm()
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.cardSoft)
+            .border(1.dp, p.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CalmIconBox(
+                icon = Lucide.Minus,
+                tone = p.blue,
+                size = 36.dp,
+                corner = 11.dp,
+                iconSize = 16.dp,
+                onClick = { onChange((hour + 23) % 24) }
+            )
+            CalmLtrText(
+                text = "%02d:00".format(Locale.US, hour),
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                color = p.text
+            )
+            CalmIconBox(
+                icon = Lucide.Plus,
+                tone = p.blue,
+                size = 36.dp,
+                corner = 11.dp,
+                iconSize = 16.dp,
+                onClick = { onChange((hour + 1) % 24) }
+            )
+        }
+    }
+}
 
 @Composable
 fun TimelineScreen(
     events: List<TimelineEvent>,
     onBack: () -> Unit
 ) {
+    val p = calm()
     val isArabic = Locale.getDefault().language.startsWith("ar")
-    val fmt = remember { SimpleDateFormat("MMM dd, HH:mm:ss", Locale.getDefault()) }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val fmt = remember(locale) { SimpleDateFormat("MMM dd, HH:mm:ss", locale) }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(events, key = { it.id }) { ev ->
-            val color = when (ev.severity) {
-                AuditSeverity.CRITICAL -> AuraCoralDanger
-                AuditSeverity.WARNING -> AuraAmberWarn
-                AuditSeverity.PASS -> AuraEmeraldSafe
-                AuditSeverity.INFO -> BrandCyanGlow
+        if (events.isEmpty()) {
+            item(key = "empty_timeline") {
+                com.routercontrol.app.ui.components.CalmEmptyState(
+                    icon = Lucide.History,
+                    title = stringResource(R.string.timeline_empty_title),
+                    subtitle = stringResource(R.string.timeline_empty_sub),
+                    tone = p.sand
+                )
             }
-            BentoGlassCard(accentGlow = color) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (isArabic) ev.titleAr else ev.titleEn,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SignalBadgePill(ev.category, color)
+        } else {
+            items(events, key = { it.id }) { ev ->
+                val tone = when (ev.severity) {
+                    AuditSeverity.CRITICAL -> p.danger
+                    AuditSeverity.WARNING -> p.orange
+                    AuditSeverity.PASS -> p.green
+                    AuditSeverity.INFO -> p.blue
                 }
-                Text(
-                    text = if (isArabic) ev.detailAr else ev.detailEn,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = fmt.format(Date(ev.timestampMillis)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                CalmCard(
+                    modifier = Modifier.animateItem(),
+                    borderColor = tone.border
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isArabic) ev.titleAr else ev.titleEn,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        CalmPill(ev.category, tone)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isArabic) ev.detailAr else ev.detailEn,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = p.muted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CalmLtrText(
+                        text = fmt.format(Date(ev.timestampMillis)),
+                        style = TextStyle(fontSize = 11.sp),
+                        color = p.faint
+                    )
+                }
             }
         }
+
+        item { Spacer(modifier = Modifier.height(28.dp)) }
     }
 }

@@ -209,7 +209,7 @@ private fun NetworkSegmentTab(
             ) {
                 Text(
                     text = badge,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     color = if (selected) Color.White else badgeTextColor
                 )

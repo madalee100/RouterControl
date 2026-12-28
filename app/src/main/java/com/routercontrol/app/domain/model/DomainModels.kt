@@ -98,6 +98,7 @@ data class ClientDevice(
     val connectedApBssid: String? = null,
     val parentalGroup: String? = null,
     val blockedUntilMillis: Long? = null,
+    val customIcon: String? = null,
     val lastSeenMillis: Long = System.currentTimeMillis()
 ) {
     val displayLabel: String

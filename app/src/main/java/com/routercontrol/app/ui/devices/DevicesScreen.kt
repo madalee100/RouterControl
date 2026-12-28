@@ -4,6 +4,13 @@
 package com.routercontrol.app.ui.devices
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,33 +32,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import com.composables.icons.lucide.Ban
-import com.composables.icons.lucide.Cast
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
-import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.CirclePause
 import com.composables.icons.lucide.Clock
-import com.composables.icons.lucide.Gamepad2
-import com.composables.icons.lucide.Laptop
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
-import com.composables.icons.lucide.Plug
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Power
-import com.composables.icons.lucide.Printer
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Router
-import com.composables.icons.lucide.Smartphone
-import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.Users
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -76,7 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,8 +85,10 @@ import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
+import com.routercontrol.app.ui.components.CalmEmptyState
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
@@ -113,6 +113,7 @@ fun DevicesScreen(
     onResumeDevice: (String) -> Unit,
     onTrustDevice: (String) -> Unit,
     onRenameDevice: (String, String) -> Unit,
+    onSetDeviceIcon: (String, String?) -> Unit = { _, _ -> },
     onAssignParentalGroup: (String, String?) -> Unit,
     onPauseGroup: (String, Int?) -> Unit,
     onResumeGroup: (String) -> Unit,
@@ -121,6 +122,7 @@ fun DevicesScreen(
     val p = calm()
     var selectedFilter by remember { mutableStateOf("ALL") }
     var editingDevice by remember { mutableStateOf<ClientDevice?>(null) }
+    var iconPickerDevice by remember { mutableStateOf<ClientDevice?>(null) }
     var pauseTarget by remember { mutableStateOf<PauseTarget?>(null) }
     var showGroupsSheet by remember { mutableStateOf(false) }
     var expandedDetailsMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -165,21 +167,25 @@ fun DevicesScreen(
         // 1. New device review card
         if (reviewDevice != null) {
             item(key = "review_card") {
-                CalmCard(borderColor = p.orange.border) {
+                CalmCard(
+                    modifier = Modifier.animateItem(),
+                    borderColor = p.orange.border
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CalmIconBox(
-                            icon = categoryIconFor(reviewDevice.category),
+                            icon = resolveDeviceIcon(reviewDevice),
                             tone = p.orange,
-                            size = 42.dp,
+                            size = 44.dp,
                             corner = 15.dp,
-                            iconSize = 21.dp
+                            iconSize = 21.dp,
+                            onClick = { iconPickerDevice = reviewDevice }
                         )
                         Spacer(modifier = Modifier.width(11.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.device_review_eyebrow),
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = p.orange.text
                             )
                             Text(
@@ -188,8 +194,8 @@ fun DevicesScreen(
                                 } else {
                                     stringResource(R.string.device_review_title)
                                 },
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = p.text,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -200,7 +206,7 @@ fun DevicesScreen(
                                     "${reviewDevice.displayLabel} • ${reviewDevice.band}",
                                     reviewTimeLabel(reviewDevice.lastSeenMillis)
                                 ),
-                                fontSize = 10.5.sp,
+                                fontSize = 11.sp,
                                 color = p.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -241,7 +247,6 @@ fun DevicesScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Dedicated compact Groups pill button (small icon + "Groups")
                 val hasPausedGroup = pausedGroups.isNotEmpty()
                 val grpTone = if (hasPausedGroup) p.orange else p.blue
                 Box(
@@ -251,7 +256,7 @@ fun DevicesScreen(
                         .background(grpTone.soft)
                         .border(1.dp, grpTone.border, CircleShape)
                         .clickable { showGroupsSheet = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 13.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -271,7 +276,7 @@ fun DevicesScreen(
                                 stringResource(R.string.device_groups_button_short)
                             },
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Bold,
                             color = grpTone.text,
                             maxLines = 1
                         )
@@ -302,82 +307,105 @@ fun DevicesScreen(
             }
         }
 
-        // 3. Device list card
-        item(key = "list_card") {
-            CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 15.dp, vertical = 12.dp)) {
+        // 3. Clean section header row (cohesive with device cards below)
+        item(key = "list_header") {
+            val spinAngle = if (isScanning) {
+                val tr = rememberInfiniteTransition(label = "scanSpin")
+                tr.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 850, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "scanSpinAngle"
+                ).value
+            } else {
+                0f
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.device_list_title, devices.size),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.device_list_title, filtered.size),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.device_icon_tap_hint),
+                            fontSize = 11.sp,
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
+                            .background(p.sageSoft)
+                            .border(1.dp, p.sageBorder, CircleShape)
                             .clickable(enabled = !isScanning, onClick = onScanDevices)
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isScanning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = p.sageText
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Lucide.RefreshCw,
-                                    contentDescription = null,
-                                    tint = p.sageText,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Lucide.RefreshCw,
+                                contentDescription = null,
+                                tint = p.sageText,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .graphicsLayer { rotationZ = spinAngle }
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = stringResource(
                                     if (isScanning) R.string.device_scanning else R.string.scan_now
                                 ),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = p.sageText,
                                 maxLines = 1
                             )
                         }
                     }
                 }
-
-                if (isScanning) {
+                AnimatedVisibility(visible = isScanning) {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 4.dp)
+                            .padding(top = 6.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = p.sage
+                        color = p.sage,
+                        trackColor = p.sageSoft
                     )
                 }
+            }
+        }
 
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.device_empty_filter),
-                        fontSize = 11.5.sp,
-                        color = p.muted,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 18.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
+        if (filtered.isEmpty()) {
+            item(key = "empty_devices") {
+                CalmEmptyState(
+                    icon = Lucide.MonitorSmartphone,
+                    title = stringResource(R.string.device_empty_filter),
+                    subtitle = stringResource(R.string.device_empty_hint),
+                    tone = p.green,
+                    actionLabel = stringResource(R.string.scan_now),
+                    onAction = onScanDevices,
+                    modifier = Modifier.animateItem()
+                )
             }
         }
 
@@ -393,15 +421,14 @@ fun DevicesScreen(
                 dev.isOnline -> stringResource(R.string.device_pill_online)
                 else -> stringResource(R.string.device_pill_offline)
             }
-            val middleWord = when {
-                isTimed -> "${stringResource(R.string.device_pill_paused)} • ${formatDurationLabel(remMinutes)}"
-                dev.isBlocked -> stringResource(R.string.device_pill_paused)
-                !dev.isTrusted -> stringResource(R.string.device_pill_new)
-                dev.isOnline -> stringResource(R.string.device_pill_online)
-                else -> stringResource(R.string.device_pill_offline)
-            }
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (showDetails) 180f else 0f,
+                animationSpec = CalmMotion.snappySpring,
+                label = "chevronRot_${dev.mac}"
+            )
 
             CalmCard(
+                modifier = Modifier.animateItem(),
                 onClick = {
                     expandedDetailsMacs = if (showDetails) {
                         expandedDetailsMacs - dev.mac
@@ -417,25 +444,26 @@ fun DevicesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CalmIconBox(
-                        icon = categoryIconFor(dev.category),
+                        icon = resolveDeviceIcon(dev),
                         tone = tone,
-                        size = 40.dp,
+                        size = 42.dp,
                         corner = 14.dp,
-                        iconSize = 20.dp
+                        iconSize = 20.dp,
+                        onClick = { iconPickerDevice = dev }
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = dev.displayLabel,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
                             color = p.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "$middleWord • ${dev.band} • ${friendlyDeviceSubtitle(dev, apNameByBssid)}",
-                            fontSize = 10.sp,
+                            text = "${dev.band} • ${friendlyDeviceSubtitle(dev, apNameByBssid)}",
+                            fontSize = 11.sp,
                             color = p.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -446,12 +474,13 @@ fun DevicesScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CalmPill(text = statusText, tone = tone)
                         Icon(
-                            imageVector = if (showDetails) Lucide.ChevronUp else Lucide.ChevronDown,
+                            imageVector = Lucide.ChevronDown,
                             contentDescription = null,
                             tint = p.faint,
                             modifier = Modifier
                                 .padding(top = 3.dp)
                                 .size(18.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
                         )
                     }
                 }
@@ -491,7 +520,7 @@ fun DevicesScreen(
 
                         CalmLtrText(
                             text = stringResource(R.string.device_ip_label, dev.ip),
-                            style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                             color = p.muted,
                             modifier = Modifier.padding(top = 3.dp)
                         )
@@ -501,30 +530,30 @@ fun DevicesScreen(
                             } else {
                                 stringResource(R.string.device_mac_label, dev.mac)
                             },
-                            style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                             color = p.muted
                         )
                         CalmLtrText(
                             text = stringResource(R.string.device_vendor_label, dev.vendor),
-                            style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                             color = p.sageText
                         )
                         if (dev.hostname.isNotBlank()) {
                             CalmLtrText(
                                 text = stringResource(R.string.device_hostname_label, dev.hostname),
-                                style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                                style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                                 color = p.muted
                             )
                         }
                         CalmLtrText(
                             text = stringResource(R.string.device_band_label, dev.band),
-                            style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp),
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                             color = p.muted
                         )
                         dev.parentalGroup?.takeIf { it.isNotBlank() }?.let { group ->
                             Text(
                                 text = stringResource(R.string.device_group_value, group),
-                                fontSize = 10.5.sp,
+                                fontSize = 11.sp,
                                 color = p.muted
                             )
                         }
@@ -579,15 +608,13 @@ fun DevicesScreen(
                             )
                         }
 
-                        if (showDetails) {
-                            CalmSoftButton(
-                                text = stringResource(R.string.wake_on_lan),
-                                tone = p.green,
-                                icon = Lucide.Power,
-                                onClick = { onWakeOnLan(dev.mac) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        CalmSoftButton(
+                            text = stringResource(R.string.wake_on_lan),
+                            tone = p.green,
+                            icon = Lucide.Power,
+                            onClick = { onWakeOnLan(dev.mac) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -672,15 +699,28 @@ fun DevicesScreen(
         )
     }
 
-    // 2. Edit Device & Group Dropdown Picker Dialog
+    // 2. Quick 1-Tap Device Icon Picker Dialog
+    iconPickerDevice?.let { dev ->
+        DeviceIconPickerDialog(
+            device = dev,
+            onSelect = { iconKey ->
+                onSetDeviceIcon(dev.mac, iconKey)
+                iconPickerDevice = null
+            },
+            onDismiss = { iconPickerDevice = null }
+        )
+    }
+
+    // 3. Edit Device, Icon & Group Dropdown Picker Dialog
     editingDevice?.let { dev ->
         EditDeviceDialog(
             device = dev,
             existingGroups = allGroups,
             onDismiss = { editingDevice = null },
-            onSave = { newName, groupName ->
+            onSave = { newName, groupName, iconKey ->
                 onRenameDevice(dev.mac, newName)
                 onAssignParentalGroup(dev.mac, groupName)
+                onSetDeviceIcon(dev.mac, iconKey)
                 editingDevice = null
             }
         )
@@ -801,7 +841,7 @@ fun DevicesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = categoryIconFor(dev.category),
+                                    imageVector = resolveDeviceIcon(dev),
                                     contentDescription = null,
                                     tint = if (inGroup) p.sageText else p.muted,
                                     modifier = Modifier.size(18.dp)
@@ -945,7 +985,7 @@ fun DevicesScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Icon(
-                                                        imageVector = categoryIconFor(m.category),
+                                                        imageVector = resolveDeviceIcon(m),
                                                         contentDescription = null,
                                                         tint = p.muted,
                                                         modifier = Modifier.size(16.dp)
@@ -963,7 +1003,7 @@ fun DevicesScreen(
                                                     TextButton(onClick = { onAssignParentalGroup(m.mac, null) }) {
                                                         Text(
                                                             text = stringResource(R.string.device_group_remove_member),
-                                                            fontSize = 10.5.sp,
+                                                            fontSize = 11.sp,
                                                             color = p.danger.text
                                                         )
                                                     }
@@ -994,10 +1034,12 @@ private fun EditDeviceDialog(
     device: ClientDevice,
     existingGroups: List<String>,
     onDismiss: () -> Unit,
-    onSave: (String, String?) -> Unit
+    onSave: (String, String?, String?) -> Unit
 ) {
+    val p = calm()
     var nameInput by remember(device.mac) { mutableStateOf(device.customName.ifBlank { device.hostname }) }
     var selectedGroup by remember(device.mac) { mutableStateOf(device.parentalGroup.orEmpty()) }
+    var selectedIcon by remember(device.mac, device.customIcon) { mutableStateOf(device.customIcon) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var creatingNewGroup by remember { mutableStateOf(false) }
     var newGroupInput by remember { mutableStateOf("") }
@@ -1007,9 +1049,15 @@ private fun EditDeviceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = p.card,
         title = { Text(stringResource(R.string.device_edit_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
@@ -1017,6 +1065,19 @@ private fun EditDeviceDialog(
                     placeholder = { Text(stringResource(R.string.device_name_placeholder)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
+                )
+
+                Text(
+                    text = stringResource(R.string.device_icon_picker_title),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text
+                )
+                DeviceIconPickerGrid(
+                    selectedKey = selectedIcon,
+                    fallbackCategory = device.category,
+                    onSelect = { selectedIcon = it },
+                    gridHeightDp = 180
                 )
 
                 ExposedDropdownMenuBox(
@@ -1101,36 +1162,33 @@ private fun EditDeviceDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val finalGroup = if (creatingNewGroup) {
-                    newGroupInput.trim().ifBlank { null }
-                } else {
-                    selectedGroup.trim().ifBlank { null }
-                }
-                onSave(nameInput, finalGroup)
-            }) {
+            Button(
+                onClick = {
+                    val finalGroup = if (creatingNewGroup) {
+                        newGroupInput.trim().ifBlank { null }
+                    } else {
+                        selectedGroup.trim().ifBlank { null }
+                    }
+                    onSave(nameInput, finalGroup, selectedIcon)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = p.sageDeep,
+                    contentColor = androidx.compose.ui.graphics.Color.White
+                ),
+                shape = RoundedCornerShape(14.dp)
+            ) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp)
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         }
     )
-}
-
-@Composable
-private fun categoryIconFor(category: DeviceCategory): ImageVector = when (category) {
-    DeviceCategory.CONSOLE -> Lucide.Gamepad2
-    DeviceCategory.SMART_TV -> Lucide.Tv
-    DeviceCategory.STREAMING_BOX -> Lucide.Cast
-    DeviceCategory.PHONE -> Lucide.Smartphone
-    DeviceCategory.LAPTOP -> Lucide.Laptop
-    DeviceCategory.ACCESS_POINT -> Lucide.Router
-    DeviceCategory.PRINTER -> Lucide.Printer
-    DeviceCategory.IOT -> Lucide.Plug
-    else -> Lucide.MonitorSmartphone
 }
 
 @Composable

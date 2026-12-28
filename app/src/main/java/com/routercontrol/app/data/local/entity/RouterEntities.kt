@@ -58,6 +58,7 @@ data class DeviceEntity(
     val totalConsumedGb: Double,
     val parentalGroup: String?,
     val blockedUntilMillis: Long? = null,
+    val customIcon: String? = null,
     val lastSeenMillis: Long
 )
 

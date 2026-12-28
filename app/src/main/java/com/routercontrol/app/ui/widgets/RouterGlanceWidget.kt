@@ -17,6 +17,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -28,35 +29,52 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import com.routercontrol.app.MainActivity
+import com.routercontrol.app.R
 import com.routercontrol.app.RouterControlApp
+import java.util.Locale
 
 class RouterGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = (context.applicationContext as? RouterControlApp)?.container?.repository
-        val downMbps = repo?.bandwidth?.value?.downloadMbps ?: 24.6
-        val deviceCount = repo?.devices?.value?.count { it.isOnline && !it.isBlocked } ?: 6
+        val downMbps = repo?.bandwidth?.value?.downloadMbps ?: 0.0
+        val deviceCount = repo?.devices?.value?.count { it.isOnline && !it.isBlocked } ?: 0
         val activeMode = repo?.smartMode?.value?.activeMode?.name ?: "NORMAL"
-        val quotaPct = ((repo?.quota?.value?.usagePercent ?: 0.45f) * 100).toInt()
+        val quotaPct = ((repo?.quota?.value?.usagePercent ?: 0f) * 100).toInt()
+
+        val title = context.getString(R.string.app_name)
+        val speedText = if (downMbps > 0.0) {
+            String.format(Locale.US, "%.1f Mbps", downMbps)
+        } else {
+            "-- Mbps"
+        }
+        val onlineText = context.getString(R.string.widget_online_count, deviceCount)
+        val quotaText = context.getString(R.string.widget_quota_pct, quotaPct)
 
         provideContent {
-            BentoWidgetContent(downMbps, deviceCount, activeMode, quotaPct)
+            CalmWidgetContent(title, speedText, activeMode, onlineText, quotaText)
         }
     }
 }
 
 @Composable
-private fun BentoWidgetContent(
-    downMbps: Double,
-    deviceCount: Int,
+private fun CalmWidgetContent(
+    title: String,
+    speedText: String,
     activeMode: String,
-    quotaPct: Int
+    onlineText: String,
+    quotaText: String
 ) {
+    val bgColor = ColorProvider(day = Color(0xFFF3F1E8), night = Color(0xFF181F1B))
+    val titleColor = ColorProvider(day = Color(0xFF295E4B), night = Color(0xFFADDACA))
+    val badgeColor = ColorProvider(day = Color(0xFF386F5E), night = Color(0xFF7FB39B))
+    val valueColor = ColorProvider(day = Color(0xFF232C28), night = Color(0xFFF0EEE6))
+    val mutedColor = ColorProvider(day = Color(0xFF52605A), night = Color(0xFFA3B2A9))
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(Color(0xFF0B1220))
+            .background(bgColor)
             .cornerRadius(24.dp)
             .padding(14.dp)
             .clickable(actionStartActivity<MainActivity>()),
@@ -68,9 +86,9 @@ private fun BentoWidgetContent(
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
             Text(
-                text = "Router Control",
+                text = title,
                 style = TextStyle(
-                    color = ColorProvider(Color(0xFF18B8FF)),
+                    color = titleColor,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
@@ -79,7 +97,7 @@ private fun BentoWidgetContent(
             Text(
                 text = activeMode,
                 style = TextStyle(
-                    color = ColorProvider(Color(0xFF00E5B0)),
+                    color = badgeColor,
                     fontWeight = FontWeight.Medium,
                     fontSize = 11.sp
                 )
@@ -87,23 +105,23 @@ private fun BentoWidgetContent(
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
         Text(
-            text = "${"%.1f".format(downMbps)} Mbps",
+            text = speedText,
             style = TextStyle(
-                color = ColorProvider(Color.White),
+                color = valueColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 24.sp
+                fontSize = 23.sp
             )
         )
         Spacer(modifier = GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
-                text = "$deviceCount Online",
-                style = TextStyle(color = ColorProvider(Color(0xFF94A3B8)), fontSize = 12.sp)
+                text = onlineText,
+                style = TextStyle(color = mutedColor, fontSize = 12.sp)
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             Text(
-                text = "Quota $quotaPct%",
-                style = TextStyle(color = ColorProvider(Color(0xFF94A3B8)), fontSize = 12.sp)
+                text = quotaText,
+                style = TextStyle(color = mutedColor, fontSize = 12.sp)
             )
         }
     }

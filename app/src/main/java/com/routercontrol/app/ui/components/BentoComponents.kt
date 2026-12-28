@@ -299,8 +299,9 @@ fun WifiChannelGraph(
     recommendedChannel: Int,
     modifier: Modifier = Modifier
         .fillMaxWidth()
-        .height(106.dp)
+        .height(112.dp)
 ) {
+    val p = com.routercontrol.app.ui.theme.LocalCalmPalette.current
     val channels = (1..13).toList()
     val maxCount = (channelCounts.values.maxOrNull() ?: 4).coerceAtLeast(4)
 
@@ -312,29 +313,34 @@ fun WifiChannelGraph(
         channels.forEach { ch ->
             val count = channelCounts[ch] ?: 0
             val barColor = when {
-                ch == recommendedChannel -> AuraEmeraldSafe
-                count >= 4 -> AuraCoralDanger
-                count >= 2 -> AuraAmberWarn
-                else -> BrandCyanGlow.copy(alpha = 0.7f)
+                ch == recommendedChannel -> p.sageDeep
+                count >= 4 -> p.danger.text
+                count >= 2 -> p.orange.text
+                else -> p.blue.text.copy(alpha = 0.65f)
             }
-            val barRatio = (count.toFloat() / maxCount.toFloat()).coerceIn(0.12f, 1f)
+            val barRatio = (count.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
+            val animatedHeight by androidx.compose.animation.core.animateDpAsState(
+                targetValue = (68f * barRatio).dp,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                label = "chBar_$ch"
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
-                        .height((66f * barRatio).dp)
+                        .height(animatedHeight)
                         .fillMaxWidth(0.62f)
                         .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
                         .background(barColor)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = "$ch",
-                    fontSize = 10.sp,
-                    fontWeight = if (ch == recommendedChannel) FontWeight.ExtraBold else FontWeight.Normal,
-                    color = if (ch == recommendedChannel) AuraEmeraldSafe else MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 11.sp,
+                    fontWeight = if (ch == recommendedChannel) FontWeight.Bold else FontWeight.Medium,
+                    color = if (ch == recommendedChannel) p.sageText else p.muted
                 )
             }
         }

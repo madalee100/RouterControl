@@ -84,6 +84,8 @@ import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Wifi
+import androidx.compose.ui.res.stringResource
+import com.routercontrol.app.R
 import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
 import com.routercontrol.app.core.smarthome.MiuiBackgroundHelper
 import com.routercontrol.app.core.smarthome.RelayConnectionState
@@ -98,6 +100,7 @@ import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.theme.CalmTone
 import com.routercontrol.app.ui.theme.LocalCalmPalette
 import kotlinx.coroutines.delay
@@ -202,21 +205,21 @@ fun SmartHomeScreen(
             ) {
                 StepStatusChip(
                     number = "1",
-                    label = if (isArabic) "دور الجهاز" else "Role",
+                    label = stringResource(R.string.sh_stat_role),
                     done = true,
                     tone = if (state.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB) p.green else p.blue,
                     modifier = Modifier.weight(1f)
                 )
                 StepStatusChip(
                     number = "2",
-                    label = if (isArabic) "السحابة" else "Cloud",
+                    label = stringResource(R.string.sh_stat_cloud),
                     done = state.isPaired,
                     tone = if (state.isPaired) p.green else p.orange,
                     modifier = Modifier.weight(1f)
                 )
                 StepStatusChip(
                     number = "3",
-                    label = if (isArabic) "الصوت" else "Voice",
+                    label = stringResource(R.string.sh_stat_voice),
                     done = state.googleLinked || state.alexaLinked,
                     tone = if (state.googleLinked || state.alexaLinked) p.green else p.purple,
                     modifier = Modifier.weight(1f)
@@ -243,7 +246,7 @@ fun SmartHomeScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isArabic) "1) هذا الجهاز يعمل إيه؟" else "1) This Device's Role",
+                            text = stringResource(R.string.sh_step1_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
@@ -259,12 +262,12 @@ fun SmartHomeScreen(
                 }
                 CalmPill(
                     text = if (!isHub) {
-                        if (isArabic) "صفر خلفية" else "Zero BG"
+                        stringResource(R.string.sh_badge_zero_bg)
                     } else {
                         when (state.connectionState) {
-                            RelayConnectionState.CONNECTED -> if (isArabic) "متصل 24/7" else "Online"
-                            RelayConnectionState.CONNECTING, RelayConnectionState.RECONNECTING -> if (isArabic) "جارٍ الاتصال" else "Connecting"
-                            else -> if (isArabic) "جسر منزلي" else "Relay Hub"
+                            RelayConnectionState.CONNECTED -> stringResource(R.string.sh_badge_online)
+                            RelayConnectionState.CONNECTING, RelayConnectionState.RECONNECTING -> stringResource(R.string.sh_badge_connecting)
+                            else -> stringResource(R.string.sh_badge_hub)
                         }
                     },
                     tone = if (isHub && state.connectionState == RelayConnectionState.CONNECTED) {
@@ -285,16 +288,16 @@ fun SmartHomeScreen(
             ) {
                 RoleOptionTile(
                     selected = !isHub,
-                    title = if (isArabic) "تحكم فقط" else "Controller",
-                    subtitle = if (isArabic) "موبايلك الأساسي • بدون خلفية" else "Primary phone • Zero BG",
+                    title = stringResource(R.string.sh_role_controller_title),
+                    subtitle = stringResource(R.string.sh_role_controller_sub),
                     tone = p.blue,
                     onClick = { onSelectRole(SmartHomeDeviceRole.CONTROLLER) },
                     modifier = Modifier.weight(1f)
                 )
                 RoleOptionTile(
                     selected = isHub,
-                    title = if (isArabic) "جسر 24/7" else "Relay Hub",
-                    subtitle = if (isArabic) "الموبايل القديم في البيت" else "Old phone at home",
+                    title = stringResource(R.string.sh_role_hub_title),
+                    subtitle = stringResource(R.string.sh_role_hub_sub),
                     tone = p.green,
                     onClick = { onSelectRole(SmartHomeDeviceRole.HOME_RELAY_HUB) },
                     modifier = Modifier.weight(1f)
@@ -304,17 +307,9 @@ fun SmartHomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = if (!isHub) {
-                    if (isArabic) {
-                        "لا يعمل أي شيء في الخلفية على هذا الموبايل. فقط يتحكم في اختيار الموبايل القديم (الجسر) وربط Google Home / Alexa."
-                    } else {
-                        "Zero background services or WebSockets on this phone. Use it to manage your home relay and link Google Home / Alexa."
-                    }
+                    stringResource(R.string.sh_role_controller_desc)
                 } else {
-                    if (isArabic) {
-                        "اترك هذا الموبايل القديم (مثل Redmi Note 7) على Wi-Fi المنزل والشاحن. باسورد الراوتر يظل محلياً 100%."
-                    } else {
-                        "Keep this old phone (e.g. Redmi Note 7) on home Wi-Fi & charger. Router passwords stay strictly on your LAN."
-                    }
+                    stringResource(R.string.sh_role_hub_desc)
                 },
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -339,11 +334,11 @@ fun SmartHomeScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = buildString {
-                                append(if (isArabic) "البطارية: " else "Battery: ")
+                                append(context.getString(R.string.sh_battery_prefix))
                                 append("${state.hubBatteryPercent}%")
-                                if (state.hubIsCharging) append(if (isArabic) " (يشحن ⚡)" else " (Charging ⚡)")
+                                if (state.hubIsCharging) append(context.getString(R.string.sh_battery_charging))
                                 if (state.hubBatteryTempC > 0) append(" • %.1f°C".format(state.hubBatteryTempC))
-                                if (tempWarn) append(if (isArabic) " — حرارة مرتفعة!" else " — High temp!")
+                                if (tempWarn) append(context.getString(R.string.sh_battery_hot))
                             },
                             fontSize = 11.5.sp,
                             color = if (tempWarn) p.danger.text else p.muted
@@ -352,7 +347,7 @@ fun SmartHomeScreen(
                     if (state.lastCommandSummary.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = (if (isArabic) "آخر أمر: " else "Last command: ") + state.lastCommandSummary,
+                            text = stringResource(R.string.sh_last_command, state.lastCommandSummary),
                             fontSize = 11.5.sp,
                             color = p.muted
                         )
@@ -360,11 +355,7 @@ fun SmartHomeScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = if (isArabic) {
-                            if (isXiaomi) "اضغط كل زر بالترتيب لضمان عدم إغلاق التطبيق (Xiaomi/MIUI):" else "اضغط لضمان عمل الجسر 24/7:"
-                        } else {
-                            if (isXiaomi) "Tap each button to keep the Hub alive on Xiaomi / MIUI:" else "24/7 Hub Reliability Checklist:"
-                        },
+                        text = stringResource(if (isXiaomi) R.string.sh_checklist_miui else R.string.sh_checklist_generic),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.text
@@ -376,7 +367,7 @@ fun SmartHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CalmSoftButton(
-                            text = if (isArabic) "استثناء البطارية" else "Battery Exempt",
+                            text = stringResource(R.string.sh_btn_battery_exempt),
                             tone = if (ignoringBattery) p.green else p.orange,
                             icon = if (ignoringBattery) Lucide.Check else Lucide.Shield,
                             onClick = {
@@ -387,7 +378,7 @@ fun SmartHomeScreen(
                         )
                         if (isXiaomi) {
                             CalmSoftButton(
-                                text = if (isArabic) "تشغيل تلقائي" else "MIUI Autostart",
+                                text = stringResource(R.string.sh_btn_miui_autostart),
                                 tone = p.blue,
                                 icon = Lucide.Power,
                                 onClick = { MiuiBackgroundHelper.openMiuiAutostart(context) },
@@ -398,7 +389,7 @@ fun SmartHomeScreen(
                     if (isXiaomi) {
                         Spacer(modifier = Modifier.height(8.dp))
                         CalmSoftButton(
-                            text = if (isArabic) "موفر البطارية ← No restrictions" else "Battery Saver → No restrictions",
+                            text = stringResource(R.string.sh_btn_battery_saver),
                             tone = p.purple,
                             icon = Lucide.ExternalLink,
                             onClick = { MiuiBackgroundHelper.openMiuiBatterySaver(context) },
@@ -406,11 +397,7 @@ fun SmartHomeScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (isArabic) {
-                                "آخر خطوة: افتح التطبيقات الأخيرة (Recents) ← اضغط مطولاً على Router Control ← علامة القفل 🔒."
-                            } else {
-                                "Last step: Open Recents → long-press Router Control → tap the Lock icon 🔒."
-                            },
+                            text = stringResource(R.string.sh_miui_recents_hint),
                             fontSize = 11.5.sp,
                             color = p.muted
                         )
@@ -436,16 +423,16 @@ fun SmartHomeScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isArabic) "2) ربط السحابة (Cloud Bridge)" else "2) Cloud Bridge Setup",
+                            text = stringResource(R.string.sh_step2_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
                         )
                         Text(
                             text = if (state.isPaired) {
-                                if (isArabic) "متصل • جاهز للربط بالصوت" else "Connected • Ready for voice"
+                                stringResource(R.string.sh_step2_connected)
                             } else {
-                                if (isArabic) "اربط الجسر بالـ Cloudflare Worker" else "Connect to your Cloudflare Worker"
+                                stringResource(R.string.sh_step2_disconnected)
                             },
                             fontSize = 12.sp,
                             color = if (state.isPaired) p.sageText else p.muted
@@ -455,7 +442,7 @@ fun SmartHomeScreen(
                 if (state.isPaired) {
                     TextButton(onClick = onDisconnectCloud) {
                         Text(
-                            text = if (isArabic) "فصل" else "Disconnect",
+                            text = stringResource(R.string.sh_btn_disconnect),
                             color = p.danger.text,
                             fontWeight = FontWeight.Bold
                         )
@@ -472,16 +459,16 @@ fun SmartHomeScreen(
                 ) {
                     RoleOptionTile(
                         selected = setupTab == 0,
-                        title = if (isArabic) "إنشاء بيت جديد" else "Create Home",
-                        subtitle = if (isArabic) "على الموبايل القديم" else "On old Hub phone",
+                        title = stringResource(R.string.sh_mode_create_title),
+                        subtitle = stringResource(R.string.sh_mode_create_sub),
                         tone = p.green,
                         onClick = { setupTab = 0 },
                         modifier = Modifier.weight(1f)
                     )
                     RoleOptionTile(
                         selected = setupTab == 1,
-                        title = if (isArabic) "عندي كود ربط" else "Pair Device",
-                        subtitle = if (isArabic) "على موبايلك الأساسي" else "On primary phone",
+                        title = stringResource(R.string.sh_mode_pair_title),
+                        subtitle = stringResource(R.string.sh_mode_pair_sub),
                         tone = p.blue,
                         onClick = { setupTab = 1 },
                         modifier = Modifier.weight(1f)
@@ -494,7 +481,7 @@ fun SmartHomeScreen(
                     OutlinedTextField(
                         value = bridgeUrlInput,
                         onValueChange = { bridgeUrlInput = it },
-                        label = { Text(if (isArabic) "رابط Cloudflare Worker" else "Cloudflare Worker URL") },
+                        label = { Text(stringResource(R.string.sh_worker_url_label)) },
                         placeholder = { Text("https://router-control-cloud-bridge.you.workers.dev") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -503,7 +490,7 @@ fun SmartHomeScreen(
                                 val pasted = readFromClipboard(context)
                                 if (pasted.isNotBlank()) bridgeUrlInput = pasted.trim()
                             }) {
-                                Text(if (isArabic) "لصق" else "Paste", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.sh_btn_paste), fontWeight = FontWeight.Bold)
                             }
                         }
                     )
@@ -521,16 +508,16 @@ fun SmartHomeScreen(
                     ) {
                         Text(
                             text = if (state.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB) {
-                                if (isArabic) "إنشاء وبدء جسر المنزل 24/7" else "Create & Start 24/7 Home Hub"
+                                stringResource(R.string.sh_btn_create_hub)
                             } else {
-                                if (isArabic) "إنشاء البيت (وضع Controller)" else "Create Home (Controller)"
+                                stringResource(R.string.sh_btn_create_controller)
                             },
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     CalmSoftButton(
-                        text = if (isArabic) "افتح Cloudflare Workers" else "Open Cloudflare Workers",
+                        text = stringResource(R.string.sh_btn_open_cf),
                         tone = p.sand,
                         icon = Lucide.ExternalLink,
                         onClick = { openUrl(context, CLOUDFLARE_DASH_URL) },
@@ -540,7 +527,7 @@ fun SmartHomeScreen(
                     OutlinedTextField(
                         value = pairingInput,
                         onValueChange = { pairingInput = it },
-                        label = { Text(if (isArabic) "رابط أو كود الاقتران من الموبايل القديم" else "Pairing Link from Hub Phone") },
+                        label = { Text(stringResource(R.string.sh_pair_input_label)) },
                         placeholder = { Text("routercontrol://pair?b=...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -549,7 +536,7 @@ fun SmartHomeScreen(
                                 val pasted = readFromClipboard(context)
                                 if (pasted.isNotBlank()) pairingInput = pasted.trim()
                             }) {
-                                Text(if (isArabic) "لصق" else "Paste", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.sh_btn_paste), fontWeight = FontWeight.Bold)
                             }
                         }
                     )
@@ -567,9 +554,9 @@ fun SmartHomeScreen(
                     ) {
                         Text(
                             text = if (state.deviceRole == SmartHomeDeviceRole.CONTROLLER) {
-                                if (isArabic) "ربط هذا الموبايل كـ Controller (بدون خلفية)" else "Pair as Controller (Zero BG)"
+                                stringResource(R.string.sh_btn_pair_controller)
                             } else {
-                                if (isArabic) "ربط هذا الموبايل كـ Home Relay Hub" else "Pair as Home Relay Hub"
+                                stringResource(R.string.sh_btn_pair_hub)
                             },
                             fontWeight = FontWeight.Bold
                         )
@@ -578,7 +565,7 @@ fun SmartHomeScreen(
             } else {
                 // Quick copyable Home ID & Link Code right here
                 CopyableFieldRow(
-                    label = if (isArabic) "Home ID (مطلوب لربط Google Home / Alexa)" else "Home ID (needed for Google Home / Alexa)",
+                    label = stringResource(R.string.sh_home_id_label),
                     value = state.homeId,
                     copied = lastCopiedKey == "home_id",
                     isArabic = isArabic,
@@ -586,7 +573,7 @@ fun SmartHomeScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 CopyableFieldRow(
-                    label = if (isArabic) "Worker URL" else "Worker URL",
+                    label = stringResource(R.string.sh_worker_url_short),
                     value = normalizedBridgeUrl,
                     copied = lastCopiedKey == "bridge_url",
                     isArabic = isArabic,
@@ -599,14 +586,14 @@ fun SmartHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CalmSoftButton(
-                        text = if (isArabic) "توليد كود ربط / QR" else "Pairing Code / QR",
+                        text = stringResource(R.string.sh_btn_pairing_qr),
                         tone = p.blue,
                         icon = Lucide.KeyRound,
                         onClick = onGeneratePairingQr,
                         modifier = Modifier.weight(1f)
                     )
                     CalmSoftButton(
-                        text = if (isArabic) "اختبار الجسر" else "Ping Relay",
+                        text = stringResource(R.string.sh_btn_ping_relay),
                         tone = p.green,
                         icon = Lucide.Wifi,
                         onClick = onPingActiveRelay,
@@ -623,7 +610,7 @@ fun SmartHomeScreen(
                     ) {
                         if (pairingShortCode.isNotBlank()) {
                             CopyableFieldRow(
-                                label = if (isArabic) "كود الربط (8 حروف — لصفحة Google / Alexa)" else "Link Code (8 chars — for Google / Alexa)",
+                                label = stringResource(R.string.sh_link_code_hint_label),
                                 value = pairingShortCode,
                                 copied = lastCopiedKey == "short_code",
                                 isArabic = isArabic,
@@ -666,8 +653,8 @@ fun SmartHomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    if (lastCopiedKey == "pair_uri") (if (isArabic) "تم النسخ" else "Copied")
-                                    else (if (isArabic) "نسخ رابط الموبايل" else "Copy Pair Link"),
+                                    if (lastCopiedKey == "pair_uri") stringResource(R.string.settings_copied)
+                                    else stringResource(R.string.sh_btn_copy_pair_link),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -686,7 +673,7 @@ fun SmartHomeScreen(
                             ) {
                                 Icon(Lucide.Share2, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isArabic) "مشاركة" else "Share", maxLines = 1)
+                                Text(stringResource(R.string.settings_share), maxLines = 1)
                             }
                         }
                     }
@@ -706,13 +693,13 @@ fun SmartHomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isArabic) "أجهزة المنزل (Active Relay)" else "Home Devices (Active Relay)",
+                            text = stringResource(R.string.sh_relays_title),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
                         )
                         Text(
-                            text = if (isArabic) "اختر الموبايل القديم ليكون الجسر المعتمد" else "Pick your dedicated old phone as Active Relay",
+                            text = stringResource(R.string.sh_relays_sub),
                             fontSize = 12.sp,
                             color = p.muted
                         )
@@ -730,7 +717,7 @@ fun SmartHomeScreen(
 
                 if (state.registeredRelays.isEmpty()) {
                     Text(
-                        text = if (isArabic) "اضغط تحديث لعرض الأجهزة المرتبطة." else "Tap refresh to load paired devices.",
+                        text = stringResource(R.string.sh_relays_empty),
                         fontSize = 12.sp,
                         color = p.muted
                     )
@@ -757,13 +744,13 @@ fun SmartHomeScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isArabic) "3) ربط Google Home أو Alexa" else "3) Link Google Home or Alexa",
+                        text = stringResource(R.string.sh_step3_title),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
                     Text(
-                        text = if (isArabic) "خطوات واضحة بأزرار نسخ وفتح مباشرة" else "Step-by-step with 1-tap copy & open buttons",
+                        text = stringResource(R.string.sh_step3_sub),
                         fontSize = 12.sp,
                         color = p.muted
                     )
@@ -785,11 +772,7 @@ fun SmartHomeScreen(
                 Icon(Lucide.Info, contentDescription = null, tint = p.blue.text, modifier = Modifier.size(16.dp).padding(top = 2.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isArabic) {
-                        "ليه «Router Control» مش ظاهر في قائمة Google Home؟ لأنه تكامل شخصي خاص بيك (مش تطبيق منشور على المتجر). سجّله مرة واحدة بالخطوات اللي تحت وهيظهرلك في أول القائمة باسم [test] Router Control."
-                    } else {
-                        "Why isn't Router Control in Google Home's public list? It's your private self-hosted bridge. Register it once below and it appears right at the top as [test] Router Control."
-                    },
+                    text = stringResource(R.string.sh_private_bridge_note),
                     fontSize = 11.5.sp,
                     lineHeight = 17.sp,
                     color = p.blue.text
@@ -849,10 +832,10 @@ fun SmartHomeScreen(
                         // Google Home Guided Steps
                         StepHeader(
                             step = "1",
-                            text = if (isArabic) "افتح Google Home Developer Console واعمل مشروع جديد (Cloud-to-cloud)" else "Open Google Home Developer Console & create a Cloud-to-cloud project"
+                            text = stringResource(R.string.sh_google_step1)
                         )
                         CalmSoftButton(
-                            text = if (isArabic) "افتح Google Home Console" else "Open Google Home Console",
+                            text = stringResource(R.string.sh_btn_open_google_console),
                             tone = p.blue,
                             icon = Lucide.Globe,
                             onClick = { openUrl(context, GOOGLE_HOME_CONSOLE_URL) },
@@ -862,7 +845,7 @@ fun SmartHomeScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         StepHeader(
                             step = "2",
-                            text = if (isArabic) "اضغط «نسخ» والصق كل خانة في مكانها" else "Tap Copy and paste each field into Console"
+                            text = stringResource(R.string.sh_google_step2)
                         )
                         CopyableFieldRow(
                             label = "Cloud Fulfillment URL",
@@ -903,25 +886,21 @@ fun SmartHomeScreen(
                             onCopy = { copyWithFeedback("g_secret", "Client Secret", generatedClientSecret) }
                         )
                         CalmSoftButton(
-                            text = if (isArabic) "توليد Client Secret جديد (Generate)" else "Generate New Client Secret",
+                            text = stringResource(R.string.sh_btn_gen_secret),
                             tone = p.purple,
                             icon = Lucide.RefreshCw,
                             onClick = { generatedClientSecret = generateOAuthClientSecret() },
                             modifier = Modifier.fillMaxWidth()
                         )
                         CopyableFieldRow(
-                            label = if (isArabic) "Privacy Policy URL (لو طلبها)" else "Privacy Policy URL (if asked)",
+                            label = stringResource(R.string.sh_privacy_url_label),
                             value = REPO_PRIVACY_URL,
                             copied = lastCopiedKey == "g_privacy",
                             isArabic = isArabic,
                             onCopy = { copyWithFeedback("g_privacy", "Privacy Policy", REPO_PRIVACY_URL) }
                         )
                         Text(
-                            text = if (isArabic) {
-                                "• App Icon: أي صورة مربعة PNG (144×144+).\n• سيب App Flip مقفول → دوس Save ثم Test."
-                            } else {
-                                "• App Icon: any square PNG (144×144+).\n• Leave App Flip off → tap Save, then Test."
-                            },
+                            text = stringResource(R.string.sh_google_icon_note),
                             fontSize = 11.5.sp,
                             lineHeight = 17.sp,
                             color = p.muted
@@ -930,7 +909,7 @@ fun SmartHomeScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         StepHeader(
                             step = "3",
-                            text = if (isArabic) "افتح Google Home ← + Add ← [test] Router Control وحط دول:" else "Open Google Home → + Add → [test] Router Control & enter:"
+                            text = stringResource(R.string.sh_google_step3)
                         )
                         if (state.isPaired) {
                             CopyableFieldRow(
@@ -943,7 +922,7 @@ fun SmartHomeScreen(
                             )
                             if (pairingShortCode.isNotBlank()) {
                                 CopyableFieldRow(
-                                    label = if (isArabic) "كود الربط (8 حروف)" else "Link Code (8 chars)",
+                                    label = stringResource(R.string.sh_link_code_label),
                                     value = pairingShortCode,
                                     copied = lastCopiedKey == "g_code",
                                     isArabic = isArabic,
@@ -952,7 +931,7 @@ fun SmartHomeScreen(
                                 )
                             } else {
                                 CalmSoftButton(
-                                    text = if (isArabic) "اعرض كود الربط (8 حروف)" else "Generate 8-Char Link Code",
+                                    text = stringResource(R.string.sh_btn_gen_link_code),
                                     tone = p.green,
                                     icon = Lucide.KeyRound,
                                     onClick = onGeneratePairingQr,
@@ -961,7 +940,7 @@ fun SmartHomeScreen(
                             }
                         } else {
                             Text(
-                                text = if (isArabic) "كمّل الخطوة 2 (ربط السحابة) الأول عشان يظهرلك الـ Home ID وكود الربط هنا." else "Complete Step 2 above first so your Home ID & Link Code appear here.",
+                                text = stringResource(R.string.sh_complete_step2_hint),
                                 fontSize = 11.5.sp,
                                 color = p.orange.text
                             )
@@ -976,16 +955,16 @@ fun SmartHomeScreen(
                         ) {
                             Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isArabic) "افتح تطبيق Google Home" else "Open Google Home App", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.sh_btn_open_google_app), fontWeight = FontWeight.Bold)
                         }
                     } else {
                         // Amazon Alexa Guided Steps
                         StepHeader(
                             step = "1",
-                            text = if (isArabic) "افتح Alexa Developer Console واعمل Smart Home Skill (v3)" else "Open Alexa Developer Console & create a Smart Home Skill (v3)"
+                            text = stringResource(R.string.sh_alexa_step1)
                         )
                         CalmSoftButton(
-                            text = if (isArabic) "افتح Alexa Console" else "Open Alexa Console",
+                            text = stringResource(R.string.sh_btn_open_alexa_console),
                             tone = p.green,
                             icon = Lucide.Globe,
                             onClick = { openUrl(context, ALEXA_CONSOLE_URL) },
@@ -994,7 +973,7 @@ fun SmartHomeScreen(
 
                         StepHeader(
                             step = "2",
-                            text = if (isArabic) "انسخ روابط Account Linking والـ Fulfillment:" else "Copy Account Linking & Fulfillment URLs:"
+                            text = stringResource(R.string.sh_alexa_step2)
                         )
                         CopyableFieldRow(
                             label = "Alexa Fulfillment Endpoint",
@@ -1023,7 +1002,7 @@ fun SmartHomeScreen(
 
                         StepHeader(
                             step = "3",
-                            text = if (isArabic) "فعّل الـ Skill في Alexa وحط Home ID وكود الربط:" else "Enable the Skill in Alexa & enter your Home ID & Link Code:"
+                            text = stringResource(R.string.sh_alexa_step3)
                         )
                         if (state.isPaired) {
                             CopyableFieldRow(
@@ -1036,7 +1015,7 @@ fun SmartHomeScreen(
                             )
                             if (pairingShortCode.isNotBlank()) {
                                 CopyableFieldRow(
-                                    label = if (isArabic) "كود الربط (8 حروف)" else "Link Code (8 chars)",
+                                    label = stringResource(R.string.sh_link_code_label),
                                     value = pairingShortCode,
                                     copied = lastCopiedKey == "a_code",
                                     isArabic = isArabic,
@@ -1045,7 +1024,7 @@ fun SmartHomeScreen(
                                 )
                             } else {
                                 CalmSoftButton(
-                                    text = if (isArabic) "اعرض كود الربط (8 حروف)" else "Generate 8-Char Link Code",
+                                    text = stringResource(R.string.sh_btn_gen_link_code),
                                     tone = p.green,
                                     icon = Lucide.KeyRound,
                                     onClick = onGeneratePairingQr,
@@ -1062,7 +1041,7 @@ fun SmartHomeScreen(
                         ) {
                             Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isArabic) "افتح تطبيق Amazon Alexa" else "Open Amazon Alexa App", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.sh_btn_open_alexa_app), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1076,7 +1055,7 @@ fun SmartHomeScreen(
                 Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.muted)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isArabic) "مزامنة اختصارات Google Assistant المحلية" else "Sync On-Device Assistant Shortcuts",
+                    text = stringResource(R.string.sh_btn_sync_shortcuts),
                     color = p.muted,
                     fontSize = 12.sp
                 )
@@ -1099,7 +1078,7 @@ fun SmartHomeScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isArabic) "أوامر الراوتر المسموح بها للصوت" else "Exposed Router Controls",
+                            text = stringResource(R.string.sh_exposed_title),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = p.text
@@ -1126,14 +1105,14 @@ fun SmartHomeScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     val prefs = state.exposurePrefs
                     CapabilityToggleRow(
-                        title = if (isArabic) "إعادة تشغيل الراوتر (Reboot)" else "Router Reboot",
+                        title = stringResource(R.string.sh_cap_reboot),
                         supported = hardwareCapabilities.canReboot,
                         checked = hardwareCapabilities.canReboot && prefs.exposeReboot,
                         isArabic = isArabic,
                         onCheckedChange = { onUpdateExposure(prefs.copy(exposeReboot = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "تأكيد صوتي قبل Reboot (حماية)" else "Require Confirmation Before Reboot",
+                        title = stringResource(R.string.sh_cap_confirm_reboot),
                         supported = hardwareCapabilities.canReboot && prefs.exposeReboot,
                         checked = prefs.requireRebootConfirmation,
                         isArabic = isArabic,
@@ -1141,14 +1120,14 @@ fun SmartHomeScreen(
                         onCheckedChange = { onUpdateExposure(prefs.copy(requireRebootConfirmation = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "شبكة الضيوف (Guest Wi-Fi)" else "Guest Wi-Fi (ON / OFF)",
+                        title = stringResource(R.string.sh_cap_guest),
                         supported = hardwareCapabilities.canManageGuestWifi,
                         checked = hardwareCapabilities.canManageGuestWifi && prefs.exposeGuestWifi,
                         isArabic = isArabic,
                         onCheckedChange = { onUpdateExposure(prefs.copy(exposeGuestWifi = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "درع العائلة (Family Shield DNS)" else "Family Shield (Safe DNS)",
+                        title = stringResource(R.string.sh_cap_shield),
                         supported = hardwareCapabilities.canToggleFamilyShield,
                         checked = hardwareCapabilities.canToggleFamilyShield && prefs.exposeFamilyShield,
                         isArabic = isArabic,
@@ -1156,21 +1135,21 @@ fun SmartHomeScreen(
                         onCheckedChange = { onUpdateExposure(prefs.copy(exposeFamilyShield = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "اختبار سرعة الإنترنت (Speed Test)" else "Network Speed Test",
+                        title = stringResource(R.string.sh_cap_speedtest),
                         supported = hardwareCapabilities.canRunSpeedTest,
                         checked = hardwareCapabilities.canRunSpeedTest && prefs.exposeSpeedTest,
                         isArabic = isArabic,
                         onCheckedChange = { onUpdateExposure(prefs.copy(exposeSpeedTest = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "إيقاف/تشغيل الواي فاي الرئيسي" else "Main Wi-Fi Toggle",
+                        title = stringResource(R.string.sh_cap_main_wifi),
                         supported = hardwareCapabilities.canToggleMainWifi,
                         checked = hardwareCapabilities.canToggleMainWifi && prefs.exposeMainWifi,
                         isArabic = isArabic,
                         onCheckedChange = { onUpdateExposure(prefs.copy(exposeMainWifi = it)) }
                     )
                     CapabilityToggleRow(
-                        title = if (isArabic) "أوضاع الألعاب/البث (Hardware QoS)" else "Smart Modes (Hardware QoS)",
+                        title = stringResource(R.string.sh_cap_smart_modes),
                         supported = hardwareCapabilities.canApplySmartModes,
                         checked = hardwareCapabilities.canApplySmartModes && prefs.exposeSmartModes,
                         isArabic = isArabic,
@@ -1345,7 +1324,7 @@ private fun CopyableFieldRow(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (copied) (if (isArabic) "تم" else "Copied") else (if (isArabic) "نسخ" else "Copy"),
+                    text = stringResource(if (copied) R.string.settings_copied else R.string.settings_copy),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (copied) p.sageText else p.text
@@ -1411,6 +1390,7 @@ private fun RelayDeviceRow(
     onRevoke: () -> Unit
 ) {
     val p = LocalCalmPalette.current
+    val context = LocalContext.current
     val isHub = device.role == SmartHomeDeviceRole.HOME_RELAY_HUB.name
     Surface(
         modifier = Modifier
@@ -1433,7 +1413,7 @@ private fun RelayDeviceRow(
                     Text(
                         text = buildString {
                             append(device.deviceName)
-                            if (isThisDevice) append(if (isArabic) " (هذا الجهاز)" else " (This device)")
+                            if (isThisDevice) append(context.getString(R.string.sh_this_device_suffix))
                         },
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1443,10 +1423,10 @@ private fun RelayDeviceRow(
                     )
                     Text(
                         text = buildString {
-                            append(if (isHub) (if (isArabic) "جسر 24/7" else "Relay Hub") else (if (isArabic) "تحكم فقط" else "Controller"))
+                            append(context.getString(if (isHub) R.string.sh_role_hub_title else R.string.sh_role_controller_title))
                             if (isHub) {
                                 append(" • ")
-                                append(if (device.isOnline) (if (isArabic) "متصل" else "Online") else (if (isArabic) "غير متصل" else "Offline"))
+                                append(context.getString(if (device.isOnline) R.string.sh_device_status_online else R.string.sh_device_status_offline))
                             }
                             if (device.batteryPercent >= 0) {
                                 append(" • ${device.batteryPercent}%")
@@ -1472,7 +1452,7 @@ private fun RelayDeviceRow(
                 ) {
                     if (device.isActivePrimary) {
                         CalmPill(
-                            text = if (isArabic) "Active Relay ✓" else "Active Relay ✓",
+                            text = stringResource(R.string.sh_active_relay_badge),
                             tone = p.green
                         )
                     } else {
@@ -1482,7 +1462,7 @@ private fun RelayDeviceRow(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = if (isArabic) "تعيين كـ Active Relay" else "Set as Active Relay",
+                                text = stringResource(R.string.sh_btn_set_active_relay),
                                 fontSize = 11.5.sp
                             )
                         }
@@ -1537,7 +1517,7 @@ private fun CapabilityToggleRow(
                 )
                 if (!supported) {
                     Text(
-                        text = if (isArabic) "غير مدعوم فعلياً على راوترك الحالي" else "Not natively supported on current router",
+                        text = stringResource(R.string.sh_cap_unsupported),
                         fontSize = 11.sp,
                         color = p.faint
                     )
@@ -1547,7 +1527,8 @@ private fun CapabilityToggleRow(
         Switch(
             checked = checked,
             enabled = supported,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = onCheckedChange,
+            colors = calmSwitchColors()
         )
     }
 }

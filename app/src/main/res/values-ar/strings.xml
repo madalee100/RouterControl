@@ -172,7 +172,7 @@
     <string name="appearance">المظهر</string>
     <string name="theme_system">النظام</string>
     <string name="theme_light">فاتح</string>
-    <string name="theme_dark">داكن OLED</string>
+    <string name="theme_dark">الوضع الداكن</string>
     <string name="language">اللغة</string>
     <string name="biometric_lock">قفل التطبيق بالبصمة</string>
     <string name="github_updates">التحديث الحي من GitHub</string>
@@ -535,4 +535,288 @@
     <string name="quota_used_label">المستهلك حالياً (GB)</string>
     <string name="quota_used_hint">اختياري: أدخل الاستهلاك من تطبيق الشركة للمعايرة</string>
     <string name="quota_reset_now">تصفير الآن</string>
+
+    <!-- تحسينات الرئيسية والحماية -->
+    <string name="home_tap_to_scan">اضغط للفحص</string>
+    <string name="home_card_security_check">فحص الأمان</string>
+    <string name="home_card_security_tap_scan">اضغط للفحص الآن</string>
+    <string name="home_card_security_tap_fix">اضغط لعرض الحلول</string>
+    <string name="home_card_security_all_good">كل الفحوصات سليمة</string>
+    <string name="home_card_issues_count">%1$d ملاحظات</string>
+    <string name="protection_not_scanned">لم يُفحص بعد</string>
+    <string name="protection_badge_unscanned">فحص</string>
+    <string name="protection_solution_prefix">الحل: %1$s</string>
+
+    <!-- حالة القائمة الفارغة وتغيير أيقونات الأجهزة -->
+    <string name="device_empty_hint">جرّب تغيير الفلتر أو إعادة فحص الشبكة.</string>
+    <string name="device_icon_tap_hint">اضغط على أيقونة أي جهاز لتغييرها</string>
+    <string name="device_icon_picker_title">أيقونة الجهاز</string>
+    <string name="device_icon_picker_preview">معاينة الأيقونة المختارة</string>
+    <string name="device_icon_auto">تلقائي</string>
+    <string name="device_icon_phone">هاتف</string>
+    <string name="device_icon_tablet">تابلت</string>
+    <string name="device_icon_laptop">لابتوب</string>
+    <string name="device_icon_desktop">كمبيوتر</string>
+    <string name="device_icon_tv">شاشة</string>
+    <string name="device_icon_streaming">بث</string>
+    <string name="device_icon_console">ألعاب</string>
+    <string name="device_icon_router">راوتر</string>
+    <string name="device_icon_printer">طابعة</string>
+    <string name="device_icon_speaker">سماعة</string>
+    <string name="device_icon_headphones">صوتيات</string>
+    <string name="device_icon_watch">ساعة</string>
+    <string name="device_icon_camera">كاميرا</string>
+    <string name="device_icon_smart_bulb">إضاءة</string>
+    <string name="device_icon_smart_plug">فيش ذكي</string>
+    <string name="device_icon_server">سيرفر</string>
+    <string name="device_icon_iot">منزل ذكي</string>
+    <string name="device_icon_car">سيارة</string>
+    <string name="device_icon_generic">جهاز</string>
+
+    <!-- حالة عدم وجود نقاط وصول -->
+    <string name="ap_empty_title">لم يتم اكتشاف نقاط وصول إضافية</string>
+    <string name="ap_empty_sub">اضغط «بحث» لاكتشاف أجهزة الـ Repeater أو Mesh على شبكتك تلقائياً.</string>
+
+    <!-- شاشة الإعداد الأولي (الوضع الداكن الهادئ) -->
+    <string name="onboarding_step_badge">%1$d / %2$d</string>
+    <string name="onboarding_lang_title">Choose Your Language\nاختر لغة التطبيق</string>
+    <string name="onboarding_lang_sub">Switch anytime later from Preferences • يمكنك التغيير لاحقاً من التفضيلات</string>
+    <string name="onboarding_lang_en_title">English (LTR)</string>
+    <string name="onboarding_lang_en_sub">Full English interface &amp; recommendations</string>
+    <string name="onboarding_lang_ar_title">العربية (RTL)</string>
+    <string name="onboarding_lang_ar_sub">واجهة عربية كاملة وتوصيات باللغة العربية</string>
+    <string name="onboarding_theme_title">اختر مظهر التطبيق</string>
+    <string name="onboarding_theme_sub">استمتع بالواجهة الهادئة والمريحة في الوضع الداكن أو الفاتح أو حسب النظام.</string>
+    <string name="onboarding_theme_dark_sub">ألوان داكنة هادئة ومريحة للعين أثناء الاستخدام الليلي</string>
+    <string name="onboarding_theme_light_sub">خلفية كريمية فاتحة بتباين واضح ومريح للقراءة</string>
+    <string name="onboarding_theme_system_sub">يتبع تلقائياً مظهر نظام أندرويد في هاتفك</string>
+    <string name="onboarding_features_title">كل مميزات Router Control في مكان واحد</string>
+    <string name="onboarding_features_sub">معالجة محلية بالكامل على هاتفك — بدون سيرفرات خارجية أو تتبّع.</string>
+    <string name="onboarding_feat_devices_title">التحكم بالأجهزة وتغيير أيقوناتها</string>
+    <string name="onboarding_feat_devices_desc">أوقف أي جهاز بضغطة، نظّم المجموعات، خصّص الأيقونات، واكشف الأجهزة الجديدة.</string>
+    <string name="onboarding_feat_ap_title">نقاط الوصول (Multi-AP) ورادار المكان</string>
+    <string name="onboarding_feat_ap_desc">اكتشاف تلقائي للـ Access Points ببيانات دخول مشفرة ورادار حي لقوة الإشارة.</string>
+    <string name="onboarding_feat_modes_title">الأوضاع الذكية للشبكة</string>
+    <string name="onboarding_feat_modes_desc">وضع الألعاب، البث 4K، التحميل السريع، والتصفح المتوازن اليومي.</string>
+    <string name="onboarding_feat_shield_title">درع العائلة بضغطة واحدة</string>
+    <string name="onboarding_feat_shield_desc">احمِ كل أجهزة المنزل عبر DNS عائلي آمن مع فرض البحث الآمن.</string>
+    <string name="onboarding_feat_guest_title">واي فاي الضيوف QR والجدولة</string>
+    <string name="onboarding_feat_guest_desc">مشاركة شبكة ضيوف برمز QR، جداول نوم للواي فاي، وإعادة تشغيل الراوتر.</string>
+    <string name="onboarding_feat_audit_title">فحص الأمان ومتابعة الباقة</string>
+    <string name="onboarding_feat_audit_desc">تقييم صحة الشبكة، فحص WPS والقنوات وخط VDSL، وتتبع الاستهلاك الشهري.</string>
+    <string name="onboarding_feat_smart_title">المنزل الذكي والتحكم عن بُعد</string>
+    <string name="onboarding_feat_smart_desc">تحكم صوتي مع Alexa و Google Home وخيار وصول آمن عن بُعد.</string>
+    <string name="onboarding_feat_speed_title">قياس السرعة والتحديث الحي</string>
+    <string name="onboarding_feat_speed_desc">اختبر السرعة والـ Ping وقتما تشاء مع تحديث مباشر من GitHub Releases.</string>
+    <string name="onboarding_router_title">ربط الراوتر تلقائياً</string>
+    <string name="onboarding_router_sub">تم اكتشاف عنوان الراوتر تلقائياً. بيانات الدخول تُحفظ مشفّرة داخل Android Keystore.</string>
+    <string name="onboarding_detect_btn">اكتشاف</string>
+    <string name="onboarding_back">السابق</string>
+    <string name="onboarding_skip">تخطي الآن</string>
+    <string name="onboarding_next">التالي</string>
+    <string name="onboarding_connecting">جاري الربط…</string>
+    <string name="onboarding_connect_start">اتصال وابدأ</string>
+
+    <!-- شاشة إعادة تشغيل الراوتر -->
+    <string name="reboot_title_sending">جاري إرسال أمر إعادة التشغيل…</string>
+    <string name="reboot_title_down">جاري فصل الراوتر…</string>
+    <string name="reboot_title_rebooting">جاري إعادة تشغيل الراوتر…</string>
+    <string name="reboot_title_reconnected">الراوتر عاد للاتصال بنجاح!</string>
+    <string name="reboot_title_timeout">الراوتر أخذ وقتاً أطول من المعتاد</string>
+    <string name="reboot_sub_sending">ثوانٍ قليلة وسيبدأ الراوتر بإعادة التشغيل.</string>
+    <string name="reboot_sub_down">سيفصل الواي فاي لحظياً ثم يعود للعمل تلقائياً.</string>
+    <string name="reboot_sub_rebooting">نراقب الاتصال تلقائياً حتى يعود الراوتر للعمل.</string>
+    <string name="reboot_sub_reconnected">عاد للعمل خلال %1$s — جاري تحديث قائمة الأجهزة.</string>
+    <string name="reboot_sub_timeout">تأكد أن هاتفك متصل بواي فاي الراوتر ثم اضغط إعادة الفحص.</string>
+    <string name="reboot_badge_connected">متصل</string>
+    <string name="reboot_badge_timeout">انتهت المهلة</string>
+    <string name="reboot_badge_remaining">متبقي ~%1$d ث</string>
+    <string name="reboot_badge_almost">لحظات…</string>
+    <string name="reboot_step_1">1. إرسال أمر إعادة التشغيل</string>
+    <string name="reboot_step_2">2. إعادة تشغيل الراوتر والواي فاي</string>
+    <string name="reboot_step_3">3. عودة الاتصال بالشبكة</string>
+    <string name="reboot_back_home">العودة للرئيسية</string>
+    <string name="reboot_retry_check">إعادة فحص الاتصال</string>
+    <string name="reboot_close_home">إغلاق والعودة للرئيسية</string>
+    <string name="reboot_footer_hint">طبيعي أن يفصل الواي فاي لمدة دقيقة تقريباً أثناء إعادة التشغيل.</string>
+    <string name="reboot_hide_bg">إخفاء والمتابعة في الخلفية</string>
+
+    <!-- الضيوف والجداول والسجل -->
+    <string name="guest_block_btn">حظر</string>
+    <string name="schedule_add_title">إضافة جدول ذكي</string>
+    <string name="schedule_name_label">اسم الجدول</string>
+    <string name="schedule_type_wifi_sleep">إطفاء الواي فاي</string>
+    <string name="schedule_type_bedtime">وقت النوم</string>
+    <string name="schedule_type_reboot">ريستارت تلقائي</string>
+    <string name="schedule_start_hour">وقت البدء</string>
+    <string name="schedule_end_hour">وقت الانتهاء</string>
+    <string name="schedule_save_btn">حفظ الجدول</string>
+    <string name="schedule_empty_title">لا توجد جداول بعد</string>
+    <string name="schedule_empty_sub">أضف جدولاً بالأعلى لإطفاء الواي فاي أو إعادة تشغيل الراوتر تلقائياً.</string>
+    <string name="schedule_delete_cd">حذف الجدول</string>
+    <string name="timeline_empty_title">لا توجد أحداث مسجلة بعد</string>
+    <string name="timeline_empty_sub">ستظهر هنا فحوصات الأمان والأجهزة الجديدة وإجراءات الراوتر.</string>
+
+    <!-- الفحص وأدوات الشبكة -->
+    <string name="audit_empty_title">لا يوجد تقرير أمان بعد</string>
+    <string name="audit_empty_sub">شغّل الفحص لمعرفة حالة أمان الراوتر وخط VDSL وقنوات الواي فاي.</string>
+    <string name="audit_health_title">تقييم أمان وأداء الراوتر</string>
+    <string name="audit_best_channel">أفضل قناة 2.4 GHz: %1$d</string>
+    <string name="audit_family_safe_badge">آمن للعائلة</string>
+    <string name="audit_target_host_label">العنوان المستهدف (IP / DNS)</string>
+    <string name="audit_ping_btn">Ping &amp; Jitter</string>
+    <string name="audit_port_scan_btn">فحص البورتات</string>
+    <string name="audit_no_open_ports">لا توجد بورتات TCP شائعة مفتوحة.</string>
+    <string name="audit_open_ports">البورتات المفتوحة: %1$s</string>
+
+    <!-- متصفح الراوتر -->
+    <string name="webview_reload_cd">إعادة تحميل الصفحة</string>
+    <string name="webview_retry">إعادة المحاولة</string>
+    <string name="webview_open_error">تعذر فتح المتصفح الداخلي</string>
+
+    <!-- ودجت الشاشة الرئيسية -->
+    <string name="widget_online_count">%1$d متصل</string>
+    <string name="widget_quota_pct">الباقة %1$d%%</string>
+
+    <!-- شاشة نقاط الوصول -->
+    <string name="ap_main_router">الراوتر الرئيسي</string>
+    <string name="ap_home_router_default">راوتر المنزل</string>
+    <string name="ap_scan_btn">بحث</string>
+    <string name="ap_nodes_count">%1$d عقدة</string>
+    <string name="ap_online_count">%1$d AP متصل</string>
+    <string name="ap_radar_sub">قياس أفضل مكان للـ AP (-55 إلى -67 dBm)</string>
+    <string name="ap_radar_start">قياس</string>
+    <string name="ap_radar_stop">إيقاف</string>
+    <string name="ap_status_offline">غير متصل</string>
+    <string name="ap_clients_count">%1$d أجهزة</string>
+    <string name="ap_login_btn">بيانات الدخول</string>
+    <string name="ap_login_keystore_hint">يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM).</string>
+    <string name="ap_ip_address_label">عنوان IP لنقطة الوصول</string>
+
+    <!-- أجهزة واي فاي الضيوف -->
+    <string name="guest_connected_count">%1$d متصل</string>
+    <string name="guest_devices_title">الأجهزة المتصلة بواي فاي الضيوف</string>
+    <string name="guest_devices_live_sub">مباشر من الراوتر</string>
+    <string name="guest_devices_off_sub">الشبكة متوقفة حالياً</string>
+    <string name="guest_devices_enable_hint">فعّل واي فاي الضيوف لعرض الأجهزة المتصلة بها هنا وإدارتها.</string>
+    <string name="guest_devices_empty">لا توجد أجهزة متصلة بشبكة الضيوف حالياً</string>
+
+    <!-- شاشة الإعدادات -->
+    <string name="settings_section_router">الراوتر والاتصال</string>
+    <string name="settings_status_connected">متصل ✓</string>
+    <string name="settings_status_setup">يحتاج إعداد</string>
+    <string name="settings_auto_btn">تلقائي</string>
+    <string name="settings_password_saved_hint">كلمة المرور محفوظة (اتركها فارغة للإبقاء)</string>
+    <string name="settings_section_prefs">التفضيلات والأمان</string>
+    <string name="settings_prefs_row_title">المظهر واللغة والألوان</string>
+    <string name="settings_biometric_sub">طلب البصمة أو الوجه عند فتح التطبيق</string>
+    <string name="settings_section_alerts">التنبيهات والمراقبة</string>
+    <string name="settings_notify_all_title">تنبيه عند اتصال أي جهاز</string>
+    <string name="settings_notify_all_sub">إشعار فوري فور دخول أي جهاز للشبكة</string>
+    <string name="settings_live_guard_title">مراقبة الشبكة في الخلفية</string>
+    <string name="settings_live_guard_sub">استمرار التنبيهات حتى والتطبيق مغلق</string>
+    <string name="settings_speed_threshold_title">حد تنبيه السرعة العالية</string>
+    <string name="settings_section_updates">التحديثات والنسخ الاحتياطي</string>
+    <string name="settings_checking_short">جاري الفحص…</string>
+    <string name="settings_checking_github">جاري الفحص من GitHub…</string>
+    <string name="settings_update_available_msg">يتوفر إصدار جديد %1$s</string>
+    <string name="settings_up_to_date_msg">لديك أحدث إصدار (v%1$s)</string>
+    <string name="settings_update_error">خطأ: %1$s</string>
+    <string name="settings_backup_sub">AES-256-GCM • محلي بدون سحابة</string>
+    <string name="settings_backup_pass_label">كلمة سر النسخة المشفّرة (6+ أحرف)</string>
+    <string name="settings_backup_export">تصدير</string>
+    <string name="settings_backup_restore">استيراد</string>
+    <string name="settings_backup_created">تم إنشاء نسخة مشفّرة (%1$d حرف)</string>
+    <string name="settings_backup_restored">تم الاستيراد بنجاح ✓</string>
+    <string name="settings_backup_payload_label">محتوى النسخة المشفّرة</string>
+    <string name="settings_copied">تم النسخ</string>
+    <string name="settings_copy">نسخ</string>
+    <string name="settings_share">مشاركة</string>
+    <string name="settings_section_about">حول التطبيق</string>
+
+    <!-- شاشة المنزل الذكي -->
+    <string name="sh_stat_role">دور الجهاز</string>
+    <string name="sh_stat_cloud">السحابة</string>
+    <string name="sh_stat_voice">الصوت</string>
+    <string name="sh_step1_title">1) هذا الجهاز يعمل إيه؟</string>
+    <string name="sh_badge_zero_bg">صفر خلفية</string>
+    <string name="sh_badge_online">متصل 24/7</string>
+    <string name="sh_badge_connecting">جارٍ الاتصال</string>
+    <string name="sh_badge_hub">جسر منزلي</string>
+    <string name="sh_role_controller_title">تحكم فقط</string>
+    <string name="sh_role_controller_sub">موبايلك الأساسي • بدون خلفية</string>
+    <string name="sh_role_hub_title">جسر 24/7</string>
+    <string name="sh_role_hub_sub">الموبايل القديم في البيت</string>
+    <string name="sh_role_controller_desc">لا يعمل أي شيء في الخلفية على هذا الموبايل. فقط يتحكم في اختيار الموبايل القديم (الجسر) وربط Google Home / Alexa.</string>
+    <string name="sh_role_hub_desc">اترك هذا الموبايل القديم (مثل Redmi Note 7) على Wi-Fi المنزل والشاحن. باسورد الراوتر يظل محلياً 100%.</string>
+    <string name="sh_battery_prefix">البطارية: </string>
+    <string name="sh_battery_charging"> (يشحن ⚡)</string>
+    <string name="sh_battery_hot"> — حرارة مرتفعة!</string>
+    <string name="sh_last_command">آخر أمر: %1$s</string>
+    <string name="sh_checklist_miui">اضغط كل زر بالترتيب لضمان عدم إغلاق التطبيق (Xiaomi/MIUI):</string>
+    <string name="sh_checklist_generic">اضغط لضمان عمل الجسر 24/7:</string>
+    <string name="sh_btn_battery_exempt">استثناء البطارية</string>
+    <string name="sh_btn_miui_autostart">تشغيل تلقائي</string>
+    <string name="sh_btn_battery_saver">موفر البطارية ← No restrictions</string>
+    <string name="sh_miui_recents_hint">آخر خطوة: افتح التطبيقات الأخيرة (Recents) ← اضغط مطولاً على Router Control ← علامة القفل 🔒.</string>
+    <string name="sh_step2_title">2) ربط السحابة (Cloud Bridge)</string>
+    <string name="sh_step2_connected">متصل • جاهز للربط بالصوت</string>
+    <string name="sh_step2_disconnected">اربط الجسر بالـ Cloudflare Worker</string>
+    <string name="sh_btn_disconnect">فصل</string>
+    <string name="sh_mode_create_title">إنشاء بيت جديد</string>
+    <string name="sh_mode_create_sub">على الموبايل القديم</string>
+    <string name="sh_mode_pair_title">عندي كود ربط</string>
+    <string name="sh_mode_pair_sub">على موبايلك الأساسي</string>
+    <string name="sh_worker_url_label">رابط Cloudflare Worker</string>
+    <string name="sh_btn_paste">لصق</string>
+    <string name="sh_btn_create_hub">إنشاء وبدء جسر المنزل 24/7</string>
+    <string name="sh_btn_create_controller">إنشاء البيت (وضع Controller)</string>
+    <string name="sh_btn_open_cf">افتح Cloudflare Workers</string>
+    <string name="sh_pair_input_label">رابط أو كود الاقتران من الموبايل القديم</string>
+    <string name="sh_btn_pair_controller">ربط هذا الموبايل كـ Controller (بدون خلفية)</string>
+    <string name="sh_btn_pair_hub">ربط هذا الموبايل كـ Home Relay Hub</string>
+    <string name="sh_home_id_label">Home ID (مطلوب لربط Google Home / Alexa)</string>
+    <string name="sh_worker_url_short">Worker URL</string>
+    <string name="sh_btn_pairing_qr">توليد كود ربط / QR</string>
+    <string name="sh_btn_ping_relay">اختبار الجسر</string>
+    <string name="sh_link_code_hint_label">كود الربط (8 حروف — لصفحة Google / Alexa)</string>
+    <string name="sh_btn_copy_pair_link">نسخ رابط الموبايل</string>
+    <string name="sh_relays_title">أجهزة المنزل (Active Relay)</string>
+    <string name="sh_relays_sub">اختر الموبايل القديم ليكون الجسر المعتمد</string>
+    <string name="sh_relays_empty">اضغط تحديث لعرض الأجهزة المرتبطة.</string>
+    <string name="sh_step3_title">3) ربط Google Home أو Alexa</string>
+    <string name="sh_step3_sub">خطوات واضحة بأزرار نسخ وفتح مباشرة</string>
+    <string name="sh_private_bridge_note">ليه «Router Control» مش ظاهر في قائمة Google Home؟ لأنه تكامل شخصي خاص بيك (مش تطبيق منشور على المتجر). سجّله مرة واحدة بالخطوات اللي تحت وهيظهرلك في أول القائمة باسم [test] Router Control.</string>
+    <string name="sh_missing_worker_warn">⚠️ اكتب رابط Cloudflare Worker فوق الأول عشان الروابط تتجهزلك جاهزة للنسخ.</string>
+    <string name="sh_google_step1">افتح Google Home Developer Console واعمل مشروع جديد (Cloud-to-cloud)</string>
+    <string name="sh_btn_open_google_console">افتح Google Home Console</string>
+    <string name="sh_google_step2">اضغط «نسخ» والصق كل خانة في مكانها</string>
+    <string name="sh_btn_gen_secret">توليد Client Secret جديد (Generate)</string>
+    <string name="sh_privacy_url_label">Privacy Policy URL (لو طلبها)</string>
+    <string name="sh_google_icon_note">• App Icon: أي صورة مربعة PNG (144×144+).\n• سيب App Flip مقفول → دوس Save ثم Test.</string>
+    <string name="sh_google_step3">افتح Google Home ← + Add ← [test] Router Control وحط دول:</string>
+    <string name="sh_link_code_label">كود الربط (8 حروف)</string>
+    <string name="sh_btn_gen_link_code">اعرض كود الربط (8 حروف)</string>
+    <string name="sh_complete_step2_hint">كمّل الخطوة 2 (ربط السحابة) الأول عشان يظهرلك الـ Home ID وكود الربط هنا.</string>
+    <string name="sh_btn_open_google_app">افتح تطبيق Google Home</string>
+    <string name="sh_alexa_step1">افتح Alexa Developer Console واعمل Smart Home Skill (v3)</string>
+    <string name="sh_btn_open_alexa_console">افتح Alexa Console</string>
+    <string name="sh_alexa_step2">انسخ روابط Account Linking والـ Fulfillment:</string>
+    <string name="sh_alexa_step3">فعّل الـ Skill في Alexa وحط Home ID وكود الربط:</string>
+    <string name="sh_btn_open_alexa_app">افتح تطبيق Amazon Alexa</string>
+    <string name="sh_btn_sync_shortcuts">مزامنة اختصارات Google Assistant المحلية</string>
+    <string name="sh_exposed_title">أوامر الراوتر المسموح بها للصوت</string>
+    <string name="sh_cap_reboot">إعادة تشغيل الراوتر (Reboot)</string>
+    <string name="sh_cap_confirm_reboot">تأكيد صوتي قبل Reboot (حماية)</string>
+    <string name="sh_cap_guest">شبكة الضيوف (Guest Wi-Fi)</string>
+    <string name="sh_cap_shield">درع العائلة (Family Shield DNS)</string>
+    <string name="sh_cap_speedtest">اختبار سرعة الإنترنت (Speed Test)</string>
+    <string name="sh_cap_main_wifi">إيقاف/تشغيل الواي فاي الرئيسي</string>
+    <string name="sh_cap_smart_modes">أوضاع الألعاب/البث (Hardware QoS)</string>
+    <string name="sh_this_device_suffix"> (هذا الجهاز)</string>
+    <string name="sh_device_status_online">متصل</string>
+    <string name="sh_device_status_offline">غير متصل</string>
+    <string name="sh_active_relay_badge">Active Relay ✓</string>
+    <string name="sh_btn_set_active_relay">تعيين كـ Active Relay</string>
+    <string name="sh_cap_unsupported">غير مدعوم فعلياً على راوترك الحالي</string>
 </resources>

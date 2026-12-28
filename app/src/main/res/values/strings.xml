@@ -175,7 +175,7 @@
     <string name="appearance">Appearance</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
-    <string name="theme_dark">OLED Dark</string>
+    <string name="theme_dark">Dark Mode</string>
     <string name="language">Language</string>
     <string name="biometric_lock">Biometric App Lock</string>
     <string name="github_updates">Live Updates (GitHub Releases)</string>
@@ -538,4 +538,288 @@
     <string name="quota_used_label">Current Used (GB)</string>
     <string name="quota_used_hint">Optional: enter your ISP app usage to calibrate baseline</string>
     <string name="quota_reset_now">Reset to 0</string>
+
+    <!-- Dashboard & Protection UX -->
+    <string name="home_tap_to_scan">Tap to scan</string>
+    <string name="home_card_security_check">Security Check</string>
+    <string name="home_card_security_tap_scan">Tap to scan now</string>
+    <string name="home_card_security_tap_fix">Tap to review fixes</string>
+    <string name="home_card_security_all_good">All checks healthy</string>
+    <string name="home_card_issues_count">%1$d issues</string>
+    <string name="protection_not_scanned">Not scanned yet</string>
+    <string name="protection_badge_unscanned">Scan</string>
+    <string name="protection_solution_prefix">Solution: %1$s</string>
+
+    <!-- Device Empty State & Custom Icon Picker -->
+    <string name="device_empty_hint">Try switching filters or scanning your network again.</string>
+    <string name="device_icon_tap_hint">Tap a device icon to customize it</string>
+    <string name="device_icon_picker_title">Device Icon</string>
+    <string name="device_icon_picker_preview">Selected icon preview</string>
+    <string name="device_icon_auto">Auto</string>
+    <string name="device_icon_phone">Phone</string>
+    <string name="device_icon_tablet">Tablet</string>
+    <string name="device_icon_laptop">Laptop</string>
+    <string name="device_icon_desktop">Desktop</string>
+    <string name="device_icon_tv">Smart TV</string>
+    <string name="device_icon_streaming">Streaming</string>
+    <string name="device_icon_console">Console</string>
+    <string name="device_icon_router">Router</string>
+    <string name="device_icon_printer">Printer</string>
+    <string name="device_icon_speaker">Speaker</string>
+    <string name="device_icon_headphones">Audio</string>
+    <string name="device_icon_watch">Watch</string>
+    <string name="device_icon_camera">Camera</string>
+    <string name="device_icon_smart_bulb">Smart Light</string>
+    <string name="device_icon_smart_plug">Smart Plug</string>
+    <string name="device_icon_server">Server</string>
+    <string name="device_icon_iot">IoT</string>
+    <string name="device_icon_car">Car</string>
+    <string name="device_icon_generic">Device</string>
+
+    <!-- Access Points Empty State -->
+    <string name="ap_empty_title">No secondary Access Points found</string>
+    <string name="ap_empty_sub">Tap Scan to automatically discover repeaters and mesh nodes on your LAN.</string>
+
+    <!-- Onboarding (Calm Home, Dark Mode) -->
+    <string name="onboarding_step_badge">%1$d / %2$d</string>
+    <string name="onboarding_lang_title">Choose Your Language\nاختر لغة التطبيق</string>
+    <string name="onboarding_lang_sub">Switch anytime later from Preferences • يمكنك التغيير لاحقاً من التفضيلات</string>
+    <string name="onboarding_lang_en_title">English (LTR)</string>
+    <string name="onboarding_lang_en_sub">Full English interface &amp; recommendations</string>
+    <string name="onboarding_lang_ar_title">العربية (RTL)</string>
+    <string name="onboarding_lang_ar_sub">واجهة عربية كاملة وتوصيات باللغة العربية</string>
+    <string name="onboarding_theme_title">Choose Your Theme</string>
+    <string name="onboarding_theme_sub">Enjoy the calm, comfortable interface in Dark Mode, Light, or System Auto.</string>
+    <string name="onboarding_theme_dark_sub">Calm dark surfaces that stay easy on your eyes at night</string>
+    <string name="onboarding_theme_light_sub">Warm cream light surfaces with crisp, readable contrast</string>
+    <string name="onboarding_theme_system_sub">Automatically follows your Android system appearance</string>
+    <string name="onboarding_features_title">Everything Router Control Can Do</string>
+    <string name="onboarding_features_sub">100% local processing on your phone — zero cloud required, zero tracking.</string>
+    <string name="onboarding_feat_devices_title">Device Control &amp; Custom Icons</string>
+    <string name="onboarding_feat_devices_desc">Pause devices in one tap, organize groups, customize icons, and catch unknown devices.</string>
+    <string name="onboarding_feat_ap_title">Multi-AP Control &amp; Placement Radar</string>
+    <string name="onboarding_feat_ap_desc">Auto-discover Access Points with encrypted logins and a live dBm placement radar.</string>
+    <string name="onboarding_feat_modes_title">Smart Network Modes</string>
+    <string name="onboarding_feat_modes_desc">Game Mode, Streaming 4K, Downloading, and balanced everyday Browsing.</string>
+    <string name="onboarding_feat_shield_title">1-Tap Family Shield</string>
+    <string name="onboarding_feat_shield_desc">Protect all home devices with Family DNS (AdGuard / Cloudflare + SafeSearch).</string>
+    <string name="onboarding_feat_guest_title">Guest Wi-Fi QR &amp; Schedules</string>
+    <string name="onboarding_feat_guest_desc">Shareable Guest Wi-Fi with QR code, sleep schedules, and one-tap router reboot.</string>
+    <string name="onboarding_feat_audit_title">Security Auditor &amp; Quota Tracker</string>
+    <string name="onboarding_feat_audit_desc">Health Score, WPS/port/channel/VDSL diagnostics, and monthly quota tracking.</string>
+    <string name="onboarding_feat_smart_title">Smart Home &amp; Remote Control</string>
+    <string name="onboarding_feat_smart_desc">Voice control with Alexa and Google Home, plus optional secure remote access.</string>
+    <string name="onboarding_feat_speed_title">Speed Test &amp; Live Updates</string>
+    <string name="onboarding_feat_speed_desc">Test speed and ping on demand, and update directly from GitHub Releases.</string>
+    <string name="onboarding_router_title">Connect Your Router</string>
+    <string name="onboarding_router_sub">Your gateway IP is detected automatically. Credentials stay encrypted with Android Keystore.</string>
+    <string name="onboarding_detect_btn">Detect</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_connecting">Connecting…</string>
+    <string name="onboarding_connect_start">Connect &amp; Start</string>
+
+    <!-- Router Reboot Tracker -->
+    <string name="reboot_title_sending">Sending restart command…</string>
+    <string name="reboot_title_down">Router is shutting down…</string>
+    <string name="reboot_title_rebooting">Router is restarting…</string>
+    <string name="reboot_title_reconnected">Router is back online!</string>
+    <string name="reboot_title_timeout">Taking longer than expected</string>
+    <string name="reboot_sub_sending">Waiting for the router to accept the restart command.</string>
+    <string name="reboot_sub_down">Wi-Fi will drop briefly before coming back online.</string>
+    <string name="reboot_sub_rebooting">Automatically checking until your router reconnects.</string>
+    <string name="reboot_sub_reconnected">Reconnected in %1$s — refreshing device list.</string>
+    <string name="reboot_sub_timeout">Make sure your phone reconnected to Wi-Fi, then tap Retry.</string>
+    <string name="reboot_badge_connected">Connected</string>
+    <string name="reboot_badge_timeout">Timed out</string>
+    <string name="reboot_badge_remaining">~%1$ds left</string>
+    <string name="reboot_badge_almost">Almost ready…</string>
+    <string name="reboot_step_1">1. Sending restart command</string>
+    <string name="reboot_step_2">2. Restarting router &amp; Wi-Fi</string>
+    <string name="reboot_step_3">3. Back online &amp; connected</string>
+    <string name="reboot_back_home">Back to Home</string>
+    <string name="reboot_retry_check">Check Connection Again</string>
+    <string name="reboot_close_home">Close &amp; Go Home</string>
+    <string name="reboot_footer_hint">It is normal for Wi-Fi to disconnect for about a minute.</string>
+    <string name="reboot_hide_bg">Hide &amp; continue in background</string>
+
+    <!-- Guest, Schedules & Timeline -->
+    <string name="guest_block_btn">Block</string>
+    <string name="schedule_add_title">Add Smart Schedule</string>
+    <string name="schedule_name_label">Schedule Name</string>
+    <string name="schedule_type_wifi_sleep">Wi-Fi Sleep</string>
+    <string name="schedule_type_bedtime">Bedtime</string>
+    <string name="schedule_type_reboot">Auto Reboot</string>
+    <string name="schedule_start_hour">Start Time</string>
+    <string name="schedule_end_hour">End Time</string>
+    <string name="schedule_save_btn">Save Schedule</string>
+    <string name="schedule_empty_title">No schedules yet</string>
+    <string name="schedule_empty_sub">Create a schedule above to automatically sleep Wi-Fi or restart your router.</string>
+    <string name="schedule_delete_cd">Delete schedule</string>
+    <string name="timeline_empty_title">No activity recorded yet</string>
+    <string name="timeline_empty_sub">Security scans, new devices, and router actions will appear here.</string>
+
+    <!-- Audit & Network Toolkit -->
+    <string name="audit_empty_title">No security report yet</string>
+    <string name="audit_empty_sub">Run a quick audit to inspect router security, VDSL line stats, and Wi-Fi channels.</string>
+    <string name="audit_health_title">Router Security &amp; Health</string>
+    <string name="audit_best_channel">Best 2.4 GHz Channel: %1$d</string>
+    <string name="audit_family_safe_badge">Family Safe</string>
+    <string name="audit_target_host_label">Target Host / IP</string>
+    <string name="audit_ping_btn">Ping &amp; Jitter</string>
+    <string name="audit_port_scan_btn">Port Scan</string>
+    <string name="audit_no_open_ports">No common open TCP ports found.</string>
+    <string name="audit_open_ports">Open ports: %1$s</string>
+
+    <!-- WebView -->
+    <string name="webview_reload_cd">Reload page</string>
+    <string name="webview_retry">Retry</string>
+    <string name="webview_open_error">Unable to open embedded browser</string>
+
+    <!-- Home Screen Widget -->
+    <string name="widget_online_count">%1$d Online</string>
+    <string name="widget_quota_pct">Quota %1$d%%</string>
+
+    <!-- Access Points Screen -->
+    <string name="ap_main_router">Main Router</string>
+    <string name="ap_home_router_default">Home Router</string>
+    <string name="ap_scan_btn">Scan</string>
+    <string name="ap_nodes_count">%1$d Nodes</string>
+    <string name="ap_online_count">%1$d APs Online</string>
+    <string name="ap_radar_sub">Find the Sweet Spot (-55 to -67 dBm)</string>
+    <string name="ap_radar_start">Start</string>
+    <string name="ap_radar_stop">Stop</string>
+    <string name="ap_status_offline">Offline</string>
+    <string name="ap_clients_count">%1$d clients</string>
+    <string name="ap_login_btn">Login</string>
+    <string name="ap_login_keystore_hint">Credentials are stored independently and encrypted with Android Keystore (AES-256-GCM).</string>
+    <string name="ap_ip_address_label">AP IP Address</string>
+
+    <!-- Guest Wi-Fi Devices -->
+    <string name="guest_connected_count">%1$d connected</string>
+    <string name="guest_devices_title">Connected Guest Devices</string>
+    <string name="guest_devices_live_sub">Live from router</string>
+    <string name="guest_devices_off_sub">Guest Wi-Fi is currently OFF</string>
+    <string name="guest_devices_enable_hint">Turn ON Guest Wi-Fi to view and manage connected guest devices here.</string>
+    <string name="guest_devices_empty">No devices are connected to Guest Wi-Fi right now</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_router">ROUTER &amp; CONNECTION</string>
+    <string name="settings_status_connected">Connected ✓</string>
+    <string name="settings_status_setup">Setup</string>
+    <string name="settings_auto_btn">Auto</string>
+    <string name="settings_password_saved_hint">Saved &amp; encrypted (leave blank to keep)</string>
+    <string name="settings_section_prefs">PREFERENCES &amp; SECURITY</string>
+    <string name="settings_prefs_row_title">Appearance, language &amp; colors</string>
+    <string name="settings_biometric_sub">Require fingerprint or face unlock to open app</string>
+    <string name="settings_section_alerts">ALERTS &amp; MONITORING</string>
+    <string name="settings_notify_all_title">Alert when any device joins</string>
+    <string name="settings_notify_all_sub">Notify immediately when a device connects</string>
+    <string name="settings_live_guard_title">Background Live Guard</string>
+    <string name="settings_live_guard_sub">Keep monitoring alerts while app is closed</string>
+    <string name="settings_speed_threshold_title">Speed anomaly threshold</string>
+    <string name="settings_section_updates">UPDATES &amp; BACKUP</string>
+    <string name="settings_checking_short">Checking…</string>
+    <string name="settings_checking_github">Checking GitHub Releases…</string>
+    <string name="settings_update_available_msg">New version %1$s available!</string>
+    <string name="settings_up_to_date_msg">Up to date (v%1$s)</string>
+    <string name="settings_update_error">Error: %1$s</string>
+    <string name="settings_backup_sub">AES-256-GCM • Local offline export</string>
+    <string name="settings_backup_pass_label">Backup Passphrase (6+ chars)</string>
+    <string name="settings_backup_export">Export</string>
+    <string name="settings_backup_restore">Restore</string>
+    <string name="settings_backup_created">Encrypted backup generated (%1$d chars)</string>
+    <string name="settings_backup_restored">Restored successfully ✓</string>
+    <string name="settings_backup_payload_label">Encrypted Backup Payload</string>
+    <string name="settings_copied">Copied</string>
+    <string name="settings_copy">Copy</string>
+    <string name="settings_share">Share</string>
+    <string name="settings_section_about">ABOUT</string>
+
+    <!-- Smart Home Screen -->
+    <string name="sh_stat_role">Role</string>
+    <string name="sh_stat_cloud">Cloud</string>
+    <string name="sh_stat_voice">Voice</string>
+    <string name="sh_step1_title">1) This Device\'s Role</string>
+    <string name="sh_badge_zero_bg">Zero BG</string>
+    <string name="sh_badge_online">Online</string>
+    <string name="sh_badge_connecting">Connecting</string>
+    <string name="sh_badge_hub">Relay Hub</string>
+    <string name="sh_role_controller_title">Controller</string>
+    <string name="sh_role_controller_sub">Primary phone • Zero BG</string>
+    <string name="sh_role_hub_title">Relay Hub</string>
+    <string name="sh_role_hub_sub">Old phone at home</string>
+    <string name="sh_role_controller_desc">Zero background services or WebSockets on this phone. Use it to manage your home relay and link Google Home / Alexa.</string>
+    <string name="sh_role_hub_desc">Keep this old phone (e.g. Redmi Note 7) on home Wi-Fi &amp; charger. Router passwords stay strictly on your LAN.</string>
+    <string name="sh_battery_prefix">Battery: </string>
+    <string name="sh_battery_charging"> (Charging ⚡)</string>
+    <string name="sh_battery_hot"> — High temp!</string>
+    <string name="sh_last_command">Last command: %1$s</string>
+    <string name="sh_checklist_miui">Tap each button to keep the Hub alive on Xiaomi / MIUI:</string>
+    <string name="sh_checklist_generic">24/7 Hub Reliability Checklist:</string>
+    <string name="sh_btn_battery_exempt">Battery Exempt</string>
+    <string name="sh_btn_miui_autostart">MIUI Autostart</string>
+    <string name="sh_btn_battery_saver">Battery Saver → No restrictions</string>
+    <string name="sh_miui_recents_hint">Last step: Open Recents → long-press Router Control → tap the Lock icon 🔒.</string>
+    <string name="sh_step2_title">2) Cloud Bridge Setup</string>
+    <string name="sh_step2_connected">Connected • Ready for voice</string>
+    <string name="sh_step2_disconnected">Connect to your Cloudflare Worker</string>
+    <string name="sh_btn_disconnect">Disconnect</string>
+    <string name="sh_mode_create_title">Create Home</string>
+    <string name="sh_mode_create_sub">On old Hub phone</string>
+    <string name="sh_mode_pair_title">Pair Device</string>
+    <string name="sh_mode_pair_sub">On primary phone</string>
+    <string name="sh_worker_url_label">Cloudflare Worker URL</string>
+    <string name="sh_btn_paste">Paste</string>
+    <string name="sh_btn_create_hub">Create &amp; Start 24/7 Home Hub</string>
+    <string name="sh_btn_create_controller">Create Home (Controller)</string>
+    <string name="sh_btn_open_cf">Open Cloudflare Workers</string>
+    <string name="sh_pair_input_label">Pairing Link from Hub Phone</string>
+    <string name="sh_btn_pair_controller">Pair as Controller (Zero BG)</string>
+    <string name="sh_btn_pair_hub">Pair as Home Relay Hub</string>
+    <string name="sh_home_id_label">Home ID (needed for Google Home / Alexa)</string>
+    <string name="sh_worker_url_short">Worker URL</string>
+    <string name="sh_btn_pairing_qr">Pairing Code / QR</string>
+    <string name="sh_btn_ping_relay">Ping Relay</string>
+    <string name="sh_link_code_hint_label">Link Code (8 chars — for Google / Alexa)</string>
+    <string name="sh_btn_copy_pair_link">Copy Pair Link</string>
+    <string name="sh_relays_title">Home Devices (Active Relay)</string>
+    <string name="sh_relays_sub">Pick your dedicated old phone as Active Relay</string>
+    <string name="sh_relays_empty">Tap refresh to load paired devices.</string>
+    <string name="sh_step3_title">3) Link Google Home or Alexa</string>
+    <string name="sh_step3_sub">Step-by-step with 1-tap copy &amp; open buttons</string>
+    <string name="sh_private_bridge_note">Why isn\'t Router Control in Google Home\'s public list? It\'s your private self-hosted bridge. Register it once below and it appears right at the top as [test] Router Control.</string>
+    <string name="sh_missing_worker_warn">⚠️ Enter your Cloudflare Worker URL above so every link below auto-fills for 1-tap copy.</string>
+    <string name="sh_google_step1">Open Google Home Developer Console &amp; create a Cloud-to-cloud project</string>
+    <string name="sh_btn_open_google_console">Open Google Home Console</string>
+    <string name="sh_google_step2">Tap Copy and paste each field into Console</string>
+    <string name="sh_btn_gen_secret">Generate New Client Secret</string>
+    <string name="sh_privacy_url_label">Privacy Policy URL (if asked)</string>
+    <string name="sh_google_icon_note">• App Icon: any square PNG (144×144+).\n• Leave App Flip off → tap Save, then Test.</string>
+    <string name="sh_google_step3">Open Google Home → + Add → [test] Router Control &amp; enter:</string>
+    <string name="sh_link_code_label">Link Code (8 chars)</string>
+    <string name="sh_btn_gen_link_code">Generate 8-Char Link Code</string>
+    <string name="sh_complete_step2_hint">Complete Step 2 above first so your Home ID &amp; Link Code appear here.</string>
+    <string name="sh_btn_open_google_app">Open Google Home App</string>
+    <string name="sh_alexa_step1">Open Alexa Developer Console &amp; create a Smart Home Skill (v3)</string>
+    <string name="sh_btn_open_alexa_console">Open Alexa Console</string>
+    <string name="sh_alexa_step2">Copy Account Linking &amp; Fulfillment URLs:</string>
+    <string name="sh_alexa_step3">Enable the Skill in Alexa &amp; enter your Home ID &amp; Link Code:</string>
+    <string name="sh_btn_open_alexa_app">Open Amazon Alexa App</string>
+    <string name="sh_btn_sync_shortcuts">Sync On-Device Assistant Shortcuts</string>
+    <string name="sh_exposed_title">Exposed Router Controls</string>
+    <string name="sh_cap_reboot">Router Reboot</string>
+    <string name="sh_cap_confirm_reboot">Require Confirmation Before Reboot</string>
+    <string name="sh_cap_guest">Guest Wi-Fi (ON / OFF)</string>
+    <string name="sh_cap_shield">Family Shield (Safe DNS)</string>
+    <string name="sh_cap_speedtest">Network Speed Test</string>
+    <string name="sh_cap_main_wifi">Main Wi-Fi Toggle</string>
+    <string name="sh_cap_smart_modes">Smart Modes (Hardware QoS)</string>
+    <string name="sh_this_device_suffix"> (This device)</string>
+    <string name="sh_device_status_online">Online</string>
+    <string name="sh_device_status_offline">Offline</string>
+    <string name="sh_active_relay_badge">Active Relay ✓</string>
+    <string name="sh_btn_set_active_relay">Set as Active Relay</string>
+    <string name="sh_cap_unsupported">Not natively supported on current router</string>
 </resources>

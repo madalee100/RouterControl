@@ -79,6 +79,7 @@ import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmProgressBar
+import com.routercontrol.app.ui.components.CalmRadarPulse
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
 import kotlinx.coroutines.delay
@@ -137,15 +138,15 @@ fun AccessPointsScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isArabic) "الراوتر الرئيسي" else "Main Router",
+                        text = stringResource(R.string.ap_main_router),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.sageText
                     )
                     Text(
-                        text = mainRouterName.ifBlank { "Home Router" },
+                        text = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) },
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         color = p.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -157,7 +158,7 @@ fun AccessPointsScreen(
                     )
                 }
                 CalmSoftButton(
-                    text = if (isArabic) "بحث" else "Scan",
+                    text = stringResource(R.string.ap_scan_btn),
                     tone = p.blue,
                     icon = Lucide.RefreshCw,
                     onClick = onDiscoverAps
@@ -170,11 +171,11 @@ fun AccessPointsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CalmPill(
-                    text = if (isArabic) "${accessPoints.size + 1} عقدة" else "${accessPoints.size + 1} Nodes",
+                    text = stringResource(R.string.ap_nodes_count, accessPoints.size + 1),
                     tone = p.green
                 )
                 CalmPill(
-                    text = if (isArabic) "$onlineCount AP متصل" else "$onlineCount APs Online",
+                    text = stringResource(R.string.ap_online_count, onlineCount),
                     tone = if (onlineCount > 0) p.blue else p.sand
                 )
             }
@@ -205,14 +206,14 @@ fun AccessPointsScreen(
                     Text(
                         text = stringResource(R.string.ap_placement_radar),
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         color = p.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isArabic) "قياس أفضل مكان للـ AP (-55 إلى -67 dBm)" else "Find the Sweet Spot (-55 to -67 dBm)",
-                        fontSize = 10.5.sp,
+                        text = stringResource(R.string.ap_radar_sub),
+                        fontSize = 11.sp,
                         color = p.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -220,8 +221,7 @@ fun AccessPointsScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 CalmSoftButton(
-                    text = if (radarActive) (if (isArabic) "إيقاف" else "Stop")
-                    else (if (isArabic) "قياس" else "Start"),
+                    text = stringResource(if (radarActive) R.string.ap_radar_stop else R.string.ap_radar_start),
                     tone = if (radarActive) p.danger else p.green,
                     icon = Lucide.Radar,
                     onClick = { radarActive = !radarActive }
@@ -237,24 +237,40 @@ fun AccessPointsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CalmLtrText(
-                            text = "$liveDbm dBm",
-                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black),
-                            color = radarTone.text
+                        CalmRadarPulse(
+                            signalDbm = liveDbm,
+                            color = radarTone.text,
+                            active = radarActive,
+                            modifier = Modifier.size(74.dp)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CalmPill(text = "$liveLinkMbps Mbps", tone = p.blue)
-                            CalmPill(text = "${eval.scorePercent}%", tone = radarTone)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CalmLtrText(
+                                text = "$liveDbm dBm",
+                                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                                color = radarTone.text
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CalmPill(text = "$liveLinkMbps Mbps", tone = p.blue)
+                                CalmPill(text = "${eval.scorePercent}%", tone = radarTone)
+                            }
                         }
                     }
-                    CalmProgressBar(progress = eval.scorePercent / 100f, height = 10.dp)
+                    CalmProgressBar(
+                        progress = eval.scorePercent / 100f,
+                        height = 10.dp,
+                        startColor = radarTone.text.copy(alpha = 0.72f),
+                        endColor = radarTone.text
+                    )
                     Text(
                         text = if (isArabic) eval.adviceAr else eval.adviceEn,
                         fontSize = 11.5.sp,
@@ -277,18 +293,14 @@ fun AccessPointsScreen(
                 ) {
                     CalmIconBox(icon = Lucide.Wifi, tone = p.sand, size = 48.dp, corner = 16.dp, iconSize = 24.dp)
                     Text(
-                        text = if (isArabic) "لم يتم اكتشاف نقاط وصول إضافية" else "No secondary Access Points found",
+                        text = stringResource(R.string.ap_empty_title),
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         color = p.text,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = if (isArabic) {
-                            "اضغط «بحث» لاكتشاف أجهزة الـ Repeater أو Mesh على شبكتك تلقائياً."
-                        } else {
-                            "Tap Scan to automatically discover repeaters and mesh nodes on your LAN."
-                        },
+                        text = stringResource(R.string.ap_empty_sub),
                         fontSize = 11.5.sp,
                         color = p.muted,
                         textAlign = TextAlign.Center
@@ -327,13 +339,13 @@ fun AccessPointsScreen(
                             )
                             CalmLtrText(
                                 text = "${ap.ipAddress} • ${ap.band} • Ch ${ap.channel}",
-                                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                 color = p.muted,
                                 maxLines = 1
                             )
                         }
                         CalmPill(
-                            text = if (ap.isOnline) "${ap.rssiDbm} dBm" else (if (isArabic) "غير متصل" else "Offline"),
+                            text = if (ap.isOnline) "${ap.rssiDbm} dBm" else stringResource(R.string.ap_status_offline),
                             tone = if (ap.isOnline) verdictTone else p.danger
                         )
                     }
@@ -355,7 +367,7 @@ fun AccessPointsScreen(
                         }
                         if (ap.connectedClientsCount > 0) {
                             CalmPill(
-                                text = "${ap.connectedClientsCount} " + if (isArabic) "أجهزة" else "clients",
+                                text = stringResource(R.string.ap_clients_count, ap.connectedClientsCount),
                                 tone = p.blue
                             )
                         }
@@ -378,7 +390,7 @@ fun AccessPointsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CalmSoftButton(
-                            text = if (isArabic) "بيانات الدخول" else "Login",
+                            text = stringResource(R.string.ap_login_btn),
                             tone = p.purple,
                             icon = Lucide.KeyRound,
                             onClick = { apForLoginDialog = ap },
@@ -424,7 +436,7 @@ fun AccessPointsScreen(
                     Text(
                         text = "${stringResource(R.string.ap_login_title)}: ${ap.name}",
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         color = p.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -434,18 +446,14 @@ fun AccessPointsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isArabic) {
-                            "يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM)."
-                        } else {
-                            "Credentials are stored independently and encrypted with Android Keystore (AES-256-GCM)."
-                        },
+                        text = stringResource(R.string.ap_login_keystore_hint),
                         fontSize = 11.5.sp,
                         color = p.muted
                     )
                     OutlinedTextField(
                         value = ipInput,
                         onValueChange = { ipInput = it },
-                        label = { Text("AP IP Address") },
+                        label = { Text(stringResource(R.string.ap_ip_address_label)) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
