@@ -5,6 +5,17 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-28 — Guided 1-Tap Smart Home Setup (Google Home & Alexa)
+
+### Improved
+- **Guided, Zero-Puzzle `SmartHomeScreen` (Calm Home UI + Lucide Icons):**
+  - Replaced the misleading public-store hint with an honest explanation of why private Cloud-to-Cloud projects appear as **`[test] Router Control`** once registered in Google Home Developer Console.
+  - Added a top **3-Step Progress Tracker** (`1. Role` → `2. Cloud` → `3. Voice`) with live completion checkmarks.
+  - Split voice assistant setup into clean **Google Home** and **Amazon Alexa** tabs with numbered steps, **1-tap Open Console / Open App buttons**, and **1-tap Copy** field rows auto-filled from your Worker URL (`Fulfillment URL`, `Authorization URL`, `Token URL`, `Client ID`, `Privacy Policy URL`).
+  - Added **1-tap `Paste` buttons** on both Worker URL and Pairing Link text fields, plus a **1-tap Open Cloudflare Workers** shortcut.
+  - Auto-parsed and displayed your **Home ID** and **8-character Link Code** (`pairingToken`) as separate copyable fields so you never have to extract them manually from a `routercontrol://pair` URI.
+  - Collapsed **Exposed Router Controls** into a clean expandable card to keep the setup screen calm and scannable.
+
 ## [1.7.0] - 2026-12-28 — Cloud-to-Cloud Smart Home, Dedicated Relay Hub, Redesigned Settings & 2-Tab Network
 
 ### Added & Changed
