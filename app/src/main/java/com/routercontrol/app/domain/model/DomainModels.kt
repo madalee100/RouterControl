@@ -128,6 +128,40 @@ data class ClientDevice(
     val isGuestWifi: Boolean
         get() = band.contains("Guest", ignoreCase = true)
 
+    val isEthernet: Boolean
+        get() = band.contains("Ethernet", ignoreCase = true) ||
+            band.equals("LAN", ignoreCase = true) ||
+            band.startsWith("LAN ", ignoreCase = true)
+
+    val is5Ghz: Boolean
+        get() = band.contains("5 GHz", ignoreCase = true) ||
+            band.contains("5GHz", ignoreCase = true) ||
+            Regex("""(?i)(?:^|[^0-9.])5\s*g(?:$|[^a-z0-9])""").containsMatchIn(band.substringBefore("•"))
+
+    val is24Ghz: Boolean
+        get() = band.contains("2.4", ignoreCase = true)
+
+    /** Clean short band label without embedded SSID or Guest suffix (e.g. "5 GHz", "2.4 GHz", "Ethernet"). */
+    val baseBandLabel: String
+        get() = when {
+            isEthernet -> "Ethernet"
+            is5Ghz -> "5 GHz"
+            is24Ghz -> "2.4 GHz"
+            else -> band.substringBefore("•").trim().ifBlank { "Wi-Fi" }
+        }
+
+    /** Real connected Wi-Fi network name (SSID) when reported by the router (encoded after "•" in [band]). */
+    val networkSsid: String?
+        get() = band.split("•")
+            .drop(1)
+            .map { it.trim() }
+            .firstOrNull { part ->
+                part.isNotBlank() &&
+                    !part.equals("Guest", ignoreCase = true) &&
+                    !part.equals("5 GHz", ignoreCase = true) &&
+                    !part.equals("2.4 GHz", ignoreCase = true)
+            }
+
     companion object {
         private val CONSOLE_NAME_REGEX = Regex(
             """(?i)(?:^|[^a-z0-9])(?:ps\s*[345]|psp|ps\s*vita|playstation|xbox|nintendo|switch|steam\s*deck|rog\s*ally|legion\s*go|console)(?:[^a-z0-9]|$)|بلاي\s*ستيشن|بلاى\s*ستيشن|بلايستيشن|اكس\s*بوكس|إكس\s*بوكس|نينتندو|كونسول"""

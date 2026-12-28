@@ -371,8 +371,12 @@ object DeviceDeduplicator {
     }
 
     private fun pickBestBand(primary: String, secondary: String): String = when {
+        primary.contains("guest", ignoreCase = true) && primary.count { it == '•' } >= secondary.count { it == '•' } -> primary
+        secondary.contains("guest", ignoreCase = true) && secondary.count { it == '•' } >= primary.count { it == '•' } -> secondary
         primary.contains("guest", ignoreCase = true) -> primary
         secondary.contains("guest", ignoreCase = true) -> secondary
+        primary.contains('•') && !secondary.contains('•') -> primary
+        secondary.contains('•') && !primary.contains('•') -> secondary
         primary.trim().lowercase() !in GENERIC_BANDS -> primary
         secondary.trim().lowercase() !in GENERIC_BANDS -> secondary
         else -> primary.ifBlank { secondary }

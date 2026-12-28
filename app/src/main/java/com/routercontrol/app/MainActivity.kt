@@ -251,6 +251,7 @@ private fun RouterControlRootScaffold(
     var showPreferencesSheet by remember { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
     var networkTab by rememberSaveable { mutableStateOf(NetworkTab.GUEST_WIFI) }
+    var timelineReturnRoute by rememberSaveable { mutableStateOf("dashboard") }
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
@@ -414,7 +415,7 @@ private fun RouterControlRootScaffold(
     }
 
     BackHandler(enabled = showHeader && currentRoute !in MAIN_ROUTES) {
-        currentRoute = parentRouteOf(currentRoute)
+        currentRoute = if (currentRoute == "timeline") timelineReturnRoute else parentRouteOf(currentRoute)
     }
 
     Scaffold(
@@ -450,7 +451,13 @@ private fun RouterControlRootScaffold(
                         title = headerTitle,
                         subtitle = headerSubtitle,
                         showBack = currentRoute !in MAIN_ROUTES,
-                        onBack = { currentRoute = parentRouteOf(currentRoute) },
+                        onBack = {
+                            currentRoute = if (currentRoute == "timeline") {
+                                timelineReturnRoute
+                            } else {
+                                parentRouteOf(currentRoute)
+                            }
+                        },
                         onOpenPreferences = { showPreferencesSheet = true },
                         onRefresh = {
                             if (!isRefreshing) {
@@ -466,7 +473,12 @@ private fun RouterControlRootScaffold(
                         },
                         isRefreshing = isRefreshing,
                         hasNotificationDot = hasNotificationDot,
-                        onNotifications = { currentRoute = "timeline" },
+                        onNotifications = {
+                            if (currentRoute != "timeline") {
+                                timelineReturnRoute = currentRoute
+                                currentRoute = "timeline"
+                            }
+                        },
                         isOnline = status.connectionMode != "OFFLINE"
                     )
 
@@ -743,7 +755,7 @@ private fun RouterControlRootScaffold(
 
                             "timeline" -> TimelineScreen(
                                 events = timeline,
-                                onBack = { currentRoute = parentRouteOf("timeline") }
+                                onBack = { currentRoute = timelineReturnRoute }
                             )
                         }
                     }

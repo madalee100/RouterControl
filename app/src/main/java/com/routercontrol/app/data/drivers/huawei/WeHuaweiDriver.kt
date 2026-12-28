@@ -1374,6 +1374,7 @@ class WeHuaweiDriver(
         val dhcpByMac = dhcpEntries.associateBy { it.mac }
 
         val assocDetails = fetchOntAssociatedWifiDetails(base)
+        val wlanNamesByIndex = if (assocDetails.isNotEmpty()) fetchOntWlanNameByIndex(base) else emptyMap()
 
         val paths = listOf(
             "html/bbsp/common/GetLanUserDevInfo.asp",
@@ -1403,7 +1404,7 @@ class WeHuaweiDriver(
             // Only keep devices the router reports as Online (or actively associated on Wi-Fi)
             if (!dev.isOnline && assoc == null) return@forEach
             val enrichedBand = when {
-                assoc != null -> bandFromOntSsid(assoc.ssid)
+                assoc != null -> bandFromOntSsid(assoc.ssid, wlanNamesByIndex)
                 else -> dev.band
             }
             val enrichedIp = if (DeviceDeduplicator.isValidIp(dev.ip)) dev.ip else (dhcpByMac[normMac]?.ip ?: dev.ip)
@@ -1430,7 +1431,7 @@ class WeHuaweiDriver(
                 hostname = hostname,
                 vendor = vendorMatch.vendor,
                 category = vendorMatch.defaultCategory,
-                band = bandFromOntSsid(assoc.ssid),
+                band = bandFromOntSsid(assoc.ssid, wlanNamesByIndex),
                 signalDbm = assoc.rssiDbm,
                 isOnline = true
             )
@@ -1495,7 +1496,20 @@ class WeHuaweiDriver(
         return parseHuaweiOntAssociatedDetails(getBody)
     }
 
-    private fun bandFromOntSsid(ssid: String): String {
+    private fun fetchOntWlanNameByIndex(base: String): Map<Int, String> = runCatching {
+        val req = Request.Builder()
+            .url("$base/html/amp/common/wlan_list.asp")
+            .header("Referer", "$base/index.asp")
+            .build()
+        ontClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyMap()
+            parseHuaweiOntWlanEntries(resp.body?.string().orEmpty())
+                .filter { it.ssid.isNotBlank() }
+                .associate { it.index to it.ssid.trim() }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun bandFromOntSsid(ssid: String, wlanNamesByIndex: Map<Int, String> = emptyMap()): String {
         val idx = ssid.substringAfter('-', "").toIntOrNull() ?: 0
         val baseBand = when {
             idx >= 5 -> "5 GHz"
@@ -1503,7 +1517,16 @@ class WeHuaweiDriver(
             else -> "Wi-Fi"
         }
         val guestIdx = lastGuestSsidIndex
-        return if (guestIdx != null && idx == guestIdx) "$baseBand • Guest" else baseBand
+        val isGuest = guestIdx != null && idx == guestIdx
+        val realName = wlanNamesByIndex[idx]
+            ?.replace("•", "-")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        return buildString {
+            append(baseBand)
+            if (isGuest) append(" • Guest")
+            if (realName != null) append(" • ").append(realName)
+        }
     }
 
     private fun fetchOntPageToken(base: String, pagePath: String): String = runCatching {

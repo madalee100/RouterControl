@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -172,12 +175,28 @@ private fun NetworkSegmentTab(
         targetValue = if (selected) Color.White else p.muted,
         label = "networkTabFg"
     )
+    val shape = RoundedCornerShape(16.dp)
 
     Row(
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
+            .defaultMinSize(minHeight = 48.dp)
+            .then(
+                if (selected) {
+                    Modifier.shadow(
+                        elevation = 4.dp,
+                        shape = shape,
+                        ambientColor = p.sageDeep.copy(alpha = 0.28f),
+                        spotColor = p.sageDeep.copy(alpha = 0.24f)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
+            .background(
+                if (selected) Brush.verticalGradient(listOf(p.sage, p.sageDeep))
+                else Brush.verticalGradient(listOf(bg, bg))
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

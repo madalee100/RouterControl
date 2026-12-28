@@ -61,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,8 +86,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowRight
-import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Newspaper
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SlidersHorizontal
 import com.routercontrol.app.R
@@ -891,8 +893,8 @@ fun CalmTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CalmIconButton(
-                icon = Lucide.Bell,
-                contentDescription = stringResource(R.string.calm_cd_notifications),
+                icon = Lucide.Newspaper,
+                contentDescription = stringResource(R.string.calm_cd_activity_news),
                 onClick = onNotifications,
                 badgeDot = hasNotificationDot
             )
@@ -911,7 +913,7 @@ fun CalmTopBar(
     }
 }
 
-/** Floating Calm Home bottom navigation bar with sliding spring pill & haptic feedback. */
+/** Floating Frosted-Glass bottom navigation bar with luminous sliding pill & haptic feedback. */
 @Composable
 fun CalmFloatingNavBar(
     items: List<PillNavItem>,
@@ -922,16 +924,73 @@ fun CalmFloatingNavBar(
     val p = LocalCalmPalette.current
     val haptics = LocalHapticFeedback.current
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val isDark = p.bg.luminance() < 0.5f
+    val outerShape = RoundedCornerShape(30.dp)
+    val pillShape = RoundedCornerShape(22.dp)
 
-    Surface(
+    // Layered frosted-glass surface (translucent gradient + specular glass rim + soft ambient elevation)
+    val glassFill = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                p.cardSoft.copy(alpha = 0.80f),
+                p.card.copy(alpha = 0.72f),
+                p.bg.copy(alpha = 0.78f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.84f),
+                p.card.copy(alpha = 0.72f),
+                p.cardSoft.copy(alpha = 0.80f)
+            )
+        }
+    )
+    val glassBorder = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.05f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.92f),
+                p.sageDeep.copy(alpha = 0.16f),
+                p.sageDeep.copy(alpha = 0.10f)
+            )
+        }
+    )
+    val activePillBrush = Brush.verticalGradient(
+        colors = listOf(p.sage, p.sageDeep)
+    )
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = p.card.copy(alpha = 0.96f),
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, p.border)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .shadow(
+                elevation = if (isDark) 16.dp else 12.dp,
+                shape = outerShape,
+                ambientColor = p.sageDeep.copy(alpha = if (isDark) 0.35f else 0.18f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.16f)
+            )
+            .clip(outerShape)
+            .background(glassFill)
+            .border(1.25.dp, glassBorder, outerShape)
     ) {
+        // Subtle frosted specular sheen along the upper curve
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) 0.12f else 0.45f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.48f
+                )
+            )
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -942,22 +1001,37 @@ fun CalmFloatingNavBar(
             val indicatorOffset by animateDpAsState(
                 targetValue = slotWidth * selectedIndex,
                 animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 380f
+                    dampingRatio = 0.78f,
+                    stiffness = 420f
                 ),
                 label = "navPillOffset"
             )
 
-            // Sliding active capsule indicator
+            // Luminous active glass pill (inset cleanly with top specular highlight)
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(slotWidth)
-                    .height(54.dp)
-                    .padding(horizontal = 2.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(p.sageSoft)
-                    .border(1.dp, p.sageBorder, RoundedCornerShape(20.dp))
+                    .height(52.dp)
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = pillShape,
+                        ambientColor = p.sageDeep.copy(alpha = 0.40f),
+                        spotColor = p.sageDeep.copy(alpha = 0.35f)
+                    )
+                    .clip(pillShape)
+                    .background(activePillBrush)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        ),
+                        shape = pillShape
+                    )
             )
 
             Row(
@@ -967,12 +1041,12 @@ fun CalmFloatingNavBar(
                 items.forEachIndexed { idx, item ->
                     val selected = idx == selectedIndex
                     val tint by animateColorAsState(
-                        targetValue = if (selected) p.sageText else p.muted,
+                        targetValue = if (selected) Color.White else p.muted.copy(alpha = 0.85f),
                         animationSpec = CalmMotion.colorTween,
                         label = "navTint_${item.route}"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1.0f,
+                        targetValue = if (selected) 1.08f else 0.96f,
                         animationSpec = CalmMotion.snappySpring,
                         label = "navScale_${item.route}"
                     )
@@ -981,8 +1055,8 @@ fun CalmFloatingNavBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .height(52.dp)
+                            .clip(pillShape)
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -993,7 +1067,7 @@ fun CalmFloatingNavBar(
                                     onSelect(item.route)
                                 }
                             )
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -1002,7 +1076,7 @@ fun CalmFloatingNavBar(
                             contentDescription = item.label,
                             tint = tint,
                             modifier = Modifier
-                                .size(21.dp)
+                                .size(20.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
@@ -1011,7 +1085,7 @@ fun CalmFloatingNavBar(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = item.label,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = tint,
                             maxLines = 1,

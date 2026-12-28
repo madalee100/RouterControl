@@ -1691,18 +1691,26 @@ class RouterControlRepository(
         username: String,
         password: String
     ): DriverActionResult {
+        val cleanIp = ipAddress.trim()
         val encUser = if (useMainCreds) "" else crypto.encrypt(username)
         val encPass = if (useMainCreds) "" else crypto.encrypt(password)
         val actualUser = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedUsername) else username
         val actualPass = if (useMainCreds) crypto.decrypt(_activeProfile.value.encryptedPassword) else password
 
-        val driver = driverRegistry.getDriver(driverType)
-        val loginRes = driver.login(RouterCredentials("http://$ipAddress", actualUser, actualPass))
+        val resolvedDriverType = if (driverType == RouterDriverType.GENERIC || driverType == RouterDriverType.AUTO) {
+            val detected = driverRegistry.autoDetect(cleanIp, preferredUseHttps = false)
+            if (detected.driver.type != RouterDriverType.GENERIC) detected.driver.type else driverType
+        } else {
+            driverType
+        }
+
+        val driver = driverRegistry.getDriver(resolvedDriverType)
+        val loginRes = driver.login(RouterCredentials("http://$cleanIp", actualUser, actualPass))
 
         val updated = PlacementAdvisor.enrichAccessPoint(
             ap.copy(
-                ipAddress = ipAddress.trim(),
-                driverType = driverType,
+                ipAddress = cleanIp,
+                driverType = resolvedDriverType,
                 useMainRouterCredentials = useMainCreds,
                 encryptedUsername = encUser,
                 encryptedPassword = encPass,
@@ -1730,8 +1738,21 @@ class RouterControlRepository(
         } else {
             crypto.decrypt(ap.encryptedPassword)
         }
-        val driver = driverRegistry.getDriver(ap.driverType)
         val apUrl = "http://${ap.ipAddress}"
+        val resolvedDriverType = if (ap.driverType == RouterDriverType.GENERIC || ap.driverType == RouterDriverType.AUTO) {
+            val detected = driverRegistry.autoDetect(ap.ipAddress, preferredUseHttps = false)
+            if (detected.driver.type != RouterDriverType.GENERIC) {
+                val upgraded = ap.copy(driverType = detected.driver.type)
+                db.accessPointDao().upsert(upgraded.toEntity())
+                _accessPoints.value = _accessPoints.value.map { if (it.bssid == ap.bssid) upgraded else it }
+                detected.driver.type
+            } else {
+                ap.driverType
+            }
+        } else {
+            ap.driverType
+        }
+        val driver = driverRegistry.getDriver(resolvedDriverType)
         val res = driver.reboot(RouterCredentials(apUrl, user, pass))
         if (!res.success && res.fallbackRequired) {
             _webViewFallbackRequest.value = RouterAdminWebViewRequest(

@@ -819,4 +819,52 @@
     <string name="sh_active_relay_badge">Active Relay ✓</string>
     <string name="sh_btn_set_active_relay">تعيين كـ Active Relay</string>
     <string name="sh_cap_unsupported">غير مدعوم فعلياً على راوترك الحالي</string>
+
+    <!-- أيقونة النشاط وفلاتر تاريخ السجل -->
+    <string name="calm_cd_activity_news">النشاط والأخبار</string>
+    <string name="timeline_filter_today">اليوم</string>
+    <string name="timeline_filter_yesterday">أمس</string>
+    <string name="timeline_filter_7d">آخر 7 أيام</string>
+    <string name="timeline_filter_all">الكل</string>
+    <string name="timeline_filter_pick_date">اختر تاريخ</string>
+    <string name="timeline_showing_today">عرض نشاط اليوم فقط</string>
+    <string name="timeline_events_count">%1$d حدث</string>
+    <string name="timeline_empty_date_title">لا توجد أحداث في هذا التاريخ</string>
+    <string name="timeline_empty_date_sub">اختر تاريخاً آخر أو اضغط «الكل» لعرض الأحداث السابقة.</string>
+
+    <!-- بحث الأجهزة وأيقونات الأجهزة الذكية الجديدة -->
+    <string name="device_search_placeholder">ابحث بالاسم أو IP أو MAC أو الشركة...</string>
+    <string name="device_icon_cctv">كاميرا مراقبة</string>
+    <string name="device_icon_webcam">كاميرا ويب</string>
+    <string name="device_icon_vacuum">مكنسة ذكية</string>
+    <string name="device_icon_dishwasher">غسالة أطباق</string>
+    <string name="device_icon_washer">غسالة ملابس</string>
+    <string name="device_icon_fridge">ثلاجة</string>
+    <string name="device_icon_ac">تكييف</string>
+    <string name="device_icon_thermostat">ثرموستات</string>
+    <string name="device_icon_smart_lock">قفل ذكي</string>
+    <string name="device_icon_doorbell">جرس ذكي</string>
+    <string name="device_icon_microwave">ميكروويف</string>
+    <string name="device_icon_coffee">صانعة قهوة</string>
+    <string name="device_icon_lamp">أباجورة</string>
+    <string name="device_icon_fan">مروحة</string>
+    <string name="device_icon_blinds">ستائر ذكية</string>
+    <string name="device_icon_smoke_sensor">حساس دخان</string>
+
+    <!-- خريطة تغطية الواي فاي وتحديد المكان -->
+    <string name="ap_coverage_map_title">خريطة تغطية الواي فاي</string>
+    <string name="ap_coverage_map_sub">شوف مدى قرب أو بُعد كل Access Point عن الراوتر.</string>
+    <string name="ap_coverage_map_live_sub">اتمشى في البيت — علامة موبايلك بتقرب أو تبعد حسب قوة الإشارة.</string>
+    <string name="ap_map_router_label">الراوتر</string>
+    <string name="ap_signal_excellent">ممتازة</string>
+    <string name="ap_signal_good">جيدة</string>
+    <string name="ap_signal_poor">ضعيفة</string>
+    <string name="ap_signal_tip_excellent">مكان ممتاز! الاتصال بالراوتر قوي ومستقر.</string>
+    <string name="ap_signal_tip_good">إشارة جيدة. لو قربت شوية السرعة هتتحسن.</string>
+    <string name="ap_signal_tip_poor">بعيد عن الراوتر. قرّبه شوية أو وصّله بكابل.</string>
+    <string name="ap_connected_wired">متوصل بكابل — أقصى سرعة وثبات</string>
+    <string name="ap_check_spot_start">اختبر هذا المكان</string>
+    <string name="ap_check_spot_stop">إيقاف الاختبار</string>
+    <string name="ap_tech_details_toggle">التفاصيل</string>
+    <string name="device_network_label">الشبكة: %1$s</string>
 </resources>

@@ -48,27 +48,43 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.AirVent
+import com.composables.icons.lucide.AlarmSmoke
+import com.composables.icons.lucide.BellElectric
+import com.composables.icons.lucide.Blinds
+import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.Camera
 import com.composables.icons.lucide.Car
 import com.composables.icons.lucide.Cast
+import com.composables.icons.lucide.Cctv
+import com.composables.icons.lucide.Coffee
 import com.composables.icons.lucide.Cpu
+import com.composables.icons.lucide.Fan
 import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Headphones
+import com.composables.icons.lucide.Lamp
 import com.composables.icons.lucide.Laptop
 import com.composables.icons.lucide.Lightbulb
+import com.composables.icons.lucide.LockKeyhole
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Microwave
 import com.composables.icons.lucide.Monitor
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Plug
 import com.composables.icons.lucide.Printer
+import com.composables.icons.lucide.Refrigerator
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Server
 import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Speaker
 import com.composables.icons.lucide.Tablet
+import com.composables.icons.lucide.Thermometer
 import com.composables.icons.lucide.Tv
+import com.composables.icons.lucide.Utensils
 import com.composables.icons.lucide.WandSparkles
+import com.composables.icons.lucide.WashingMachine
 import com.composables.icons.lucide.Watch
+import com.composables.icons.lucide.Webcam
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
@@ -97,9 +113,25 @@ val deviceIconOptions: List<DeviceIconOption> = listOf(
     DeviceIconOption("speaker", Lucide.Speaker, R.string.device_icon_speaker),
     DeviceIconOption("headphones", Lucide.Headphones, R.string.device_icon_headphones),
     DeviceIconOption("watch", Lucide.Watch, R.string.device_icon_watch),
+    DeviceIconOption("cctv", Lucide.Cctv, R.string.device_icon_cctv),
+    DeviceIconOption("webcam", Lucide.Webcam, R.string.device_icon_webcam),
     DeviceIconOption("camera", Lucide.Camera, R.string.device_icon_camera),
+    DeviceIconOption("vacuum", Lucide.Bot, R.string.device_icon_vacuum),
+    DeviceIconOption("dishwasher", Lucide.Utensils, R.string.device_icon_dishwasher),
+    DeviceIconOption("washer", Lucide.WashingMachine, R.string.device_icon_washer),
+    DeviceIconOption("fridge", Lucide.Refrigerator, R.string.device_icon_fridge),
+    DeviceIconOption("ac", Lucide.AirVent, R.string.device_icon_ac),
+    DeviceIconOption("thermostat", Lucide.Thermometer, R.string.device_icon_thermostat),
+    DeviceIconOption("smart_lock", Lucide.LockKeyhole, R.string.device_icon_smart_lock),
+    DeviceIconOption("doorbell", Lucide.BellElectric, R.string.device_icon_doorbell),
+    DeviceIconOption("microwave", Lucide.Microwave, R.string.device_icon_microwave),
+    DeviceIconOption("coffee", Lucide.Coffee, R.string.device_icon_coffee),
     DeviceIconOption("smart_bulb", Lucide.Lightbulb, R.string.device_icon_smart_bulb),
+    DeviceIconOption("lamp", Lucide.Lamp, R.string.device_icon_lamp),
     DeviceIconOption("smart_plug", Lucide.Plug, R.string.device_icon_smart_plug),
+    DeviceIconOption("fan", Lucide.Fan, R.string.device_icon_fan),
+    DeviceIconOption("blinds", Lucide.Blinds, R.string.device_icon_blinds),
+    DeviceIconOption("smoke_sensor", Lucide.AlarmSmoke, R.string.device_icon_smoke_sensor),
     DeviceIconOption("server", Lucide.Server, R.string.device_icon_server),
     DeviceIconOption("iot", Lucide.Cpu, R.string.device_icon_iot),
     DeviceIconOption("car", Lucide.Car, R.string.device_icon_car),
