@@ -83,6 +83,7 @@ import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.parental.AdultContentShieldState
+import com.routercontrol.app.ui.components.CalmAnimatedUpdateBar
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmHeroContainer
 import com.routercontrol.app.ui.components.CalmIconBox
@@ -224,20 +225,10 @@ fun DashboardScreen(
                     }
                 }
                 if (updateDownloadProgress >= 0f) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { updateDownloadProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(6.dp)),
-                        color = p.sage
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.home_update_installing, (updateDownloadProgress * 100).toInt()),
-                        fontSize = 10.5.sp,
-                        color = p.sageText
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CalmAnimatedUpdateBar(
+                        progress = updateDownloadProgress,
+                        label = stringResource(R.string.home_update_installing, (updateDownloadProgress * 100).toInt())
                     )
                 } else {
                     Spacer(modifier = Modifier.height(8.dp))

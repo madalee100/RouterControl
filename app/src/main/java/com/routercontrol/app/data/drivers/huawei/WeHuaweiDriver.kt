@@ -74,6 +74,12 @@ class WeHuaweiDriver(
     @Volatile
     private var isOntFirmware: Boolean? = null
 
+    @Volatile
+    private var lastGuestSsidIndex: Int? = null
+
+    val isHuaweiOntDetected: Boolean
+        get() = isOntFirmware == true
+
     override val type: RouterDriverType = RouterDriverType.WE_HUAWEI
 
     override val capabilities: DriverCapabilities = DriverCapabilities(
@@ -86,7 +92,10 @@ class WeHuaweiDriver(
         canToggleWifi = true,
         canManageGuestWifi = true,
         canApplyQos = true,
-        canSyncNativeSchedule = true
+        canSyncNativeSchedule = true,
+        canSetDns = true,
+        hasRealQos = false,
+        canQueryLiveGuestStatus = true
     )
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
@@ -670,8 +679,10 @@ class WeHuaweiDriver(
                     w.index in 2..4 && w.index !in ispIndices
                 }
                 if (slot == null) {
+                    lastGuestSsidIndex = null
                     GuestWifiRouterStatus(enabled = false)
                 } else {
+                    lastGuestSsidIndex = if (slot.enabled) slot.index else null
                     GuestWifiRouterStatus(
                         enabled = slot.enabled,
                         ssid = slot.ssid,
@@ -1486,11 +1497,13 @@ class WeHuaweiDriver(
 
     private fun bandFromOntSsid(ssid: String): String {
         val idx = ssid.substringAfter('-', "").toIntOrNull() ?: 0
-        return when {
+        val baseBand = when {
             idx >= 5 -> "5 GHz"
             idx in 1..4 -> "2.4 GHz"
             else -> "Wi-Fi"
         }
+        val guestIdx = lastGuestSsidIndex
+        return if (guestIdx != null && idx == guestIdx) "$baseBand • Guest" else baseBand
     }
 
     private fun fetchOntPageToken(base: String, pagePath: String): String = runCatching {

@@ -1,0 +1,19 @@
+name = "router-control-cloud-bridge"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "HOME_HUB", class_name = "HomeRelayHubDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HomeRelayHubDO"]
+
+[vars]
+# Optional: restrict OAuth client IDs (comma-separated) once you configure Google Home & Alexa consoles.
+# Leave empty during initial testing to accept your configured console client IDs.
+ALLOWED_OAUTH_CLIENTS = ""
+# Optional: your public worker origin, e.g. "https://router-control-cloud-bridge.<subdomain>.workers.dev"
+PUBLIC_BASE_URL = ""

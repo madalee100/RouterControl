@@ -3,8 +3,18 @@
  */
 package com.routercontrol.app.ui.accesspoints
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,22 +23,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Router
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,27 +45,42 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.EyeOff
+import com.composables.icons.lucide.KeyRound
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Radar
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.RotateCw
+import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.ShieldCheck
+import com.composables.icons.lucide.Users
+import com.composables.icons.lucide.Wifi
 import com.routercontrol.app.R
 import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.PlacementVerdict
 import com.routercontrol.app.domain.model.RouterDriverType
-import com.routercontrol.app.ui.components.BentoGlassCard
-import com.routercontrol.app.ui.components.BentoIconBadge
-import com.routercontrol.app.ui.components.CompactButtonPadding
-import com.routercontrol.app.ui.components.SignalBadgePill
-import com.routercontrol.app.ui.theme.AuraAmberWarn
-import com.routercontrol.app.ui.theme.AuraCoralDanger
-import com.routercontrol.app.ui.theme.AuraEmeraldSafe
-import com.routercontrol.app.ui.theme.BrandCyanGlow
-import com.routercontrol.app.ui.theme.BrandElectricBlue
+import com.routercontrol.app.ui.components.CalmCard
+import com.routercontrol.app.ui.components.CalmIconBox
+import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmProgressBar
+import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.calm
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -75,8 +93,10 @@ fun AccessPointsScreen(
     readLiveSignal: () -> Pair<Int, Int>,
     onDiscoverAps: () -> Unit,
     onSaveApCredentials: (AccessPointNode, String, RouterDriverType, Boolean, String, String) -> Unit,
-    onRebootAp: (AccessPointNode) -> Unit
+    onRebootAp: (AccessPointNode) -> Unit,
+    bottomSpacerDp: Int = 88
 ) {
+    val p = calm()
     val isArabic = Locale.getDefault().language.startsWith("ar")
     var radarActive by remember { mutableStateOf(false) }
     var liveDbm by remember { mutableIntStateOf(-60) }
@@ -92,210 +112,297 @@ fun AccessPointsScreen(
         }
     }
 
-    LazyColumn(
+    val onlineCount = accessPoints.count { it.isOnline }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        // 1. Main Router Root Node + Quick Discover
+        CalmCard(borderColor = p.green.border) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = onDiscoverAps,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = CompactButtonPadding
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.ap_discover), maxLines = 1)
-                }
-            }
-        }
-
-        // Main Router Root Node in Topology
-        item {
-            BentoGlassCard(accentGlow = BrandElectricBlue) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoIconBadge(icon = Icons.Rounded.Router, tint = BrandCyanGlow)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isArabic) "الراوتر الرئيسي: $mainRouterName" else "Main Router: $mainRouterName",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "$mainRouterIp • ${accessPoints.size} Access Points",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Interactive Live Placement Radar (Walk-Test Sweet Spot Finder)
-        item {
-            val eval = PlacementAdvisor.evaluateSignal(liveDbm, "Wireless")
-            val radarColor = when (eval.verdict) {
-                PlacementVerdict.OPTIMAL_SWEET_SPOT -> AuraEmeraldSafe
-                PlacementVerdict.TOO_CLOSE_CAN_EXPAND -> BrandCyanGlow
-                PlacementVerdict.TOO_FAR_MOVE_CLOSER -> AuraAmberWarn
-                PlacementVerdict.VERY_WEAK_USE_ETHERNET -> AuraCoralDanger
-            }
-            BentoGlassCard(accentGlow = if (radarActive) radarColor else null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        BentoIconBadge(icon = Icons.Rounded.Radar, tint = radarColor)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.ap_placement_radar),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { radarActive = !radarActive },
-                        contentPadding = CompactButtonPadding,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (radarActive) AuraCoralDanger else BrandElectricBlue
-                        )
-                    ) {
-                        Text(
-                            if (radarActive) (if (isArabic) "إيقاف" else "Stop")
-                            else (if (isArabic) "بدء القياس" else "Start Radar")
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = if (isArabic) {
-                        "امشِ بالموبايل في مكان الـ Access Point لقياس إشارة الراوتر وتحديد أفضل نقطة (-55 إلى -67 dBm)."
-                    } else {
-                        "Walk to your Access Point spot to measure main router signal and locate the Sweet Spot (-55 to -67 dBm)."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                CalmIconBox(
+                    icon = Lucide.Router,
+                    tone = p.green,
+                    size = 46.dp,
+                    corner = 15.dp,
+                    iconSize = 22.dp
                 )
-                if (radarActive) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isArabic) "الراوتر الرئيسي" else "Main Router",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.sageText
+                    )
+                    Text(
+                        text = mainRouterName.ifBlank { "Home Router" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    CalmLtrText(
+                        text = mainRouterIp,
+                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        color = p.muted
+                    )
+                }
+                CalmSoftButton(
+                    text = if (isArabic) "بحث" else "Scan",
+                    tone = p.blue,
+                    icon = Lucide.RefreshCw,
+                    onClick = onDiscoverAps
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CalmPill(
+                    text = if (isArabic) "${accessPoints.size + 1} عقدة" else "${accessPoints.size + 1} Nodes",
+                    tone = p.green
+                )
+                CalmPill(
+                    text = if (isArabic) "$onlineCount AP متصل" else "$onlineCount APs Online",
+                    tone = if (onlineCount > 0) p.blue else p.sand
+                )
+            }
+        }
+
+        // 2. Interactive Live Placement Radar (Calm Home Walk-Test Sweet Spot Finder)
+        val eval = PlacementAdvisor.evaluateSignal(liveDbm, "Wireless")
+        val radarTone = when (eval.verdict) {
+            PlacementVerdict.OPTIMAL_SWEET_SPOT -> p.green
+            PlacementVerdict.TOO_CLOSE_CAN_EXPAND -> p.blue
+            PlacementVerdict.TOO_FAR_MOVE_CLOSER -> p.orange
+            PlacementVerdict.VERY_WEAK_USE_ETHERNET -> p.danger
+        }
+        CalmCard(borderColor = if (radarActive) radarTone.border else p.border) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CalmIconBox(
+                    icon = Lucide.Radar,
+                    tone = radarTone,
+                    size = 40.dp,
+                    corner = 14.dp,
+                    iconSize = 20.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.ap_placement_radar),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isArabic) "قياس أفضل مكان للـ AP (-55 إلى -67 dBm)" else "Find the Sweet Spot (-55 to -67 dBm)",
+                        fontSize = 10.5.sp,
+                        color = p.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                CalmSoftButton(
+                    text = if (radarActive) (if (isArabic) "إيقاف" else "Stop")
+                    else (if (isArabic) "قياس" else "Start"),
+                    tone = if (radarActive) p.danger else p.green,
+                    icon = Lucide.Radar,
+                    onClick = { radarActive = !radarActive }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = radarActive,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
+                        CalmLtrText(
                             text = "$liveDbm dBm",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = radarColor,
-                            fontWeight = FontWeight.ExtraBold
+                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black),
+                            color = radarTone.text
                         )
-                        SignalBadgePill("Link $liveLinkMbps Mbps • ${eval.scorePercent}%", radarColor)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CalmPill(text = "$liveLinkMbps Mbps", tone = p.blue)
+                            CalmPill(text = "${eval.scorePercent}%", tone = radarTone)
+                        }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { eval.scorePercent / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = radarColor
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    CalmProgressBar(progress = eval.scorePercent / 100f, height = 10.dp)
                     Text(
                         text = if (isArabic) eval.adviceAr else eval.adviceEn,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = radarColor
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = radarTone.text
                     )
                 }
             }
         }
 
-        // Discovered Access Point Cards (each with Independent Login + Placement Verdict + Reboot)
-        items(accessPoints, key = { it.bssid }) { ap ->
-            val verdictColor = when (ap.placementVerdict) {
-                PlacementVerdict.OPTIMAL_SWEET_SPOT -> AuraEmeraldSafe
-                PlacementVerdict.TOO_CLOSE_CAN_EXPAND -> BrandCyanGlow
-                PlacementVerdict.TOO_FAR_MOVE_CLOSER -> AuraAmberWarn
-                PlacementVerdict.VERY_WEAK_USE_ETHERNET -> AuraCoralDanger
-            }
-            BentoGlassCard(accentGlow = verdictColor) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        // 3. Discovered Access Point Cards
+        if (accessPoints.isEmpty()) {
+            CalmCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(ap.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "${ap.ipAddress} • ${ap.vendor} • ${ap.band} (Ch ${ap.channel})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    CalmIconBox(icon = Lucide.Wifi, tone = p.sand, size = 48.dp, corner = 16.dp, iconSize = 24.dp)
+                    Text(
+                        text = if (isArabic) "لم يتم اكتشاف نقاط وصول إضافية" else "No secondary Access Points found",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = if (isArabic) {
+                            "اضغط «بحث» لاكتشاف أجهزة الـ Repeater أو Mesh على شبكتك تلقائياً."
+                        } else {
+                            "Tap Scan to automatically discover repeaters and mesh nodes on your LAN."
+                        },
+                        fontSize = 11.5.sp,
+                        color = p.muted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            accessPoints.forEach { ap ->
+                val verdictTone = when (ap.placementVerdict) {
+                    PlacementVerdict.OPTIMAL_SWEET_SPOT -> p.green
+                    PlacementVerdict.TOO_CLOSE_CAN_EXPAND -> p.blue
+                    PlacementVerdict.TOO_FAR_MOVE_CLOSER -> p.orange
+                    PlacementVerdict.VERY_WEAK_USE_ETHERNET -> p.danger
+                }
+                CalmCard(borderColor = if (ap.isOnline) verdictTone.border else p.danger.border) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmIconBox(
+                            icon = Lucide.Wifi,
+                            tone = if (ap.isOnline) verdictTone else p.danger,
+                            size = 42.dp,
+                            corner = 14.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ap.name.ifBlank { ap.ssid.ifBlank { ap.ipAddress } },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = p.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            CalmLtrText(
+                                text = "${ap.ipAddress} • ${ap.band} • Ch ${ap.channel}",
+                                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                color = p.muted,
+                                maxLines = 1
+                            )
+                        }
+                        CalmPill(
+                            text = if (ap.isOnline) "${ap.rssiDbm} dBm" else (if (isArabic) "غير متصل" else "Offline"),
+                            tone = if (ap.isOnline) verdictTone else p.danger
                         )
                     }
-                    SignalBadgePill("${ap.rssiDbm} dBm", verdictColor)
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = if (isArabic) ap.placementAdviceAr else ap.placementAdviceEn,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = verdictColor
-                )
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                Spacer(modifier = Modifier.height(8.dp))
-                SignalBadgePill(
-                    text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
-                    else stringResource(R.string.ap_needs_login),
-                    color = if (ap.isAuthenticated) AuraEmeraldSafe else AuraAmberWarn
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { apForLoginDialog = ap },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = CompactButtonPadding
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isArabic) "بيانات الدخول" else "Login", maxLines = 1)
+                        CalmPill(
+                            text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
+                            else stringResource(R.string.ap_needs_login),
+                            tone = if (ap.isAuthenticated) p.green else p.orange
+                        )
+                        if (ap.vendor.isNotBlank() && ap.vendor != "Unknown") {
+                            CalmPill(text = ap.vendor, tone = p.sand)
+                        }
+                        if (ap.connectedClientsCount > 0) {
+                            CalmPill(
+                                text = "${ap.connectedClientsCount} " + if (isArabic) "أجهزة" else "clients",
+                                tone = p.blue
+                            )
+                        }
                     }
-                    Button(
-                        onClick = {
-                            if (ap.needsCredentials) apForLoginDialog = ap
-                            else onRebootAp(ap)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = CompactButtonPadding,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
+
+                    val advice = if (isArabic) ap.placementAdviceAr else ap.placementAdviceEn
+                    if (advice.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = advice,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = verdictTone.text
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.ap_reboot), maxLines = 1)
+                        CalmSoftButton(
+                            text = if (isArabic) "بيانات الدخول" else "Login",
+                            tone = p.purple,
+                            icon = Lucide.KeyRound,
+                            onClick = { apForLoginDialog = ap },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CalmSoftButton(
+                            text = stringResource(R.string.ap_reboot),
+                            tone = p.blue,
+                            icon = Lucide.RotateCw,
+                            onClick = {
+                                if (ap.needsCredentials) apForLoginDialog = ap
+                                else onRebootAp(ap)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
 
+        Spacer(modifier = Modifier.height(bottomSpacerDp.dp))
     }
 
-    // Independent Encrypted Login Dialog per Access Point (with Google / Samsung Pass autofill & save)
+    // Independent Encrypted Login Dialog per Access Point
     apForLoginDialog?.let { ap ->
         val context = LocalContext.current
         val dialogScope = rememberCoroutineScope()
@@ -303,34 +410,63 @@ fun AccessPointsScreen(
         var useMain by remember(ap.bssid) { mutableStateOf(ap.useMainRouterCredentials) }
         var userInput by remember(ap.bssid) { mutableStateOf("admin") }
         var passInput by remember(ap.bssid) { mutableStateOf("") }
+        var showPass by remember { mutableStateOf(false) }
         var saveToPassVault by remember(ap.bssid) { mutableStateOf(true) }
 
         AlertDialog(
             onDismissRequest = { apForLoginDialog = null },
-            title = { Text("${stringResource(R.string.ap_login_title)}: ${ap.name}") },
+            containerColor = p.card,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CalmIconBox(icon = Lucide.ShieldCheck, tone = p.green, size = 34.dp, corner = 11.dp, iconSize = 18.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "${stringResource(R.string.ap_login_title)}: ${ap.name}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isArabic) {
-                            "يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM) مع دعم Google / Samsung Pass."
+                            "يتم تشفير وحفظ بيانات كل Access Point بشكل مستقل داخل Android Keystore (AES-256-GCM)."
                         } else {
-                            "Each Access Point's credentials are saved independently with Android Keystore (AES-256-GCM) + Google / Samsung Pass."
+                            "Credentials are stored independently and encrypted with Android Keystore (AES-256-GCM)."
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 11.5.sp,
+                        color = p.muted
                     )
                     OutlinedTextField(
                         value = ipInput,
                         onValueChange = { ipInput = it },
                         label = { Text("AP IP Address") },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.cardSoft)
+                            .clickable { useMain = !useMain }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Checkbox(checked = useMain, onCheckedChange = { useMain = it })
-                        Text(stringResource(R.string.ap_use_main_creds))
+                        Text(stringResource(R.string.ap_use_main_creds), fontSize = 12.5.sp, color = p.text)
                     }
                     if (!useMain) {
-                        OutlinedButton(
+                        CalmSoftButton(
+                            text = stringResource(R.string.autofill_passkey),
+                            tone = p.purple,
+                            icon = Lucide.KeyRound,
                             onClick = {
                                 dialogScope.launch {
                                     PasskeyCredentialHelper.requestSavedPassword(context).onSuccess { cred ->
@@ -341,44 +477,66 @@ fun AccessPointsScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.autofill_passkey))
-                        }
+                        )
                         OutlinedTextField(
                             value = userInput,
                             onValueChange = { userInput = it },
                             label = { Text(stringResource(R.string.username)) },
-                            singleLine = true
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = passInput,
                             onValueChange = { passInput = it },
                             label = { Text(stringResource(R.string.password)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true
+                            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPass = !showPass }) {
+                                    Icon(
+                                        imageVector = if (showPass) Lucide.EyeOff else Lucide.Eye,
+                                        contentDescription = null,
+                                        tint = p.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { saveToPassVault = !saveToPassVault }
+                        ) {
                             Checkbox(checked = saveToPassVault, onCheckedChange = { saveToPassVault = it })
-                            Text(stringResource(R.string.save_to_passkey))
+                            Text(stringResource(R.string.save_to_passkey), fontSize = 12.sp, color = p.text)
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveApCredentials(ap, ipInput, ap.driverType, useMain, userInput, passInput)
-                    if (!useMain && saveToPassVault && passInput.isNotBlank()) {
-                        dialogScope.launch {
-                            PasskeyCredentialHelper.savePasswordToSystemVault(context, userInput, ipInput, passInput)
+                Button(
+                    onClick = {
+                        onSaveApCredentials(ap, ipInput, ap.driverType, useMain, userInput, passInput)
+                        if (!useMain && saveToPassVault && passInput.isNotBlank()) {
+                            dialogScope.launch {
+                                PasskeyCredentialHelper.savePasswordToSystemVault(context, userInput, ipInput, passInput)
+                            }
                         }
-                    }
-                    apForLoginDialog = null
-                }) {
-                    Text(stringResource(R.string.test_and_save))
+                        apForLoginDialog = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.sageDeep)
+                ) {
+                    Text(stringResource(R.string.test_and_save), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { apForLoginDialog = null }) {
+                OutlinedButton(
+                    onClick = { apForLoginDialog = null },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             }

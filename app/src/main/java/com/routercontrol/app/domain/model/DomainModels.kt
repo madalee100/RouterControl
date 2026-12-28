@@ -73,7 +73,10 @@ data class DriverCapabilities(
     val canToggleWifi: Boolean = false,
     val canManageGuestWifi: Boolean = false,
     val canApplyQos: Boolean = false,
-    val canSyncNativeSchedule: Boolean = false
+    val canSyncNativeSchedule: Boolean = false,
+    val canSetDns: Boolean = false,
+    val hasRealQos: Boolean = false,
+    val canQueryLiveGuestStatus: Boolean = false
 )
 
 @Serializable
@@ -120,6 +123,9 @@ data class ClientDevice(
 
     val isStreamingDevice: Boolean
         get() = category == DeviceCategory.SMART_TV || category == DeviceCategory.STREAMING_BOX
+
+    val isGuestWifi: Boolean
+        get() = band.contains("Guest", ignoreCase = true)
 
     companion object {
         private val CONSOLE_NAME_REGEX = Regex(

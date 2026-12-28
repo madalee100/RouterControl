@@ -44,7 +44,10 @@ class OpenWrtDriver(
         canToggleWifi = true,
         canManageGuestWifi = true,
         canApplyQos = true,
-        canSyncNativeSchedule = true
+        canSyncNativeSchedule = true,
+        canSetDns = true,
+        hasRealQos = false,
+        canQueryLiveGuestStatus = false
     )
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {

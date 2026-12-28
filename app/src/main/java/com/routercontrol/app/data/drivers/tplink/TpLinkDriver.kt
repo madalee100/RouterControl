@@ -43,7 +43,10 @@ class TpLinkDriver(
         canToggleWifi = true,
         canManageGuestWifi = true,
         canApplyQos = true,
-        canSyncNativeSchedule = true
+        canSyncNativeSchedule = true,
+        canSetDns = false,
+        hasRealQos = true,
+        canQueryLiveGuestStatus = false
     )
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {

@@ -44,13 +44,19 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Re-initializes local schedules, timed pause timers, and offline database state after reboot or APK in-place update
+        // Re-initializes local schedules, timed pause timers, and (ONLY on dedicated HOME_RELAY_HUB devices)
+        // restarts the 24/7 SmartHomeRelayService after reboot or APK update.
+        // On a Primary Phone (CONTROLLER role), SmartHomeRelayService is NEVER started.
         val app = context.applicationContext as? RouterControlApp ?: return
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
-                app.container.repository.ensureInitializedForWorker()
-                app.container.repository.checkAndResumeExpiredPauses()
-                app.container.repository.refreshAll()
+                val repo = app.container.repository
+                repo.ensureInitializedForWorker()
+                repo.checkAndResumeExpiredPauses()
+                repo.startRelayHubServiceIfDedicatedHub()
+                if (repo.liveGuardEnabled.value) {
+                    repo.refreshAll()
+                }
             }
         }
     }

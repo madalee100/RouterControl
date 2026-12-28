@@ -5,6 +5,27 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-28 — Cloud-to-Cloud Smart Home, Dedicated Relay Hub, Redesigned Settings & 2-Tab Network
+
+### Added & Changed
+- **Cloud-to-Cloud Smart Home (`Google Home` & `Amazon Alexa` + Dedicated Relay Hub):**
+  - Added unified `SmartHomeProtocol` and `SmartHomeDeviceRole` separating **Controller** (default on primary phone — **zero** background services, WebSockets, or Wi-Fi locks) from **Home Relay Hub (24/7)** (for a dedicated home phone such as a **Redmi Note 7**).
+  - Upgraded `cloud-bridge/` to a full **Cloudflare Workers + Durable Objects** bridge (`cloud-bridge/src/worker.js`, `wrangler.toml`) with real OAuth 2.0 (single-use auth codes + SHA-256-hashed refresh tokens), **Google Home `action.devices.types.ROUTER`** (`NetworkControl`, `Reboot` with `ackNeeded` voice confirmation, honest `OFFLINE` reporting), **Amazon Alexa Smart Home Skill v3** (`ROUTER`, `ToggleController`, `ModeController`, `EndpointHealth`, `router-reboot` scene), and a **Multi-Relay Registry**.
+  - Added `SmartHomeRelayService` (outbound encrypted WSS, `WifiLock`, heartbeat, exponential backoff, battery & thermal monitoring, strict `CONTROLLER` guard), `MiuiBackgroundHelper` (1-tap Xiaomi/MIUI Autostart, Battery Saver, and Doze exemption checklist), `SmartHomeLinkActivity` (official **Google Home App Flip** SHA-256 verification + **Alexa App-to-App** linking), and `SmartHomeBridgeClient`.
+  - Audited honest hardware capabilities across all 6 router drivers (`canSetDns`, `hasRealQos`, `canQueryLiveGuestStatus`) and guarded `refreshAll()` with `smartHomeCommandMutex` to prevent Huawei/ZTE session lockouts.
+  - Redesigned `SmartHomeScreen` with Device Role selector, QR pairing/sharing, Active Relay switcher, Ping Relay test, voice linking cards, and per-capability exposure toggles.
+  - Added automated tests in `cloud-bridge/test/worker.test.mjs` and `SmartHomeCloudBridgeTest.kt`.
+- **Completely Redesigned Settings Hub (`SettingsScreen`, `MoreScreen`, `MainActivity`):**
+  - Rebuilt `SettingsScreen` using the **Calm Home UI + Lucide Icons** design system with clean collapsible cards (`Router & Connection` with nested `Remote Access`, `Preferences & Security`, `Alerts & Monitoring`, `Updates & Encrypted Backup`, and `About`).
+  - Removed duplicated controls: **Monthly Quota Cap** stays exclusively in `More → Monthly Plan`, and **Theme / Language / Colors** open the global `PreferencesBottomSheet` from one summary row.
+  - Deep-linked `MoreScreen` rows directly to their corresponding `SettingsSection` (`ROUTER`, `UPDATES`, `ALL`) and added password visibility toggles plus backup Copy/Share actions.
+- **Animated APK Update Progress Bar (`CalmAnimatedUpdateBar`):**
+  - Replaced plain `LinearProgressIndicator` on both the **Home update banner** (`DashboardScreen`) and **Settings → Updates** with a smooth, glossy shimmer-sweep animated progress bar with pulsing edge dot and indeterminate gliding startup state.
+- **2-Tab Network Screen & Guest Wi-Fi Connected Clients (`NetworkScreen`, `GuestWifiScreen`, `AccessPointsScreen`):**
+  - Split `NetworkScreen` into 2 smooth animated segmented tabs: **Guest Wi-Fi** and **Access Points**.
+  - Tagged Huawei ONT Guest Wi-Fi clients via `lastGuestSsidIndex` + `ClientDevice.isGuestWifi` (zero Room DB migration, preserved in `DeviceDeduplicator`) and added a live **Connected Guest Devices** card with refresh and 1-tap Block actions.
+  - Redesigned `AccessPointsScreen` to **Calm Home UI + Lucide Icons** with main router root summary, live Placement Radar progress bar, client count badges, and upgraded encrypted login dialog.
+
 ## [1.6.7] - 2026-12-28 — Huawei ONT Reboot Connection-Drop Fix & WebView Diagnostics
 
 ### Fixed

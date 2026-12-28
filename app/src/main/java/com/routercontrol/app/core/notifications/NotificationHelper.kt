@@ -82,6 +82,24 @@ class NotificationHelper(private val context: Context) {
             .build()
     }
 
+    fun buildRelayHubForegroundNotification(statusText: String): Notification {
+        ensureChannelsCreated()
+        val openIntent = PendingIntent.getActivity(
+            context,
+            102,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, CHANNEL_MONITOR)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("${context.getString(R.string.app_name)} — Home Relay Hub")
+            .setContentText(statusText)
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(openIntent)
+            .build()
+    }
+
     fun notifyNewUnknownDevice(mac: String, deviceName: String, ip: String) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()

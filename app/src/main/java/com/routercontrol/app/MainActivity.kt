@@ -64,14 +64,16 @@ import com.routercontrol.app.ui.dashboard.RouterRebootScreen
 import com.routercontrol.app.ui.devices.DevicesScreen
 import com.routercontrol.app.ui.guest.GuestWifiScreen
 import com.routercontrol.app.ui.guest.SchedulesScreen
-import com.routercontrol.app.ui.guest.SmartHomeScreen
 import com.routercontrol.app.ui.guest.TimelineScreen
+import com.routercontrol.app.ui.smarthome.SmartHomeScreen
 import com.routercontrol.app.ui.moods.MoodsScreen
 import com.routercontrol.app.ui.more.MoreScreen
 import com.routercontrol.app.ui.network.NetworkScreen
+import com.routercontrol.app.ui.network.NetworkTab
 import com.routercontrol.app.ui.onboarding.OnboardingScreen
 import com.routercontrol.app.ui.protection.ProtectionScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
+import com.routercontrol.app.ui.settings.SettingsSection
 import com.routercontrol.app.ui.theme.RouterControlTheme
 import com.routercontrol.app.ui.webview.RouterAdminWebViewScreen
 import kotlinx.coroutines.Dispatchers
@@ -234,6 +236,8 @@ private fun RouterControlRootScaffold(
     var isRefreshing by remember { mutableStateOf(false) }
     var isAuditing by remember { mutableStateOf(false) }
     var showPreferencesSheet by remember { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
+    var networkTab by rememberSaveable { mutableStateOf(NetworkTab.GUEST_WIFI) }
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
@@ -251,7 +255,7 @@ private fun RouterControlRootScaffold(
     val profile by repo.activeProfile.collectAsState()
     val schedules by repo.schedules.collectAsState(initial = emptyList())
     val timeline by repo.timeline.collectAsState(initial = emptyList())
-    val alexaBridgeEnabled by repo.alexaBridgeEnabled.collectAsState()
+    val smartHomeState by repo.smartHomeState.collectAsState()
     val liveGuardEnabled by repo.liveGuardEnabled.collectAsState()
     val notifyAllConnections by repo.notifyAllConnections.collectAsState()
     val savedGroups by repo.savedGroups.collectAsState()
@@ -518,14 +522,32 @@ private fun RouterControlRootScaffold(
                             )
 
                             "network" -> NetworkScreen(
+                                selectedTab = networkTab,
+                                onSelectTab = { networkTab = it },
                                 guestWifi = guestWifi,
+                                guestManager = repo.guestWifiManager,
+                                guestDevices = devices.filter { it.isOnline && !it.isBlocked && it.isGuestWifi },
                                 accessPoints = accessPoints,
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
                                 isUpdatingGuestWifi = isTogglingGuestWifi,
-                                onOpenGuestWifi = { currentRoute = "guest" },
+                                readLiveSignal = { repo.readLiveWifiSignalDbm() },
+                                onRefreshGuest = {
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.syncGuestWifiFromRouter()
+                                        repo.refreshAll(includeLanSweep = false)
+                                    }
+                                },
+                                onStartGuest = { ssid, pass, iso ->
+                                    scope.launch { repo.startGuestWifi(ssid, pass, 0, iso, 0) }
+                                },
                                 onDisableGuestWifi = { scope.launch { repo.disableGuestWifi() } },
-                                onOpenAccessPoints = { currentRoute = "aps" }
+                                onBlockDevice = { mac -> scope.launch { repo.toggleBlockDevice(mac, true) } },
+                                onDiscoverAps = { scope.launch { repo.discoverAccessPoints() } },
+                                onSaveApCredentials = { ap, ip, drv, useMain, user, pass ->
+                                    scope.launch { repo.saveAndTestAccessPointCredentials(ap, ip, drv, useMain, user, pass) }
+                                },
+                                onRebootAp = { ap -> scope.launch { repo.rebootAccessPoint(ap) } }
                             )
 
                             "protection" -> ProtectionScreen(
@@ -576,7 +598,18 @@ private fun RouterControlRootScaffold(
                                 onOpenSmartHome = { currentRoute = "smarthome" },
                                 onOpenToolkit = { currentRoute = "audit" },
                                 onOpenTimeline = { currentRoute = "timeline" },
-                                onOpenSettings = { currentRoute = "settings" }
+                                onOpenSettings = {
+                                    settingsSection = SettingsSection.ALL
+                                    currentRoute = "settings"
+                                },
+                                onOpenRouterSettings = {
+                                    settingsSection = SettingsSection.ROUTER
+                                    currentRoute = "settings"
+                                },
+                                onOpenUpdatesSettings = {
+                                    settingsSection = SettingsSection.UPDATES
+                                    currentRoute = "settings"
+                                }
                             )
 
                             "aps" -> AccessPointsScreen(
@@ -607,23 +640,24 @@ private fun RouterControlRootScaffold(
                                 routerAuthMessage = status.routerAuthMessage,
                                 isRouterAuthenticated = status.isRouterAuthenticated,
                                 themeMode = themeMode,
+                                accentSeedArgb = accentSeedArgb,
                                 biometricEnabled = biometricEnabled,
                                 notifyAllConnections = notifyAllConnections,
                                 liveGuardEnabled = liveGuardEnabled,
                                 speedThresholdMbps = speedThreshold,
-                                quota = quota,
+                                availableUpdateHint = visibleUpdate,
+                                initialSection = settingsSection,
                                 updater = repo.updater,
                                 onAutoDetectIp = { repo.autoDetectGatewayIp() },
                                 onSaveProfile = { name, ip, drv, user, pass, remMode, remUrl ->
                                     scope.launch { repo.saveRouterProfile(name, ip, drv, user, pass, remMode, remUrl) }
                                 },
                                 onOpenRouterAdmin = { repo.openRouterAdminWebView() },
-                                onThemeChange = { mode -> scope.launch { repo.setThemeMode(mode) } },
+                                onOpenPreferencesSheet = { showPreferencesSheet = true },
                                 onBiometricChange = { enabled -> scope.launch { repo.setBiometricLock(enabled) } },
                                 onNotifyAllConnectionsChange = { enabled -> scope.launch { repo.setNotifyAllConnections(enabled) } },
                                 onLiveGuardChange = { enabled -> scope.launch { repo.setLiveGuardEnabled(enabled) } },
                                 onSpeedThresholdChange = { mbps -> scope.launch { repo.setSpeedThreshold(mbps) } },
-                                onQuotaChange = { cap, day -> scope.launch { repo.updateQuotaSettings(cap, day) } },
                                 onExportBackup = { pass -> repo.exportEncryptedBackup(pass) },
                                 onImportBackup = { blob, pass -> repo.importEncryptedBackup(blob, pass) }
                             )
@@ -631,12 +665,14 @@ private fun RouterControlRootScaffold(
                             "guest" -> GuestWifiScreen(
                                 guestState = guestWifi,
                                 guestManager = repo.guestWifiManager,
+                                guestDevices = devices.filter { it.isOnline && !it.isBlocked && it.isGuestWifi },
                                 isUpdating = isTogglingGuestWifi,
                                 onRefreshGuest = { scope.launch(Dispatchers.IO) { repo.syncGuestWifiFromRouter() } },
                                 onStartGuest = { ssid, pass, iso ->
                                     scope.launch { repo.startGuestWifi(ssid, pass, 0, iso, 0) }
                                 },
                                 onDisableGuest = { scope.launch { repo.disableGuestWifi() } },
+                                onBlockDevice = { mac -> scope.launch { repo.toggleBlockDevice(mac, true) } },
                                 onBack = { currentRoute = parentRouteOf("guest") }
                             )
 
@@ -648,11 +684,20 @@ private fun RouterControlRootScaffold(
                             )
 
                             "smarthome" -> SmartHomeScreen(
-                                alexaBridgeEnabled = alexaBridgeEnabled,
-                                bridgeEndpoint = repo.getLocalBridgeEndpoint(),
-                                exposedSwitches = repo.getExposedSmartSwitches(),
-                                onToggleAlexaBridge = { en -> scope.launch { repo.setAlexaBridgeEnabled(en) } },
-                                onTriggerSwitch = { sw, on -> scope.launch { repo.triggerSmartSwitchManually(sw, on) } },
+                                state = smartHomeState,
+                                hardwareCapabilities = repo.resolveCurrentHardwareCapabilities(),
+                                routerModel = routerConfig.modelName.ifBlank { profile.name },
+                                qrGenerator = repo.guestWifiManager,
+                                onSelectRole = { role -> scope.launch { repo.setSmartHomeDeviceRole(role) } },
+                                onCreateCloudHome = { url, role -> scope.launch { repo.bootstrapCloudHome(url, role) } },
+                                onPairWithCloudHome = { raw, role -> scope.launch { repo.pairWithCloudHome(raw, role) } },
+                                onGeneratePairingQr = { scope.launch { repo.generateSmartHomePairingQr() } },
+                                onRefreshRelays = { scope.launch { repo.refreshSmartHomeRelays() } },
+                                onSelectActiveRelay = { id -> scope.launch { repo.selectActiveSmartHomeRelay(id) } },
+                                onRevokeRelay = { id -> scope.launch { repo.revokeSmartHomeRelay(id) } },
+                                onDisconnectCloud = { scope.launch { repo.disconnectSmartHomeCloud() } },
+                                onPingActiveRelay = { scope.launch { repo.sendControllerTestCommand("PING") } },
+                                onUpdateExposure = { prefs -> scope.launch { repo.updateSmartHomeExposurePrefs(prefs) } },
                                 onSyncGoogleShortcuts = { repo.syncGoogleHomeShortcuts() },
                                 onBack = { currentRoute = parentRouteOf("smarthome") }
                             )

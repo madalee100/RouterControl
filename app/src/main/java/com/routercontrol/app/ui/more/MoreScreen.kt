@@ -97,7 +97,9 @@ fun MoreScreen(
     onOpenSmartHome: () -> Unit,
     onOpenToolkit: () -> Unit,
     onOpenTimeline: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenRouterSettings: () -> Unit = onOpenSettings,
+    onOpenUpdatesSettings: () -> Unit = onOpenSettings
 ) {
     val p = calm()
     var showQuotaSheet by remember { mutableStateOf(false) }
@@ -293,7 +295,7 @@ fun MoreScreen(
                     if (isOffline) R.string.more_row_router_sub_off else R.string.more_row_router_sub,
                     status.routerModel
                 ),
-                onClick = onOpenSettings,
+                onClick = onOpenRouterSettings,
                 showDivider = false
             )
             SettingsRow(
@@ -305,7 +307,7 @@ fun MoreScreen(
                 } else {
                     stringResource(R.string.more_row_updates_uptodate)
                 },
-                onClick = onOpenSettings,
+                onClick = onOpenUpdatesSettings,
                 showDivider = true
             )
             SettingsRow(

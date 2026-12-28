@@ -31,12 +31,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.EyeOff
+import com.composables.icons.lucide.Laptop
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
@@ -46,7 +48,10 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Tv
+import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Wifi
 import com.composables.icons.lucide.WifiOff
 import androidx.compose.material3.Button
@@ -92,6 +97,8 @@ import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
 import com.routercontrol.app.domain.guest.GuestPasswordStrength
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.model.AuditSeverity
+import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.RouterSchedule
 import com.routercontrol.app.domain.model.ScheduleType
@@ -120,16 +127,20 @@ import java.util.Locale
 fun GuestWifiScreen(
     guestState: GuestWifiState,
     guestManager: TimedGuestWifiManager,
+    guestDevices: List<ClientDevice> = emptyList(),
     isUpdating: Boolean = false,
+    bottomSpacerDp: Int = 32,
     onRefreshGuest: () -> Unit = {},
     onStartGuest: (String, String, Boolean) -> Unit,
     onDisableGuest: () -> Unit,
+    onBlockDevice: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     LaunchedEffect(Unit) {
         onRefreshGuest()
     }
     val p = calm()
+    val isArabic = Locale.getDefault().language.startsWith("ar")
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -274,6 +285,10 @@ fun GuestWifiScreen(
                     CalmPill(
                         text = stringResource(R.string.home_card_active),
                         tone = p.green
+                    )
+                    CalmPill(
+                        text = if (isArabic) "${guestDevices.size} متصل" else "${guestDevices.size} connected",
+                        tone = if (guestDevices.isNotEmpty()) p.blue else p.sand
                     )
                     CalmPill(
                         text = stringResource(R.string.guest_badge_band),
@@ -656,7 +671,150 @@ fun GuestWifiScreen(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(32.dp))
+
+        // 4. Connected Guest Devices Card
+        CalmCard(borderColor = if (guestDevices.isNotEmpty()) p.blue.border else p.border) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    CalmIconBox(
+                        icon = Lucide.Users,
+                        tone = if (guestDevices.isNotEmpty()) p.blue else p.sand,
+                        size = 36.dp,
+                        corner = 12.dp,
+                        iconSize = 18.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (isArabic) "الأجهزة المتصلة بواي فاي الضيوف" else "Connected Guest Devices",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (guestState.isEnabled) {
+                                if (isArabic) "مباشر من الراوتر" else "Live from router"
+                            } else {
+                                if (isArabic) "الشبكة متوقفة حالياً" else "Guest Wi-Fi is currently OFF"
+                            },
+                            fontSize = 10.5.sp,
+                            color = p.muted
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CalmPill(
+                        text = "${guestDevices.size}",
+                        tone = if (guestDevices.isNotEmpty()) p.blue else p.sand
+                    )
+                    IconButton(
+                        onClick = onRefreshGuest,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Lucide.RefreshCw,
+                            contentDescription = null,
+                            tint = p.muted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (!guestState.isEnabled) {
+                Text(
+                    text = if (isArabic) {
+                        "فعّل واي فاي الضيوف لعرض الأجهزة المتصلة بها هنا وإدارتها."
+                    } else {
+                        "Turn ON Guest Wi-Fi to view and manage connected guest devices here."
+                    },
+                    fontSize = 11.5.sp,
+                    color = p.muted
+                )
+            } else if (guestDevices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(p.cardSoft)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            "لا توجد أجهزة متصلة بشبكة الضيوف حالياً"
+                        } else {
+                            "No devices are connected to Guest Wi-Fi right now"
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    guestDevices.forEachIndexed { idx, dev ->
+                        val devIcon = when (dev.category) {
+                            DeviceCategory.LAPTOP -> Lucide.Laptop
+                            DeviceCategory.SMART_TV, DeviceCategory.STREAMING_BOX -> Lucide.Tv
+                            else -> Lucide.Smartphone
+                        }
+                        if (idx > 0) HorizontalDivider(color = p.border)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CalmIconBox(
+                                icon = devIcon,
+                                tone = p.blue,
+                                size = 36.dp,
+                                corner = 12.dp,
+                                iconSize = 18.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dev.displayLabel,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = p.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                CalmLtrText(
+                                    text = buildString {
+                                        append(dev.ip)
+                                        dev.signalDbm?.let { append(" • ${it} dBm") }
+                                    },
+                                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                    color = p.muted
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            CalmSoftButton(
+                                text = if (isArabic) "حظر" else "Block",
+                                tone = p.danger,
+                                icon = Lucide.Ban,
+                                onClick = { onBlockDevice(dev.mac) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(bottomSpacerDp.dp))
     }
 }
 
@@ -768,180 +926,8 @@ fun SchedulesScreen(
     }
 }
 
-@Composable
-fun SmartHomeScreen(
-    alexaBridgeEnabled: Boolean,
-    bridgeEndpoint: String,
-    exposedSwitches: List<VirtualSmartSwitch>,
-    onToggleAlexaBridge: (Boolean) -> Unit,
-    onTriggerSwitch: (VirtualSmartSwitch, Boolean) -> Unit,
-    onSyncGoogleShortcuts: () -> Unit,
-    onBack: () -> Unit
-) {
-    val isArabic = Locale.getDefault().language.startsWith("ar")
-    val context = LocalContext.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. Amazon Alexa Local Discovery Bridge (100% Offline LAN with MulticastLock)
-        BentoGlassCard(accentGlow = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    BentoIconBadge(
-                        icon = Lucide.Radio,
-                        tint = if (alexaBridgeEnabled) AuraEmeraldSafe else BrandCyanGlow
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = if (isArabic) "جسر Amazon Alexa المحلي" else "Amazon Alexa Local Bridge",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = if (alexaBridgeEnabled) "ON • $bridgeEndpoint" else (if (isArabic) "متوقف — شغّله لاكتشاف الأجهزة" else "Stopped — turn ON to discover devices"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (alexaBridgeEnabled) AuraEmeraldSafe else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(checked = alexaBridgeEnabled, onCheckedChange = onToggleAlexaBridge)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (isArabic) {
-                    "لإضافة أجهزتك داخل تطبيق Alexa:\n1) فعّل الجسر أعلاه على نفس شبكة الواي فاي.\n2) افتح تطبيق Alexa ← Devices ← (+) ← Add Device ← Other ← Philips Hue V1 أو قل لـ Echo: \"Alexa, discover devices\"."
-                } else {
-                    "Add devices in Alexa:\n1) Turn ON the bridge above on your home Wi-Fi.\n2) Open Alexa App → Devices → (+) → Add Device → Other / Philips Hue V1, or say \"Alexa, discover devices\"."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { GoogleHomeShortcutPublisher.openAlexaApp(context) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = CompactButtonPadding
-            ) {
-                Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isArabic) "فتح تطبيق Amazon Alexa" else "Open Amazon Alexa App")
-            }
-        }
 
-        // 2. Google Home & Google Assistant Integration
-        BentoGlassCard(accentGlow = BrandElectricBlue) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BentoIconBadge(icon = Lucide.Bot, tint = BrandElectricBlue)
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isArabic) "ربط Google Home و Google Assistant" else "Google Home & Assistant",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = if (isArabic) "اختصارات فورية أوفلاين + دعم Cloud Works with Google" else "Instant offline Routines + optional Works with Google Cloud",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (isArabic) {
-                    "• الطريقة الفورية (أوفلاين): اضغط «مزامنة الاختصارات» ثم افتح Google Home ← Automations ← Add Routine ← Custom Action واكتب: \"Open Game Mode in Router Control\" أو \"Reboot Router in Router Control\".\n• لإظهارها كأجهزة Switches حقيقية داخل Google Home (+ Add Device → Works with Google): استخدم ملف cloud-bridge/google-home-worker.js المجاني على Cloudflare Workers المرفق في المستودع."
-                } else {
-                    "• Instant (Offline): Tap Sync Shortcuts, then in Google Home → Automations → Add Routine → Custom Action type: \"Open Game Mode in Router Control\" or \"Reboot Router in Router Control\".\n• Native Google Home Devices (+ Add Device → Works with Google): Deploy the free cloud-bridge/google-home-worker.js included in the GitHub repo."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onSyncGoogleShortcuts,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = CompactButtonPadding,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandElectricBlue)
-                ) {
-                    Icon(Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isArabic) "مزامنة الأوامر" else "Sync Shortcuts", maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = { GoogleHomeShortcutPublisher.openGoogleHomeApp(context) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = CompactButtonPadding
-                ) {
-                    Icon(Lucide.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Google Home", maxLines = 1)
-                }
-            }
-        }
-
-        // 3. Exposed Smart Home Devices (Interactive Test Switches)
-        BentoGlassCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isArabic) "الأجهزة الافتراضية المكشوفة (${exposedSwitches.size})" else "Exposed Smart Devices (${exposedSwitches.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                SignalBadgePill(if (isArabic) "تفاعلي" else "Live Test", AuraEmeraldSafe)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            exposedSwitches.forEach { sw ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        BentoIconBadge(
-                            icon = Lucide.Power,
-                            tint = if (sw.isOn) AuraEmeraldSafe else BrandCyanGlow,
-                            containerSize = 34.dp,
-                            iconSize = 17.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(sw.friendlyName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = sw.actionType.replace("_", " "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = sw.isOn,
-                        onCheckedChange = { turnOn -> onTriggerSwitch(sw, turnOn) }
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun TimelineScreen(

@@ -3,8 +3,15 @@
  */
 package com.routercontrol.app.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -274,6 +281,154 @@ fun CalmProgressBar(
                     .clip(CircleShape)
                     .background(Brush.horizontalGradient(listOf(p.sage, p.sageDeep)))
             )
+        }
+    }
+}
+
+/**
+ * Animated APK update progress bar with smooth spring/tween fill interpolation,
+ * continuous diagonal shimmer sweep across the filled track, a subtle glowing tip dot,
+ * and an indeterminate gliding state while connecting (progress == 0f).
+ */
+@Composable
+fun CalmAnimatedUpdateBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    height: Dp = 10.dp
+) {
+    val p = LocalCalmPalette.current
+    val clamped = progress.coerceIn(0f, 1f)
+    val animatedFill by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "updateBarFill"
+    )
+
+    val transition = rememberInfiniteTransition(label = "updateBarMotion")
+    val shimmerShift by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "updateBarShimmer"
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "updateBarPulse"
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (!label.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.sageText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                CalmLtrText(
+                    text = if (clamped <= 0f) "..." else "${(animatedFill * 100).toInt()}%",
+                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
+                    color = p.sageText
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(CircleShape)
+                .background(p.cardSoft)
+                .border(1.dp, p.green.border.copy(alpha = 0.65f), CircleShape)
+        ) {
+            val w = size.width
+            val h = size.height
+            val corner = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f)
+
+            if (clamped <= 0.005f) {
+                // Smooth gliding indeterminate capsule while starting download
+                val pillW = w * 0.34f
+                val startX = (shimmerShift - 0.17f) * w
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            p.sage.copy(alpha = 0.18f),
+                            p.sage,
+                            p.sageDeep,
+                            p.sage.copy(alpha = 0.18f)
+                        ),
+                        startX = startX,
+                        endX = startX + pillW
+                    ),
+                    topLeft = Offset(startX, 0f),
+                    size = Size(pillW, h),
+                    cornerRadius = corner
+                )
+            } else {
+                val fillW = (w * animatedFill).coerceAtLeast(h)
+                // Base gradient fill
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(p.sage, p.sageDeep),
+                        startX = 0f,
+                        endX = fillW
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(fillW, h),
+                    cornerRadius = corner
+                )
+
+                // Moving glossy shimmer highlight sweeping inside the filled portion
+                val bandW = (w * 0.28f).coerceAtLeast(h * 2f)
+                val bandStart = (shimmerShift * fillW) - bandW * 0.5f
+                if (bandStart < fillW && bandStart + bandW > 0f) {
+                    val clippedStart = bandStart.coerceAtLeast(0f)
+                    val clippedEnd = (bandStart + bandW).coerceAtMost(fillW)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0f),
+                                Color.White.copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0f)
+                            ),
+                            startX = bandStart,
+                            endX = bandStart + bandW
+                        ),
+                        topLeft = Offset(clippedStart, 0f),
+                        size = Size((clippedEnd - clippedStart).coerceAtLeast(0f), h),
+                        cornerRadius = corner
+                    )
+                }
+
+                // Subtle pulsing tip glow on the moving edge
+                if (animatedFill < 0.995f) {
+                    val tipX = (fillW - h / 2f).coerceIn(h / 2f, w - h / 2f)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.85f * pulseAlpha),
+                        radius = h * 0.28f,
+                        center = Offset(tipX, h / 2f)
+                    )
+                }
+            }
         }
     }
 }

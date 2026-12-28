@@ -40,10 +40,13 @@ class MikroTikDriver(
         canReboot = true,
         canReadPerDeviceSpeed = true,
         canReadWanStats = true,
-        canToggleWifi = true,
-        canManageGuestWifi = true,
-        canApplyQos = true,
-        canSyncNativeSchedule = true
+        canToggleWifi = false,
+        canManageGuestWifi = false,
+        canApplyQos = false,
+        canSyncNativeSchedule = true,
+        canSetDns = true,
+        hasRealQos = false,
+        canQueryLiveGuestStatus = false
     )
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {

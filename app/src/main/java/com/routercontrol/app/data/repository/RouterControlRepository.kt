@@ -22,9 +22,25 @@ import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.KeystoreCryptoManager
 import com.routercontrol.app.core.smarthome.AlexaLocalHueBridge
+import com.routercontrol.app.core.smarthome.CloudRelayCommand
+import com.routercontrol.app.core.smarthome.CloudRelayCommandResult
+import com.routercontrol.app.core.smarthome.CreateHomeRequest
 import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
+import com.routercontrol.app.core.smarthome.PairDeviceRequest
+import com.routercontrol.app.core.smarthome.RelayConnectionState
+import com.routercontrol.app.core.smarthome.RelayDeviceInfo
+import com.routercontrol.app.core.smarthome.RelayPairingPayload
+import com.routercontrol.app.core.smarthome.RouterLiveStateSnapshot
+import com.routercontrol.app.core.smarthome.SmartHomeBridgeClient
+import com.routercontrol.app.core.smarthome.SmartHomeCapabilityResolver
+import com.routercontrol.app.core.smarthome.SmartHomeCapabilitySet
+import com.routercontrol.app.core.smarthome.SmartHomeDeviceRole
+import com.routercontrol.app.core.smarthome.SmartHomeExposurePrefs
+import com.routercontrol.app.core.smarthome.SmartHomeUiState
+import com.routercontrol.app.core.smarthome.UpdateSelfRequest
 import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
 import com.routercontrol.app.service.RouterMonitorService
+import com.routercontrol.app.service.SmartHomeRelayService
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.core.updater.UpdateCheckResult
 import com.routercontrol.app.data.drivers.DriverActionResult
@@ -90,9 +106,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.UUID
 import java.util.Locale
 
 private val Context.appPrefs by preferencesDataStore(name = "router_control_prefs")
@@ -173,6 +192,21 @@ class RouterControlRepository(
 
     private val _alexaBridgeEnabled = MutableStateFlow(false)
     val alexaBridgeEnabled: StateFlow<Boolean> = _alexaBridgeEnabled.asStateFlow()
+
+    val smartHomeBridgeClient = SmartHomeBridgeClient()
+    private val smartHomeCommandMutex = Mutex()
+    @Volatile
+    private var isExecutingSmartHomeCommand = false
+    @Volatile
+    private var cachedEncryptedSmartHomeToken: String = ""
+
+    private val _smartHomeState = MutableStateFlow(
+        SmartHomeUiState(
+            deviceRole = SmartHomeDeviceRole.CONTROLLER,
+            thisDeviceName = buildFriendlyDeviceName()
+        )
+    )
+    val smartHomeState: StateFlow<SmartHomeUiState> = _smartHomeState.asStateFlow()
 
     private val _liveGuardEnabled = MutableStateFlow(false)
     val liveGuardEnabled: StateFlow<Boolean> = _liveGuardEnabled.asStateFlow()
@@ -274,6 +308,7 @@ class RouterControlRepository(
         _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
         _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
         db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
+        loadSmartHomePrefs(prefs)
         isInitializedForWorker = true
     }
 
@@ -312,7 +347,7 @@ class RouterControlRepository(
             durationMinutes = prefs[KEY_GUEST_DURATION] ?: 0,
             expiresAtMillis = if (guestEnabled) guestExp else 0L
         )
-        _alexaBridgeEnabled.value = prefs[KEY_ALEXA_BRIDGE] ?: false
+        _alexaBridgeEnabled.value = false
         _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
         _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
         _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
@@ -378,14 +413,19 @@ class RouterControlRepository(
             discoverAccessPoints()
         }
 
+        loadSmartHomePrefs(prefs)
+        refreshEffectiveSmartHomeCapabilities()
+
         isInitializedForWorker = true
         // Reschedule any pending timed pause timers persisted before app restart
         restorePendingPauseTimers()
-        if (_liveGuardEnabled.value || _alexaBridgeEnabled.value) {
+        if (_liveGuardEnabled.value) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, RouterMonitorService::class.java))
             }
         }
+        // Strictly starts SmartHomeRelayService ONLY on dedicated HOME_RELAY_HUB devices (never on Primary Phone)
+        startRelayHubServiceIfDedicatedHub()
         refreshAll()
         runFullAudit()
     }
@@ -477,7 +517,8 @@ class RouterControlRepository(
         if (phase == NetworkStatusSummary.REBOOT_PHASE_SENDING ||
             phase == NetworkStatusSummary.REBOOT_PHASE_WAITING_DOWN ||
             phase == NetworkStatusSummary.REBOOT_PHASE_REBOOTING ||
-            _webViewFallbackRequest.value != null
+            _webViewFallbackRequest.value != null ||
+            isExecutingSmartHomeCommand
         ) {
             return
         }
@@ -2522,6 +2563,699 @@ class RouterControlRepository(
         )
     }
 
+    // =========================================================================
+    // Cloud-to-Cloud Smart Home (Google Home ROUTER + Amazon Alexa v3)
+    // Primary Phone defaults to CONTROLLER (ZERO background services).
+    // Dedicated old phone (e.g. Redmi Note 7) opts into HOME_RELAY_HUB (24/7).
+    // =========================================================================
+
+    private fun buildFriendlyDeviceName(): String {
+        val mfr = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        if (model.isBlank()) return "Android Device"
+        return if (mfr.isNotBlank() && !model.startsWith(mfr, ignoreCase = true)) {
+            "${mfr.replaceFirstChar { it.uppercase() }} $model"
+        } else {
+            model
+        }
+    }
+
+    private suspend fun loadSmartHomePrefs(prefs: androidx.datastore.preferences.core.Preferences) {
+        val deviceId = prefs[KEY_SH_DEVICE_ID]?.takeIf { it.isNotBlank() } ?: run {
+            val generated = "dev_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            context.appPrefs.edit { it[KEY_SH_DEVICE_ID] = generated }
+            generated
+        }
+        val savedRole = runCatching {
+            SmartHomeDeviceRole.valueOf(prefs[KEY_SH_ROLE] ?: SmartHomeDeviceRole.CONTROLLER.name)
+        }.getOrDefault(SmartHomeDeviceRole.CONTROLLER)
+        val bridgeUrl = prefs[KEY_SH_BRIDGE_URL].orEmpty()
+        val homeId = prefs[KEY_SH_HOME_ID].orEmpty()
+        val encToken = prefs[KEY_SH_ENC_DEVICE_TOKEN].orEmpty()
+        cachedEncryptedSmartHomeToken = encToken
+        val exposure = prefs[KEY_SH_EXPOSURE_JSON]?.let { raw ->
+            runCatching { SmartHomeCapabilityResolver.protocolJson.decodeFromString<SmartHomeExposurePrefs>(raw) }.getOrNull()
+        } ?: SmartHomeExposurePrefs()
+
+        val hardwareCaps = resolveCurrentHardwareCapabilities()
+        val effectiveCaps = SmartHomeCapabilityResolver.applyExposurePrefs(hardwareCaps, exposure)
+
+        _smartHomeState.value = _smartHomeState.value.copy(
+            deviceRole = savedRole,
+            thisDeviceId = deviceId,
+            thisDeviceName = buildFriendlyDeviceName(),
+            bridgeUrl = bridgeUrl,
+            homeId = homeId,
+            isPaired = bridgeUrl.isNotBlank() && homeId.isNotBlank() && encToken.isNotBlank(),
+            effectiveCapabilities = effectiveCaps,
+            exposurePrefs = exposure
+        )
+    }
+
+    fun getDecryptedSmartHomeDeviceToken(): String {
+        val enc = cachedEncryptedSmartHomeToken
+        if (enc.isBlank()) return ""
+        return runCatching { crypto.decrypt(enc) }.getOrDefault("")
+    }
+
+    fun resolveCurrentHardwareCapabilities(): SmartHomeCapabilitySet {
+        val profile = _activeProfile.value
+        val driver = driverRegistry.getDriver(profile.driverType)
+        return SmartHomeCapabilityResolver.resolveForDriver(driver, profile.gatewayIp)
+    }
+
+    fun refreshEffectiveSmartHomeCapabilities() {
+        val hw = resolveCurrentHardwareCapabilities()
+        val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, _smartHomeState.value.exposurePrefs)
+        _smartHomeState.value = _smartHomeState.value.copy(effectiveCapabilities = effective)
+    }
+
+    fun startRelayHubServiceIfDedicatedHub() {
+        val st = _smartHomeState.value
+        if (st.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB && st.isPaired) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, SmartHomeRelayService::class.java))
+            }
+        } else {
+            stopRelayHubService()
+        }
+    }
+
+    fun stopRelayHubService() {
+        runCatching {
+            context.stopService(Intent(context, SmartHomeRelayService::class.java))
+        }
+    }
+
+    fun updateRelayConnectionStatus(state: RelayConnectionState, message: String) {
+        _smartHomeState.value = _smartHomeState.value.copy(
+            connectionState = state,
+            connectionMessage = message
+        )
+    }
+
+    fun recordRelayHeartbeat() {
+        _smartHomeState.value = _smartHomeState.value.copy(lastHeartbeatMs = System.currentTimeMillis())
+    }
+
+    fun updateHubBatteryHealth(percent: Int, isCharging: Boolean, tempC: Double) {
+        _smartHomeState.value = _smartHomeState.value.copy(
+            hubBatteryPercent = percent,
+            hubIsCharging = isCharging,
+            hubBatteryTempC = tempC
+        )
+    }
+
+    fun buildThisDeviceRelayInfo(
+        batteryPercent: Int = _smartHomeState.value.hubBatteryPercent,
+        isCharging: Boolean = _smartHomeState.value.hubIsCharging,
+        batteryTempC: Double = _smartHomeState.value.hubBatteryTempC
+    ): RelayDeviceInfo {
+        val st = _smartHomeState.value
+        val profile = _activeProfile.value
+        val hw = resolveCurrentHardwareCapabilities()
+        val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, st.exposurePrefs)
+        return RelayDeviceInfo(
+            deviceId = st.thisDeviceId,
+            deviceName = st.thisDeviceName.ifBlank { buildFriendlyDeviceName() },
+            model = Build.MODEL.orEmpty(),
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            androidVersion = Build.VERSION.RELEASE.orEmpty(),
+            role = st.deviceRole.name,
+            isOnline = st.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB && st.connectionState == RelayConnectionState.CONNECTED,
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
+            batteryTempC = batteryTempC,
+            lastSeenMs = System.currentTimeMillis(),
+            routerModel = _routerConfig.value.modelName.ifBlank { profile.name },
+            driverType = profile.driverType.name,
+            capabilities = effective,
+            requireRebootConfirmation = st.exposurePrefs.requireRebootConfirmation
+        )
+    }
+
+    suspend fun buildRouterLiveStateSnapshot(syncLiveFromRouter: Boolean): RouterLiveStateSnapshot {
+        val profile = _activeProfile.value
+        if (syncLiveFromRouter && profile.encryptedPassword.isNotBlank()) {
+            runCatching { syncGuestWifiFromRouter() }
+        }
+        val gw = _guestWifi.value
+        val bw = _bandwidth.value
+        val cfg = _routerConfig.value
+        return RouterLiveStateSnapshot(
+            online = true,
+            routerModel = cfg.modelName.ifBlank { profile.name },
+            driverType = profile.driverType.name,
+            mainWifiEnabled = cfg.wifiEnabled,
+            mainSsid = _networkStatus.value.ssid.ifBlank { profile.wifiSsid },
+            guestWifiEnabled = gw.isEnabled,
+            guestSsid = gw.ssid,
+            familyShieldEnabled = _adultShield.value.isEnabled,
+            activeMode = _smartMode.value.activeMode.name,
+            connectedDevicesCount = _devices.value.count { it.isOnline && !it.isBlocked },
+            lastDownloadMbps = bw.downloadMbps,
+            lastUploadMbps = bw.uploadMbps,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun setSmartHomeDeviceRole(role: SmartHomeDeviceRole) {
+        val current = _smartHomeState.value
+        if (role == SmartHomeDeviceRole.CONTROLLER) {
+            // Guarantee ZERO background activity on the Primary Phone immediately
+            stopRelayHubService()
+        }
+        context.appPrefs.edit { it[KEY_SH_ROLE] = role.name }
+        _smartHomeState.value = current.copy(
+            deviceRole = role,
+            connectionState = if (role == SmartHomeDeviceRole.CONTROLLER) RelayConnectionState.IDLE else current.connectionState,
+            connectionMessage = if (role == SmartHomeDeviceRole.CONTROLLER) {
+                "Controller mode — zero background activity"
+            } else {
+                current.connectionMessage
+            }
+        )
+
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (st.isPaired && token.isNotBlank()) {
+            val hw = resolveCurrentHardwareCapabilities()
+            val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, st.exposurePrefs)
+            smartHomeBridgeClient.updateSelf(
+                bridgeUrl = st.bridgeUrl,
+                homeId = st.homeId,
+                deviceToken = token,
+                payload = UpdateSelfRequest(
+                    role = role.name,
+                    deviceName = st.thisDeviceName,
+                    routerModel = _routerConfig.value.modelName.ifBlank { _activeProfile.value.name },
+                    driverType = _activeProfile.value.driverType.name,
+                    capabilities = effective,
+                    requireRebootConfirmation = st.exposurePrefs.requireRebootConfirmation
+                )
+            ).onSuccess { resp ->
+                _smartHomeState.value = _smartHomeState.value.copy(registeredRelays = resp.relays)
+            }
+        }
+
+        if (role == SmartHomeDeviceRole.HOME_RELAY_HUB) {
+            startRelayHubServiceIfDedicatedHub()
+            postBanner("Home Relay Hub (24/7) enabled on this device")
+        } else {
+            stopRelayHubService()
+            postBanner("Switched to Controller mode (zero background activity)")
+        }
+    }
+
+    suspend fun bootstrapCloudHome(bridgeUrlInput: String, role: SmartHomeDeviceRole): Result<String> {
+        val cleanUrl = bridgeUrlInput.trim().trimEnd('/')
+        if (cleanUrl.isBlank()) return Result.failure(IllegalArgumentException("Bridge URL is required"))
+        val health = smartHomeBridgeClient.checkHealth(cleanUrl)
+        if (health.isFailure || health.getOrDefault(false).not()) {
+            val msg = health.exceptionOrNull()?.message ?: "Could not reach Cloud Bridge at $cleanUrl"
+            postBanner(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        val st = _smartHomeState.value
+        val hw = resolveCurrentHardwareCapabilities()
+        val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, st.exposurePrefs)
+        val req = CreateHomeRequest(
+            deviceId = st.thisDeviceId,
+            deviceName = st.thisDeviceName.ifBlank { buildFriendlyDeviceName() },
+            model = Build.MODEL.orEmpty(),
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            androidVersion = Build.VERSION.RELEASE.orEmpty(),
+            role = role.name,
+            routerModel = _routerConfig.value.modelName.ifBlank { _activeProfile.value.name },
+            driverType = _activeProfile.value.driverType.name,
+            capabilities = effective,
+            requireRebootConfirmation = st.exposurePrefs.requireRebootConfirmation
+        )
+
+        return smartHomeBridgeClient.createHome(cleanUrl, req).map { resp ->
+            val encToken = crypto.encrypt(resp.deviceToken)
+            cachedEncryptedSmartHomeToken = encToken
+            val qr = RelayPairingPayload(
+                bridgeUrl = cleanUrl,
+                homeId = resp.homeId,
+                pairingToken = resp.pairingToken,
+                hubName = st.thisDeviceName
+            ).toUriString()
+
+            context.appPrefs.edit {
+                it[KEY_SH_ROLE] = role.name
+                it[KEY_SH_BRIDGE_URL] = cleanUrl
+                it[KEY_SH_HOME_ID] = resp.homeId
+                it[KEY_SH_ENC_DEVICE_TOKEN] = encToken
+            }
+
+            _smartHomeState.value = _smartHomeState.value.copy(
+                deviceRole = role,
+                bridgeUrl = cleanUrl,
+                homeId = resp.homeId,
+                isPaired = true,
+                effectiveCapabilities = effective,
+                pairingQrPayload = qr
+            )
+
+            if (role == SmartHomeDeviceRole.HOME_RELAY_HUB) {
+                startRelayHubServiceIfDedicatedHub()
+            } else {
+                stopRelayHubService()
+            }
+            refreshSmartHomeRelays()
+            postBanner("Cloud Home created (${resp.homeId})")
+            qr
+        }.onFailure { err ->
+            postBanner("Bridge setup failed: ${err.message}")
+        }
+    }
+
+    suspend fun pairWithCloudHome(rawPairingInput: String, targetRole: SmartHomeDeviceRole): Result<Unit> {
+        val parsed = RelayPairingPayload.parse(rawPairingInput)
+            ?: return Result.failure(IllegalArgumentException("Invalid pairing code or QR URI"))
+
+        val st = _smartHomeState.value
+        val hw = resolveCurrentHardwareCapabilities()
+        val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, st.exposurePrefs)
+        val req = PairDeviceRequest(
+            pairingToken = parsed.pairingToken,
+            deviceId = st.thisDeviceId,
+            deviceName = st.thisDeviceName.ifBlank { buildFriendlyDeviceName() },
+            model = Build.MODEL.orEmpty(),
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            androidVersion = Build.VERSION.RELEASE.orEmpty(),
+            role = targetRole.name,
+            routerModel = _routerConfig.value.modelName.ifBlank { _activeProfile.value.name },
+            driverType = _activeProfile.value.driverType.name,
+            capabilities = effective,
+            requireRebootConfirmation = st.exposurePrefs.requireRebootConfirmation
+        )
+
+        return smartHomeBridgeClient.pairDevice(parsed.bridgeUrl, parsed.homeId, req).map { resp ->
+            val encToken = crypto.encrypt(resp.deviceToken)
+            cachedEncryptedSmartHomeToken = encToken
+            context.appPrefs.edit {
+                it[KEY_SH_ROLE] = targetRole.name
+                it[KEY_SH_BRIDGE_URL] = parsed.bridgeUrl
+                it[KEY_SH_HOME_ID] = resp.homeId
+                it[KEY_SH_ENC_DEVICE_TOKEN] = encToken
+            }
+            _smartHomeState.value = _smartHomeState.value.copy(
+                deviceRole = targetRole,
+                bridgeUrl = parsed.bridgeUrl,
+                homeId = resp.homeId,
+                isPaired = true,
+                registeredRelays = resp.relays
+            )
+            if (targetRole == SmartHomeDeviceRole.HOME_RELAY_HUB) {
+                startRelayHubServiceIfDedicatedHub()
+            } else {
+                stopRelayHubService()
+            }
+            postBanner("Paired with ${parsed.hubName} successfully")
+        }.onFailure { err ->
+            postBanner("Pairing failed: ${err.message}")
+        }
+    }
+
+    suspend fun generateSmartHomePairingQr(): Result<String> {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) {
+            return Result.failure(IllegalStateException("Connect to Cloud Bridge first"))
+        }
+        return smartHomeBridgeClient.generatePairingCode(st.bridgeUrl, st.homeId, token).map { resp ->
+            val qr = RelayPairingPayload(
+                bridgeUrl = st.bridgeUrl,
+                homeId = resp.homeId,
+                pairingToken = resp.pairingToken,
+                hubName = st.thisDeviceName
+            ).toUriString()
+            _smartHomeState.value = _smartHomeState.value.copy(pairingQrPayload = qr)
+            postBanner("Fresh pairing code ready (valid for 10 min): ${resp.pairingToken}")
+            qr
+        }.onFailure { err ->
+            postBanner("Could not generate pairing code: ${err.message}")
+        }
+    }
+
+    suspend fun refreshSmartHomeRelays() {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) return
+        _smartHomeState.value = st.copy(isRefreshingRelays = true)
+        smartHomeBridgeClient.listRelays(st.bridgeUrl, st.homeId, token)
+            .onSuccess { resp ->
+                _smartHomeState.value = _smartHomeState.value.copy(
+                    registeredRelays = resp.relays,
+                    googleLinked = resp.googleLinked,
+                    alexaLinked = resp.alexaLinked,
+                    isRefreshingRelays = false
+                )
+            }
+            .onFailure {
+                _smartHomeState.value = _smartHomeState.value.copy(isRefreshingRelays = false)
+            }
+    }
+
+    suspend fun selectActiveSmartHomeRelay(targetDeviceId: String) {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) return
+        smartHomeBridgeClient.setActiveRelay(st.bridgeUrl, st.homeId, token, targetDeviceId)
+            .onSuccess { resp ->
+                _smartHomeState.value = _smartHomeState.value.copy(registeredRelays = resp.relays)
+                val chosen = resp.relays.firstOrNull { it.deviceId == targetDeviceId }?.deviceName ?: targetDeviceId
+                postBanner("Active Home Relay set to $chosen")
+            }
+            .onFailure { err ->
+                postBanner("Could not switch relay: ${err.message}")
+            }
+    }
+
+    suspend fun revokeSmartHomeRelay(targetDeviceId: String) {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) return
+        smartHomeBridgeClient.revokeRelay(st.bridgeUrl, st.homeId, token, targetDeviceId)
+            .onSuccess { resp ->
+                if (targetDeviceId == st.thisDeviceId) {
+                    disconnectSmartHomeCloud()
+                } else {
+                    _smartHomeState.value = _smartHomeState.value.copy(registeredRelays = resp.relays)
+                    postBanner("Device removed from Home Relay list")
+                }
+            }
+            .onFailure { err ->
+                postBanner("Could not remove device: ${err.message}")
+            }
+    }
+
+    suspend fun disconnectSmartHomeCloud() {
+        stopRelayHubService()
+        cachedEncryptedSmartHomeToken = ""
+        context.appPrefs.edit {
+            it[KEY_SH_ROLE] = SmartHomeDeviceRole.CONTROLLER.name
+            it.remove(KEY_SH_BRIDGE_URL)
+            it.remove(KEY_SH_HOME_ID)
+            it.remove(KEY_SH_ENC_DEVICE_TOKEN)
+        }
+        _smartHomeState.value = _smartHomeState.value.copy(
+            deviceRole = SmartHomeDeviceRole.CONTROLLER,
+            bridgeUrl = "",
+            homeId = "",
+            isPaired = false,
+            connectionState = RelayConnectionState.IDLE,
+            connectionMessage = "",
+            registeredRelays = emptyList(),
+            googleLinked = false,
+            alexaLinked = false,
+            pairingQrPayload = ""
+        )
+        postBanner("Cloud Smart Home disconnected")
+    }
+
+    suspend fun updateSmartHomeExposurePrefs(newPrefs: SmartHomeExposurePrefs) {
+        val encoded = SmartHomeCapabilityResolver.protocolJson.encodeToString(newPrefs)
+        context.appPrefs.edit { it[KEY_SH_EXPOSURE_JSON] = encoded }
+        val hw = resolveCurrentHardwareCapabilities()
+        val effective = SmartHomeCapabilityResolver.applyExposurePrefs(hw, newPrefs)
+        _smartHomeState.value = _smartHomeState.value.copy(
+            exposurePrefs = newPrefs,
+            effectiveCapabilities = effective
+        )
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (st.isPaired && token.isNotBlank()) {
+            smartHomeBridgeClient.updateSelf(
+                bridgeUrl = st.bridgeUrl,
+                homeId = st.homeId,
+                deviceToken = token,
+                payload = UpdateSelfRequest(
+                    role = st.deviceRole.name,
+                    deviceName = st.thisDeviceName,
+                    routerModel = _routerConfig.value.modelName.ifBlank { _activeProfile.value.name },
+                    driverType = _activeProfile.value.driverType.name,
+                    capabilities = effective,
+                    requireRebootConfirmation = newPrefs.requireRebootConfirmation
+                )
+            )
+        }
+    }
+
+    suspend fun requestVoiceLinkAuthCode(
+        clientId: String,
+        redirectUri: String,
+        provider: String
+    ): Result<String> {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) {
+            return Result.failure(IllegalStateException("Cloud Bridge is not configured"))
+        }
+        return smartHomeBridgeClient.requestAppFlipAuthCode(
+            bridgeUrl = st.bridgeUrl,
+            homeId = st.homeId,
+            deviceToken = token,
+            clientId = clientId,
+            redirectUri = redirectUri,
+            provider = provider
+        )
+    }
+
+    suspend fun sendControllerTestCommand(action: String, enabled: Boolean? = null): Result<CloudRelayCommandResult> {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!st.isPaired || token.isBlank()) {
+            return Result.failure(IllegalStateException("Pair with Cloud Bridge first"))
+        }
+        val cmd = CloudRelayCommand(
+            commandId = "ctrl_${UUID.randomUUID().toString().take(8)}",
+            source = "controller",
+            action = action,
+            enabled = enabled,
+            confirmed = true
+        )
+        return smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd)
+            .onSuccess { res ->
+                postBanner(if (res.ok) "Relay OK: ${res.message.ifBlank { action }}" else "Relay: ${res.message.ifBlank { res.errorCode ?: "Error" }}")
+            }
+            .onFailure { err ->
+                postBanner("Relay test failed: ${err.message}")
+            }
+    }
+
+    /**
+     * Executes an incoming Cloud-to-Cloud command on the dedicated Home Relay Hub
+     * strictly serialized by [smartHomeCommandMutex] to avoid Huawei/ZTE session lockouts.
+     */
+    suspend fun executeCloudRelayCommand(cmd: CloudRelayCommand): CloudRelayCommandResult =
+        smartHomeCommandMutex.withLock {
+            isExecutingSmartHomeCommand = true
+            try {
+                val hw = resolveCurrentHardwareCapabilities()
+                val prefs = _smartHomeState.value.exposurePrefs
+                val caps = SmartHomeCapabilityResolver.applyExposurePrefs(hw, prefs)
+
+                when (cmd.action.uppercase()) {
+                    "PING" -> CloudRelayCommandResult(
+                        commandId = cmd.commandId,
+                        ok = true,
+                        message = "Pong from ${_smartHomeState.value.thisDeviceName}",
+                        state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false),
+                        capabilities = caps
+                    )
+
+                    "SYNC" -> CloudRelayCommandResult(
+                        commandId = cmd.commandId,
+                        ok = true,
+                        message = "Capabilities synced",
+                        state = buildRouterLiveStateSnapshot(syncLiveFromRouter = true),
+                        capabilities = caps
+                    )
+
+                    "QUERY" -> CloudRelayCommandResult(
+                        commandId = cmd.commandId,
+                        ok = true,
+                        message = "Live router state queried",
+                        state = buildRouterLiveStateSnapshot(syncLiveFromRouter = true),
+                        capabilities = caps
+                    )
+
+                    "REBOOT" -> {
+                        if (!caps.canReboot) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Reboot is disabled or not supported by this router."
+                            )
+                        }
+                        if (prefs.rebootPin.isNotBlank() && cmd.pin != prefs.rebootPin && cmd.source != "controller") {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "pinIncorrect",
+                                message = "Invalid reboot PIN."
+                            )
+                        }
+                        val res = rebootMainRouter()
+                        recordSmartHomeCommandSummary("Reboot (${cmd.source}): ${if (res.success) "OK" else res.message}")
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = res.success,
+                            errorCode = if (res.success) null else "transientError",
+                            message = res.message,
+                            state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        )
+                    }
+
+                    "SET_GUEST_WIFI" -> {
+                        if (!caps.canManageGuestWifi) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Guest Wi-Fi is disabled or not supported by this router."
+                            )
+                        }
+                        val turnOn = cmd.enabled == true
+                        if (turnOn) {
+                            val g = _guestWifi.value
+                            startGuestWifi(g.ssid, g.password, 0, g.clientIsolation, 0)
+                        } else {
+                            disableGuestWifi()
+                        }
+                        val live = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        val matched = live.guestWifiEnabled == turnOn
+                        recordSmartHomeCommandSummary("Guest Wi-Fi -> ${if (turnOn) "ON" else "OFF"} (${cmd.source})")
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = matched,
+                            errorCode = if (matched) null else "transientError",
+                            message = if (matched) "Guest Wi-Fi ${if (turnOn) "enabled" else "disabled"}" else "Router did not confirm Guest Wi-Fi change",
+                            state = live
+                        )
+                    }
+
+                    "SET_MAIN_WIFI" -> {
+                        if (!caps.canToggleMainWifi) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Main Wi-Fi toggle is not supported on this router firmware."
+                            )
+                        }
+                        val turnOn = cmd.enabled == true
+                        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+                        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+                        if (profile.encryptedPassword.isNotBlank()) driver.login(creds)
+                        val res = driver.setWifiEnabled(creds, turnOn)
+                        if (res.success) {
+                            _routerConfig.value = _routerConfig.value.copy(wifiEnabled = turnOn)
+                        }
+                        recordSmartHomeCommandSummary("Home Wi-Fi -> ${if (turnOn) "ON" else "OFF"} (${cmd.source})")
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = res.success,
+                            errorCode = if (res.success) null else "transientError",
+                            message = res.message,
+                            state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        )
+                    }
+
+                    "SET_FAMILY_SHIELD" -> {
+                        if (!caps.canToggleFamilyShield) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Family Shield DNS is disabled or not supported by this router."
+                            )
+                        }
+                        val turnOn = cmd.enabled == true
+                        setAdultContentShield(turnOn)
+                        val shieldState = _adultShield.value
+                        val applied = shieldState.isEnabled == turnOn &&
+                            !shieldState.statusNoteEn.contains("manual", ignoreCase = true)
+                        recordSmartHomeCommandSummary("Family Shield -> ${if (turnOn) "ON" else "OFF"} (${cmd.source})")
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = applied,
+                            errorCode = if (applied) null else "transientError",
+                            message = if (applied) "Family Shield ${if (turnOn) "enabled" else "disabled"}" else "Router DNS update failed",
+                            state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        )
+                    }
+
+                    "SET_SMART_MODE" -> {
+                        if (!caps.canApplySmartModes) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Hardware QoS Smart Modes are not supported on this router."
+                            )
+                        }
+                        val targetMode = runCatching {
+                            SmartModeType.valueOf(cmd.mode.orEmpty().uppercase())
+                        }.getOrDefault(SmartModeType.NORMAL)
+                        activateSmartMode(targetMode)
+                        recordSmartHomeCommandSummary("Smart Mode -> ${targetMode.name} (${cmd.source})")
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = true,
+                            message = "Mode set to ${targetMode.name}",
+                            state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        )
+                    }
+
+                    "RUN_SPEED_TEST" -> {
+                        if (!caps.canRunSpeedTest) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "functionNotSupported",
+                                message = "Speed test is disabled."
+                            )
+                        }
+                        runOnDemandSpeedTest()
+                        recordSmartHomeCommandSummary("Speed Test (${cmd.source}): %.1f / %.1f Mbps".format(_bandwidth.value.downloadMbps, _bandwidth.value.uploadMbps))
+                        CloudRelayCommandResult(
+                            commandId = cmd.commandId,
+                            ok = true,
+                            message = "Speed test completed",
+                            state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
+                        )
+                    }
+
+                    else -> CloudRelayCommandResult(
+                        commandId = cmd.commandId,
+                        ok = false,
+                        errorCode = "functionNotSupported",
+                        message = "Unknown command: ${cmd.action}"
+                    )
+                }
+            } finally {
+                isExecutingSmartHomeCommand = false
+            }
+        }
+
+    private suspend fun recordSmartHomeCommandSummary(summary: String) {
+        _smartHomeState.value = _smartHomeState.value.copy(lastCommandSummary = summary)
+        logEvent(
+            category = "Smart Home",
+            titleEn = summary,
+            titleAr = summary,
+            detailEn = "Executed via Home Relay Hub (${_smartHomeState.value.thisDeviceName}).",
+            detailAr = "تم التنفيذ عبر جسر المنزل (${_smartHomeState.value.thisDeviceName}).",
+            severity = AuditSeverity.INFO
+        )
+    }
+
     private fun postBanner(msg: String) {
         _lastActionBanner.value = msg
     }
@@ -2558,6 +3292,12 @@ class RouterControlRepository(
         private val KEY_SAVED_GROUPS_JSON = stringPreferencesKey("saved_groups_json")
         private val KEY_ADULT_SHIELD_ON = booleanPreferencesKey("adult_shield_enabled")
         private val KEY_ADULT_SHIELD_PROVIDER = stringPreferencesKey("adult_shield_provider")
+        private val KEY_SH_ROLE = stringPreferencesKey("smarthome_device_role")
+        private val KEY_SH_DEVICE_ID = stringPreferencesKey("smarthome_device_id")
+        private val KEY_SH_BRIDGE_URL = stringPreferencesKey("smarthome_bridge_url")
+        private val KEY_SH_HOME_ID = stringPreferencesKey("smarthome_home_id")
+        private val KEY_SH_ENC_DEVICE_TOKEN = stringPreferencesKey("smarthome_enc_device_token")
+        private val KEY_SH_EXPOSURE_JSON = stringPreferencesKey("smarthome_exposure_json")
     }
 }
 
