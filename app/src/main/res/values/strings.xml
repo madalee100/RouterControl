@@ -160,7 +160,7 @@
     <string name="smarthome_btn">Smart Home</string>
     <string name="alexa_bridge_toggle">Alexa Local Smart Bridge (Offline LAN)</string>
     <string name="remote_access_title">Remote Access (From Work)</string>
-    <string name="remote_access_warning">Disabled by default for 100% offline privacy. Prefer WireGuard/Tailscale VPN or HTTPS-only DDNS.</string>
+    <string name="remote_access_warning" formatted="false">Disabled by default for 100% offline privacy. Prefer WireGuard/Tailscale VPN or HTTPS-only DDNS.</string>
 
     <!-- Settings & Updates -->
     <string name="settings_title">Settings</string>
@@ -836,7 +836,7 @@
     <string name="timeline_empty_date_sub">Pick another date or tap All to view older events.</string>
 
     <!-- Devices Search & New IoT Device Icons -->
-    <string name="device_search_placeholder">Search name, IP, MAC, or vendor...</string>
+    <string name="device_search_placeholder">Search name, IP, MAC, or vendor…</string>
     <string name="device_icon_cctv">CCTV</string>
     <string name="device_icon_webcam">Webcam</string>
     <string name="device_icon_vacuum">Vacuum</string>
@@ -870,4 +870,14 @@
     <string name="ap_check_spot_stop">Stop checking</string>
     <string name="ap_tech_details_toggle">Details</string>
     <string name="device_network_label">Network: %1$s</string>
+
+    <!-- Device Scan Animation & Retro Reboot Mini-Game -->
+    <string name="device_scan_banner_title">Scanning your Wi-Fi network…</string>
+    <string name="device_scan_banner_sub">Checking connected devices and bands</string>
+    <string name="reboot_game_title">Wi-Fi Runner</string>
+    <string name="reboot_game_score">Score %1$d</string>
+    <string name="reboot_game_mode_auto">Auto</string>
+    <string name="reboot_game_mode_play">Playing</string>
+    <string name="reboot_game_tap_hint">Tap anywhere to jump &amp; collect coins!</string>
+    <string name="reboot_game_victory">Wi-Fi is back! Great run!</string>
 </resources>

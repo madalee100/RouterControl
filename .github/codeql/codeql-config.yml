@@ -1,0 +1,34 @@
+name: "Router Control CodeQL Config"
+
+queries:
+  - uses: security-and-quality
+
+query-filters:
+  # Hardware-mandated router protocols (TP-Link RE315/RE200 firmware requires AES/CBC, MD5, RSA PKCS1)
+  - exclude:
+      id: java/weak-cryptographic-algorithm
+  - exclude:
+      id: java/potentially-weak-cryptographic-algorithm
+  - exclude:
+      id: java/rsa-without-oaep
+
+  # Local LAN router administration requires self-signed HTTPS certs (hostnameVerifier is restricted to RFC1918 LAN),
+  # interactive WebView JavaScript for router admin fallback pages, and user-supplied self-hosted URLs (no static cert pin)
+  - exclude:
+      id: java/insecure-trustmanager
+  - exclude:
+      id: java/android/websettings-javascript-enabled
+  - exclude:
+      id: java/android/missing-certificate-pinning
+
+  # Core app features: GitHub Releases in-app self-updater (verifies SHA-256 + versionCode) and UI BiometricPrompt lock
+  - exclude:
+      id: java/android/arbitrary-apk-installation
+  - exclude:
+      id: java/android/insecure-local-authentication
+
+  # Compiler-generated / minSdk=26 compatibility false positives (Compose synthetic $stable field & API 26-30 Wi-Fi fallbacks)
+  - exclude:
+      id: java/field-masks-super-field
+  - exclude:
+      id: java/deprecated-call

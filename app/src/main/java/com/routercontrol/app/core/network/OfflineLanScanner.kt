@@ -285,7 +285,9 @@ class OfflineLanScanner {
         }
         if (map.isEmpty()) {
             runCatching {
-                val proc = ProcessBuilder("ip", "neigh", "show").redirectErrorStream(true).start()
+                val ipBin = listOf("/system/bin/ip", "/sbin/ip").firstOrNull { File(it).canExecute() }
+                    ?: return@runCatching
+                val proc = ProcessBuilder(ipBin, "neigh", "show").redirectErrorStream(true).start()
                 proc.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         val parts = line.trim().split(Regex("\\s+"))

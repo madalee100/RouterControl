@@ -3145,7 +3145,7 @@ class WeHuaweiDriver(
                 if (rxIdx < 0 && txIdx < 0) continue
 
                 val callRegex = Regex("""new\s+${Regex.escape(ctorName)}\s*\(([^)]*)\)""")
-                callRegex.findAll(text).forEach { call ->
+                for (call in callRegex.findAll(text)) {
                     val args = extractQuotedJsArgs(call.groupValues[1])
                     val rxVal = if (rxIdx >= 0) args.getOrNull(rxIdx)?.toLongOrNull() ?: 0L else 0L
                     val txVal = if (txIdx >= 0) args.getOrNull(txIdx)?.toLongOrNull() ?: 0L else 0L
@@ -3160,7 +3160,7 @@ class WeHuaweiDriver(
 
             // 2. Fallback for raw ASP responses without inline `function` declarations
             // stPacketInfo(domain, totalBytesSent, totalPacketsSent, totalBytesReceived, totalPacketsReceived)
-            Regex("""new\s+stPacketInfo\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(text).forEach { call ->
+            for (call in Regex("""new\s+stPacketInfo\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(text)) {
                 val args = extractQuotedJsArgs(call.groupValues[1])
                 val txVal = args.getOrNull(1)?.toLongOrNull() ?: 0L
                 val rxVal = args.getOrNull(3)?.toLongOrNull() ?: 0L
@@ -3172,17 +3172,15 @@ class WeHuaweiDriver(
             if (totalRx > 0L || totalTx > 0L) return totalRx to totalTx
 
             // stStats / stEthStats / UserEthInfos(domain, rxBytes, rxPackets, ..., txBytes, txPackets)
-            Regex("""new\s+(?:stStats|stEthStats|stUserEthInfo|UserEthInfos)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE)
-                .findAll(text)
-                .forEach { call ->
-                    val args = extractQuotedJsArgs(call.groupValues[1])
-                    val rxVal = args.getOrNull(1)?.toLongOrNull() ?: 0L
-                    val txVal = args.getOrNull(3)?.toLongOrNull() ?: 0L
-                    if (rxVal > 0L || txVal > 0L) {
-                        totalRx += rxVal
-                        totalTx += txVal
-                    }
+            for (call in Regex("""new\s+(?:stStats|stEthStats|stUserEthInfo|UserEthInfos)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE).findAll(text)) {
+                val args = extractQuotedJsArgs(call.groupValues[1])
+                val rxVal = args.getOrNull(1)?.toLongOrNull() ?: 0L
+                val txVal = args.getOrNull(3)?.toLongOrNull() ?: 0L
+                if (rxVal > 0L || txVal > 0L) {
+                    totalRx += rxVal
+                    totalTx += txVal
                 }
+            }
             return totalRx to totalTx
         }
 

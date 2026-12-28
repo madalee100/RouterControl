@@ -140,7 +140,6 @@ fun DashboardScreen(
     onToggleFamilyShield: (Boolean) -> Unit = {}
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
     var showRebootConfirm by remember { mutableStateOf(false) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }

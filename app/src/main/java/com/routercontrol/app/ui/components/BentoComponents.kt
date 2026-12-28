@@ -298,15 +298,16 @@ fun WifiChannelGraph(
     channelCounts: Map<Int, Int>,
     recommendedChannel: Int,
     modifier: Modifier = Modifier
-        .fillMaxWidth()
-        .height(112.dp)
 ) {
     val p = com.routercontrol.app.ui.theme.LocalCalmPalette.current
     val channels = (1..13).toList()
     val maxCount = (channelCounts.values.maxOrNull() ?: 4).coerceAtLeast(4)
 
     Row(
-        modifier = modifier.padding(top = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(112.dp)
+            .padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom
     ) {

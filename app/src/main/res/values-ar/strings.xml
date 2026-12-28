@@ -330,7 +330,7 @@
     <string name="device_group_resume">تشغيل</string>
     <string name="device_group_pause">إيقاف مؤقت</string>
     <string name="device_list_title">الأجهزة المتصلة (%1$d)</string>
-    <string name="device_scanning">جاري البحث...</string>
+    <string name="device_scanning">جاري البحث…</string>
     <string name="device_empty_filter">لا توجد أجهزة في هذه القائمة حالياً</string>
     <string name="device_pill_timed">باقي %1$s</string>
     <string name="device_pill_paused">متوقف</string>
@@ -833,7 +833,7 @@
     <string name="timeline_empty_date_sub">اختر تاريخاً آخر أو اضغط «الكل» لعرض الأحداث السابقة.</string>
 
     <!-- بحث الأجهزة وأيقونات الأجهزة الذكية الجديدة -->
-    <string name="device_search_placeholder">ابحث بالاسم أو IP أو MAC أو الشركة...</string>
+    <string name="device_search_placeholder">ابحث بالاسم أو IP أو MAC أو الشركة…</string>
     <string name="device_icon_cctv">كاميرا مراقبة</string>
     <string name="device_icon_webcam">كاميرا ويب</string>
     <string name="device_icon_vacuum">مكنسة ذكية</string>
@@ -867,4 +867,14 @@
     <string name="ap_check_spot_stop">إيقاف الاختبار</string>
     <string name="ap_tech_details_toggle">التفاصيل</string>
     <string name="device_network_label">الشبكة: %1$s</string>
+
+    <!-- أنيميشن فحص الأجهزة ولعبة شاشة الريستارت -->
+    <string name="device_scan_banner_title">جاري فحص شبكة الواي فاي…</string>
+    <string name="device_scan_banner_sub">البحث عن الأجهزة المتصلة وتحديث حالتها</string>
+    <string name="reboot_game_title">لعبة الانتظار</string>
+    <string name="reboot_game_score">النقاط %1$d</string>
+    <string name="reboot_game_mode_auto">تلقائي</string>
+    <string name="reboot_game_mode_play">يدوي</string>
+    <string name="reboot_game_tap_hint">اضغط على الشاشة للقفز وجمع العملات!</string>
+    <string name="reboot_game_victory">النت رجع! جولة رائعة!</string>
 </resources>

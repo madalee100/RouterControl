@@ -8,7 +8,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import java.net.Inet4Address
 
 data class DiscoveredGateway(
@@ -45,7 +47,14 @@ class GatewayDiscovery(private val context: Context) {
             ?.gateway?.hostAddress
             ?: deriveGatewayFromLocalIp(localV4)
 
-        val wifiInfo = runCatching { wm.connectionInfo }.getOrNull()
+        val wifiInfo: WifiInfo? = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                (caps?.transportInfo as? WifiInfo) ?: @Suppress("DEPRECATION") wm.connectionInfo
+            } else {
+                @Suppress("DEPRECATION")
+                wm.connectionInfo
+            }
+        }.getOrNull()
         val rawSsid = wifiInfo?.ssid?.trim('"').orEmpty()
         val ssid = if (rawSsid == "<unknown ssid>" || rawSsid.isBlank()) "Wi-Fi Network" else rawSsid
         val bssid = wifiInfo?.bssid.orEmpty()

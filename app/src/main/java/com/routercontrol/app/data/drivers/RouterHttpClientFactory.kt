@@ -12,6 +12,7 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
@@ -65,11 +66,33 @@ object RouterHttpClientFactory {
         return OkHttpClient.Builder()
             .cookieJar(if (useCookieJar) InMemoryCookieJar() else CookieJar.NO_COOKIES)
             .sslSocketFactory(sslContext.socketFactory, trustLocalCerts[0] as X509TrustManager)
-            .hostnameVerifier { _, _ -> true }
+            .hostnameVerifier { hostname, session ->
+                if (isPrivateLanHost(hostname)) {
+                    true
+                } else {
+                    HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)
+                }
+            }
             .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
+    }
+
+    internal fun isPrivateLanHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val clean = host.trim().lowercase()
+        if (clean == "localhost" || clean == "127.0.0.1" || clean.endsWith(".local")) return true
+        val parts = clean.split(".")
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return when (octets[0]) {
+            10 -> true
+            192 -> octets[1] == 168
+            172 -> octets[1] in 16..31
+            else -> false
+        }
     }
 }

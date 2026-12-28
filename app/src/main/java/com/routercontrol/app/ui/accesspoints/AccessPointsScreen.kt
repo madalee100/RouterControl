@@ -740,8 +740,6 @@ private fun CoveragePlacementMap(
     ) {
         val mapW = constraints.maxWidth.toFloat()
         val mapH = constraints.maxHeight.toFloat()
-        val centerX = mapW / 2f
-        val centerY = mapH / 2f
         val maxR = minOf(mapW, mapH) * 0.44f
 
         // Animated waves + 3 coverage zones + dashed link lines to APs

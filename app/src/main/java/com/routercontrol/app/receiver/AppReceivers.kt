@@ -30,9 +30,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
 class ScheduleAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val actionType = intent.getStringExtra("schedule_type").orEmpty()
+        if (actionType.isBlank()) return
         val app = context.applicationContext as? RouterControlApp ?: return
         val repo = app.container.repository
-        val actionType = intent.getStringExtra("schedule_type").orEmpty()
         CoroutineScope(Dispatchers.IO).launch {
             when (actionType) {
                 "AUTO_REBOOT" -> repo.rebootMainRouter()
@@ -44,6 +45,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ALLOWED_BOOT_ACTIONS) return
         // Re-initializes local schedules, timed pause timers, and (ONLY on dedicated HOME_RELAY_HUB devices)
         // restarts the 24/7 SmartHomeRelayService after reboot or APK update.
         // On a Primary Phone (CONTROLLER role), SmartHomeRelayService is NEVER started.
@@ -59,5 +61,13 @@ class BootReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    companion object {
+        private val ALLOWED_BOOT_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED
+        )
     }
 }

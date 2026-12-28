@@ -293,11 +293,6 @@ private fun RouterControlRootScaffold(
 
     val isArabic = androidx.compose.ui.platform.LocalConfiguration.current
         .locales[0].language.startsWith("ar")
-    val isDark = when (themeMode) {
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.DARK -> true
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
 
     val onlineDevices = devices.count { it.isOnline && !it.isBlocked }
     val newDevices = devices.count { !it.isTrusted }

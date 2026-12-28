@@ -1,0 +1,2 @@
+# Public TP-Link firmware XOR obfuscation table constant (NOT a secret or API key)
+3bc342c61c54d60f2f66a9390b0f6a62445afd6a:app/src/main/java/com/routercontrol/app/data/drivers/tplink/TpLinkDriver.kt:generic-api-key:927

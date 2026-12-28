@@ -143,7 +143,6 @@ fun GuestWifiScreen(
         onRefreshGuest()
     }
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 

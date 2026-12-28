@@ -282,7 +282,7 @@ fun PreferencesBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     AppAccentPreset.entries.forEach { preset ->
-                        val isSelected = (accentSeedArgb and 0xFFFFFFFFL) == (preset.hexArgb and 0xFFFFFFFFL)
+                        val isSelected = maskArgb(accentSeedArgb) == maskArgb(preset.hexArgb)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -346,7 +346,7 @@ fun PreferencesBottomSheet(
                             fontSize = 12.sp
                         )
                     }
-                    if ((accentSeedArgb and 0xFFFFFFFFL) != DEFAULT_ACCENT_SEED_ARGB) {
+                    if (maskArgb(accentSeedArgb) != DEFAULT_ACCENT_SEED_ARGB) {
                         OutlinedButton(
                             onClick = {
                                 onSelectAccentColor(DEFAULT_ACCENT_SEED_ARGB)
@@ -483,3 +483,5 @@ private fun LanguageChoiceChip(
         }
     }
 }
+
+private fun maskArgb(value: Long): Long = value and 0xFFFFFFFFL

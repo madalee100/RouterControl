@@ -1660,30 +1660,52 @@ class RouterControlRepository(
                     } else null
 
                     val canonicalBssid = lanDev?.mac?.uppercase()?.takeIf { it.isNotBlank() }
-                        ?: existing?.bssid?.uppercase()?.takeIf { it.isNotBlank() }
+                        ?: existing?.bssid?.uppercase()?.takeIf { it.isNotBlank() && !it.startsWith("AP:") }
                         ?: "AP:${ip.replace('.', ':')}"
 
-                    // Optionally enrich signal/channel from Wi-Fi scan ONLY for this confirmed LAN AP
-                    val macPrefix5 = canonicalBssid.split(":").take(5).joinToString(":")
-                    val matchedScan = scanResults.firstOrNull { sr ->
-                        val srBssid = sr.BSSID?.uppercase().orEmpty()
-                        val srSsid = sr.SSID.orEmpty()
-                        (macPrefix5.length == 14 && srBssid.startsWith(macPrefix5)) ||
-                            (!existing?.ssid.isNullOrBlank() && srSsid.equals(existing?.ssid, ignoreCase = true))
-                    }
+                    // Strictly enrich signal/channel from Wi-Fi scan ONLY by REAL hardware 5-octet MAC prefix
+                    // (NEVER match by stale existing.ssid, which could belong to a neighbor's Wi-Fi!)
+                    val hasRealMac = !canonicalBssid.startsWith("AP:") && canonicalBssid.count { it == ':' } == 5
+                    val macPrefix5 = if (hasRealMac) canonicalBssid.split(":").take(5).joinToString(":") else ""
+                    val matchedScan = if (macPrefix5.length == 14) {
+                        scanResults.firstOrNull { sr ->
+                            sr.BSSID?.uppercase().orEmpty().startsWith(macPrefix5)
+                        }
+                    } else null
 
                     val resolvedVendor = when {
                         resolvedDriver == RouterDriverType.TP_LINK -> "TP-Link"
                         !lanDev?.vendor.isNullOrBlank() && lanDev?.vendor != "Unknown" -> lanDev!!.vendor
-                        !existing?.vendor.isNullOrBlank() -> existing!!.vendor
+                        !existing?.vendor.isNullOrBlank() && !existing!!.vendor.equals("Unknown", true) -> existing.vendor
                         else -> resolvedDriver.name
                     }
 
-                    val resolvedName = existing?.name?.takeIf {
-                        it.isNotBlank() && !it.startsWith("Access Point (")
-                    } ?: probedModel
-                        ?: lanDev?.displayLabel?.takeIf { it.isNotBlank() }
+                    // Drop stale neighbor SSIDs previously stored as `existing.name` before LAN-only discovery
+                    val existingNameLooksStaleNeighbor = existing != null &&
+                        existing.name.isNotBlank() &&
+                        existing.name.equals(existing.ssid, ignoreCase = true) &&
+                        matchedScan == null
+
+                    val lanHostLabel = lanDev?.customName?.takeIf { it.isNotBlank() }
+                        ?: lanDev?.hostname?.takeIf {
+                            it.isNotBlank() &&
+                                !it.equals("Unknown", true) &&
+                                !it.startsWith("192.168.") &&
+                                !it.startsWith("10.")
+                        }
+
+                    val resolvedName = probedModel
+                        ?: lanHostLabel
+                        ?: existing?.name?.takeIf {
+                            it.isNotBlank() &&
+                                !existingNameLooksStaleNeighbor &&
+                                !it.startsWith("Access Point (")
+                        }
+                        ?: matchedScan?.SSID?.takeIf { it.isNotBlank() }
                         ?: "$resolvedVendor ($ip)"
+
+                    val resolvedSsid = matchedScan?.SSID?.takeIf { it.isNotBlank() }
+                        ?: if (existingNameLooksStaleNeighbor) "" else existing?.ssid.orEmpty()
 
                     val node = AccessPointNode(
                         id = existing?.id ?: 0,
@@ -1693,9 +1715,7 @@ class RouterControlRepository(
                         ipAddress = ip,
                         vendor = resolvedVendor,
                         driverType = resolvedDriver,
-                        ssid = matchedScan?.SSID?.takeIf { it.isNotBlank() }
-                            ?: existing?.ssid?.takeIf { it.isNotBlank() }
-                            ?: gw.ssid,
+                        ssid = resolvedSsid,
                         band = matchedScan?.let { if (it.frequency >= 5000) "5 GHz" else "2.4 GHz" }
                             ?: lanDev?.baseBandLabel
                             ?: existing?.band

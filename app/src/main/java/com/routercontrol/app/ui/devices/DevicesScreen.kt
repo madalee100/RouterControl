@@ -4,6 +4,10 @@
 package com.routercontrol.app.ui.devices
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +15,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +38,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
@@ -505,14 +515,13 @@ fun DevicesScreen(
                         }
                     }
                 }
-                AnimatedVisibility(visible = isScanning) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = p.sage,
-                        trackColor = p.sageSoft
+                AnimatedVisibility(
+                    visible = isScanning,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    DeviceScanAnimationBanner(
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                 }
             }
@@ -1567,5 +1576,128 @@ private fun DeviceStatPillCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/** Smooth animated scanning banner shown while actively scanning devices on the LAN. */
+@Composable
+private fun DeviceScanAnimationBanner(modifier: Modifier = Modifier) {
+    val p = calm()
+    val transition = rememberInfiniteTransition(label = "deviceLanScanAnim")
+    val wave1 by transition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scanWave1"
+    )
+    val wave2 by transition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, delayMillis = 750, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scanWave2"
+    )
+    val sweepAngle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scanSweep"
+    )
+
+    CalmCard(
+        modifier = modifier.fillMaxWidth(),
+        borderColor = p.green.border,
+        background = p.sageSoft.copy(alpha = 0.72f),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(52.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val maxR = size.minDimension / 2f - 2.dp.toPx()
+
+                    // Expanding signal rings
+                    listOf(wave1, wave2).forEach { progress ->
+                        val alpha = (1f - progress).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = p.sage.copy(alpha = alpha * 0.55f),
+                            radius = maxR * progress,
+                            center = c,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+
+                    // Rotating sweep arc
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            0f to Color.Transparent,
+                            0.65f to p.sage.copy(alpha = 0.15f),
+                            1f to p.sageDeep
+                        ),
+                        startAngle = sweepAngle,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Orbiting discovered-node dot
+                    val rad = Math.toRadians(sweepAngle.toDouble())
+                    val dotPt = Offset(
+                        x = c.x + (maxR * 0.72f * kotlin.math.cos(rad)).toFloat(),
+                        y = c.y + (maxR * 0.72f * kotlin.math.sin(rad)).toFloat()
+                    )
+                    drawCircle(color = p.sageDeep, radius = 3.5.dp.toPx(), center = dotPt)
+                }
+                Icon(
+                    imageVector = Lucide.Wifi,
+                    contentDescription = null,
+                    tint = p.sageDeep,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.device_scan_banner_title),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.sageText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(R.string.device_scan_banner_sub),
+                    fontSize = 11.5.sp,
+                    color = p.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = p.sageDeep,
+                    trackColor = p.card
+                )
+            }
+        }
     }
 }

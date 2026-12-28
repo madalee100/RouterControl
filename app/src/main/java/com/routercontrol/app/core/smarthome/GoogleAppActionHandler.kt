@@ -7,14 +7,14 @@ import android.net.Uri
 import com.routercontrol.app.domain.model.SmartModeType
 
 sealed class VoiceAppAction {
-    data object RebootMainRouter : VoiceAppAction()
+    object RebootMainRouter : VoiceAppAction()
     data class RebootAccessPoint(val apQuery: String) : VoiceAppAction()
     data class ToggleAccessPointWifi(val apQuery: String, val enabled: Boolean) : VoiceAppAction()
     data class ActivateSmartMode(val mode: SmartModeType) : VoiceAppAction()
     data class StartGuestWifi(val minutes: Int) : VoiceAppAction()
     data class ToggleFamilyShield(val enabled: Boolean) : VoiceAppAction()
-    data object OpenAccessPoints : VoiceAppAction()
-    data object OpenDashboard : VoiceAppAction()
+    object OpenAccessPoints : VoiceAppAction()
+    object OpenDashboard : VoiceAppAction()
 }
 
 /**

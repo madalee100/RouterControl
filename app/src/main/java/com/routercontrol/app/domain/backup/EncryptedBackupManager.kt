@@ -35,11 +35,12 @@ data class RouterBackupPayload(
  */
 class EncryptedBackupManager {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
+    private val secureRandom = SecureRandom()
 
     fun encryptBackup(payload: RouterBackupPayload, passphrase: String): String {
         require(passphrase.length >= 6) { "Backup passphrase must be at least 6 characters" }
         val plainBytes = json.encodeToString(payload).toByteArray(StandardCharsets.UTF_8)
-        val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
+        val salt = ByteArray(16).apply { secureRandom.nextBytes(this) }
         val key = deriveKey(passphrase, salt)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)

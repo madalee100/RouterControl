@@ -359,8 +359,12 @@ fun RouterAdminWebViewScreen(
                                 settings.displayZoomControls = false
                                 settings.useWideViewPort = true
                                 settings.loadWithOverviewMode = true
+                                settings.allowContentAccess = false
+                                settings.allowFileAccess = false
                                 @Suppress("DEPRECATION")
-                                settings.saveFormData = false
+                                settings.allowFileAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
+                                settings.allowUniversalAccessFromFileURLs = false
 
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
