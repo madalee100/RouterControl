@@ -67,14 +67,12 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Gauge
-import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lightbulb
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Shield
-import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wifi
 import com.composables.icons.lucide.X
@@ -182,7 +180,6 @@ fun DashboardScreen(
     val pingValue = if (bandwidth.pingMs > 0) bandwidth.pingMs.toString() else "--"
 
     val leftGb = (quota.monthlyCapGb - quota.consumedGb).coerceAtLeast(0.0)
-    val recentEvents = remember(timeline) { timeline.sortedByDescending { it.timestampMillis }.take(2) }
 
     Column(
         modifier = Modifier
@@ -516,47 +513,57 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Four Equal-Size Quick Actions
+        // 2. Four Equal-Size Quick Actions (2x2 balanced grid — zero text clipping)
         CalmStaggeredEntrance(index = 1) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Lucide.Ban,
-                    tone = p.green,
-                    title = stringResource(R.string.home_action_pause_device),
-                    subtitle = stringResource(R.string.home_action_pause_sub),
-                    onClick = onOpenDevices
-                )
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Lucide.Wifi,
-                    tone = p.blue,
-                    title = stringResource(R.string.home_action_guest),
-                    subtitle = if (guestWifi.isEnabled) stringResource(R.string.home_action_guest_on)
-                    else stringResource(R.string.home_action_guest_off),
-                    onClick = onOpenGuestWifi,
-                    highlighted = guestWifi.isEnabled
-                )
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    icon = activeSpec.icon,
-                    tone = activeTone,
-                    title = stringResource(R.string.home_action_moods),
-                    subtitle = moodName,
-                    onClick = onOpenMoods,
-                    highlighted = smartMode.activeMode != SmartModeType.NORMAL
-                )
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Lucide.Power,
-                    tone = p.sand,
-                    title = stringResource(R.string.home_action_restart),
-                    subtitle = stringResource(R.string.home_action_restart_sub),
-                    onClick = { showRebootConfirm = true }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickActionTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Lucide.Ban,
+                        tone = p.green,
+                        title = stringResource(R.string.home_action_pause_device),
+                        subtitle = stringResource(R.string.home_action_pause_sub),
+                        onClick = onOpenDevices
+                    )
+                    QuickActionTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Lucide.Wifi,
+                        tone = p.blue,
+                        title = stringResource(R.string.home_action_guest),
+                        subtitle = if (guestWifi.isEnabled) stringResource(R.string.home_action_guest_on)
+                        else stringResource(R.string.home_action_guest_off),
+                        onClick = onOpenGuestWifi,
+                        highlighted = guestWifi.isEnabled
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickActionTile(
+                        modifier = Modifier.weight(1f),
+                        icon = activeSpec.icon,
+                        tone = activeTone,
+                        title = stringResource(R.string.home_action_moods),
+                        subtitle = moodName,
+                        onClick = onOpenMoods,
+                        highlighted = smartMode.activeMode != SmartModeType.NORMAL
+                    )
+                    QuickActionTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Lucide.Power,
+                        tone = p.sand,
+                        title = stringResource(R.string.home_action_restart),
+                        subtitle = stringResource(R.string.home_action_restart_sub),
+                        onClick = { showRebootConfirm = true }
+                    )
+                }
             }
         }
 
@@ -576,107 +583,48 @@ fun DashboardScreen(
             )
         }
 
-        // 4. Quick Controls Row: Family Shield + Security Check (no duplicate Guest Wi-Fi card!)
+        // 4. Family Shield Quick Control (Security Check removed — Hero score ring covers it)
         CalmStaggeredEntrance(index = 3) {
-            Row(
+            CalmCard(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                onClick = onOpenProtection,
+                borderColor = if (adultShield.isEnabled) p.green.border else p.border,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                CalmCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenProtection,
-                    borderColor = if (adultShield.isEnabled) p.green.border else p.border,
-                    contentPadding = PaddingValues(13.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CalmIconBox(
-                            icon = Lucide.Shield,
-                            tone = p.green,
-                            size = 36.dp,
-                            corner = 12.dp,
-                            iconSize = 19.dp
+                    CalmIconBox(
+                        icon = Lucide.Shield,
+                        tone = p.green,
+                        size = 42.dp,
+                        corner = 14.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.home_card_family_shield),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Switch(
-                            checked = adultShield.isEnabled,
-                            onCheckedChange = onToggleFamilyShield,
-                            colors = calmSwitchColors()
+                        Text(
+                            text = stringResource(
+                                if (adultShield.isEnabled) R.string.home_card_active else R.string.home_card_off
+                            ),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (adultShield.isEnabled) p.sageText else p.muted
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.home_card_family_shield),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(
-                            if (adultShield.isEnabled) R.string.home_card_active else R.string.home_card_off
-                        ),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (adultShield.isEnabled) p.sageText else p.muted
-                    )
-                }
-
-                val auditTone = when {
-                    !hasAudit -> p.blue
-                    issuesCount > 0 -> p.orange
-                    else -> p.green
-                }
-                CalmCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenProtection,
-                    borderColor = if (issuesCount > 0) p.orange.border else p.border,
-                    contentPadding = PaddingValues(13.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CalmIconBox(
-                            icon = Lucide.ShieldCheck,
-                            tone = auditTone,
-                            size = 36.dp,
-                            corner = 12.dp,
-                            iconSize = 19.dp
-                        )
-                        CalmPill(
-                            text = when {
-                                !hasAudit -> stringResource(R.string.protection_badge_unscanned)
-                                issuesCount > 0 -> stringResource(R.string.home_card_issues_count, issuesCount)
-                                else -> stringResource(R.string.protection_ok)
-                            },
-                            tone = auditTone
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.home_card_security_check),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = when {
-                            !hasAudit -> stringResource(R.string.home_card_security_tap_scan)
-                            issuesCount > 0 -> stringResource(R.string.home_card_security_tap_fix)
-                            else -> stringResource(R.string.home_card_security_all_good)
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = auditTone.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Switch(
+                        checked = adultShield.isEnabled,
+                        onCheckedChange = onToggleFamilyShield,
+                        colors = calmSwitchColors()
                     )
                 }
             }
@@ -746,13 +694,6 @@ fun DashboardScreen(
                     tipBody = stringResource(R.string.home_tip_issues_body)
                     tipAction = onOpenProtection
                 }
-                newCount > 0 -> {
-                    tipIcon = Lucide.Lightbulb
-                    tipTone = p.orange
-                    tipTitle = stringResource(R.string.home_tip_new_dev_title, newCount)
-                    tipBody = stringResource(R.string.home_tip_new_dev_body)
-                    tipAction = onOpenDevices
-                }
                 accessPointCount == 0 -> {
                     tipIcon = Lucide.Router
                     tipTone = p.blue
@@ -811,79 +752,7 @@ fun DashboardScreen(
             }
         }
 
-        // 7. Recent Activity Preview
-        if (recentEvents.isNotEmpty()) {
-            CalmStaggeredEntrance(index = 6) {
-                CalmCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CalmIconBox(
-                                icon = Lucide.History,
-                                tone = p.sand,
-                                size = 32.dp,
-                                corner = 10.dp,
-                                iconSize = 16.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.home_recent_activity),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.text
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.home_see_all),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.sageText,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenTimeline)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
-                    }
-                    recentEvents.forEachIndexed { idx, ev ->
-                        if (idx > 0) HorizontalDivider(color = p.border)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val dotCol = when (ev.severity) {
-                                AuditSeverity.CRITICAL -> p.danger.text
-                                AuditSeverity.WARNING -> p.orange.text
-                                AuditSeverity.PASS -> p.sage
-                                else -> p.blue.text
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(dotCol)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isArabic) ev.titleAr else ev.titleEn,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(92.dp))
+        Spacer(modifier = Modifier.height(96.dp))
     }
 
     if (showRebootConfirm) {
@@ -995,10 +864,10 @@ private fun QuickActionTile(
     }
     val interactionSource = remember { MutableInteractionSource() }
 
-    Column(
+    Row(
         modifier = modifier
-            .calmPressScale(interactionSource, targetScale = 0.95f)
-            .defaultMinSize(minHeight = 112.dp)
+            .calmPressScale(interactionSource, targetScale = 0.96f)
+            .height(84.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, borderColor, shape)
@@ -1007,37 +876,41 @@ private fun QuickActionTile(
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 5.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         CalmIconBox(
             icon = icon,
             tone = tone,
-            size = 40.dp,
+            size = 42.dp,
             corner = 14.dp,
             iconSize = 20.dp
         )
-        Text(
-            text = title,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = subtitle,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) tone.text else p.muted,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (highlighted) tone.text else p.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

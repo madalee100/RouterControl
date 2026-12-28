@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Bot
+import com.composables.icons.lucide.CalendarDays
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Copy
@@ -61,6 +62,9 @@ import com.composables.icons.lucide.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +75,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,7 +104,6 @@ import androidx.compose.ui.unit.sp
 import com.routercontrol.app.R
 import com.routercontrol.app.core.smarthome.GoogleHomeShortcutPublisher
 import com.routercontrol.app.core.smarthome.VirtualSmartSwitch
-import com.routercontrol.app.domain.guest.GuestPasswordStrength
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.ClientDevice
@@ -116,8 +121,10 @@ import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmSwitchColors
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun GuestWifiScreen(
@@ -448,18 +455,6 @@ fun GuestWifiScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Turn Off button — ONLY rendered when Guest Wi-Fi is active
-                CalmSoftButton(
-                    text = stringResource(R.string.guest_disable),
-                    tone = p.danger,
-                    icon = Lucide.Power,
-                    enabled = !isUpdating,
-                    onClick = { if (!isUpdating) onDisableGuest() },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
 
@@ -547,36 +542,20 @@ fun GuestWifiScreen(
                 enabled = !isUpdating
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Password Strength Pill + 1-Tap Complex Password Generator
-            val strength = remember(password) { guestManager.evaluatePasswordStrength(password) }
-            val (strengthLabelRes, strengthTone) = when (strength) {
-                GuestPasswordStrength.STRONG -> R.string.guest_password_strength_strong to p.green
-                GuestPasswordStrength.MEDIUM -> R.string.guest_password_strength_medium to p.orange
-                GuestPasswordStrength.WEAK -> R.string.guest_password_strength_weak to p.danger
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CalmPill(
-                    text = stringResource(strengthLabelRes),
-                    tone = strengthTone
-                )
-                CalmSoftButton(
-                    text = stringResource(R.string.guest_generate_password),
-                    tone = p.green,
-                    icon = Lucide.RefreshCw,
-                    enabled = !isUpdating,
-                    onClick = {
-                        password = guestManager.generateStrongPassword()
-                        showInputPassword = true
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            // 1-Tap Password Generator (clean full-width button, no redundant "Strong" badge)
+            CalmSoftButton(
+                text = stringResource(R.string.guest_generate_password),
+                tone = p.green,
+                icon = Lucide.RefreshCw,
+                enabled = !isUpdating,
+                onClick = {
+                    password = guestManager.generateStrongPassword()
+                    showInputPassword = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -622,49 +601,50 @@ fun GuestWifiScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            val canSubmit = !isUpdating && !passwordTooShort && (!guestState.isEnabled || hasUnsavedChanges)
-            Button(
-                onClick = { onStartGuest(cleanSsid, cleanPassword, isolation) },
-                enabled = canSubmit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = p.sageDeep,
-                    contentColor = Color.White,
-                    disabledContainerColor = p.cardSoft,
-                    disabledContentColor = p.muted
-                )
+            // Show Save & Apply ONLY when the user has unsaved edits (single ON/OFF switch lives in hero card)
+            AnimatedVisibility(
+                visible = hasUnsavedChanges && guestState.isEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
             ) {
-                if (isUpdating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                } else {
-                    Icon(
-                        imageVector = if (guestState.isEnabled) Lucide.Check else Lucide.Wifi,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(
-                    text = stringResource(
-                        when {
-                            !guestState.isEnabled -> R.string.guest_enable
-                            hasUnsavedChanges -> R.string.guest_update_settings
-                            else -> R.string.guest_saved_no_changes
+                Column {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = { onStartGuest(cleanSsid, cleanPassword, isolation) },
+                        enabled = !isUpdating && !passwordTooShort,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = p.sageDeep,
+                            contentColor = Color.White,
+                            disabledContainerColor = p.cardSoft,
+                            disabledContentColor = p.muted
+                        )
+                    ) {
+                        if (isUpdating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(
+                                imageVector = Lucide.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
-                    ),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                        Text(
+                            text = stringResource(R.string.guest_update_settings),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
         }
 
@@ -1030,6 +1010,44 @@ private fun ScheduleHourStepper(
     }
 }
 
+private enum class TimelineDateFilter {
+    TODAY,
+    YESTERDAY,
+    LAST_7_DAYS,
+    CUSTOM_DATE,
+    ALL
+}
+
+private fun startOfLocalDayMillis(epochMillis: Long, dayOffset: Int = 0): Long {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = epochMillis
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    if (dayOffset != 0) cal.add(Calendar.DAY_OF_YEAR, dayOffset)
+    return cal.timeInMillis
+}
+
+private fun utcPickerMillisToLocalDayBounds(utcMillis: Long): Pair<Long, Long> {
+    val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+    val localStart = Calendar.getInstance().apply {
+        set(
+            utcCal.get(Calendar.YEAR),
+            utcCal.get(Calendar.MONTH),
+            utcCal.get(Calendar.DAY_OF_MONTH),
+            0,
+            0,
+            0
+        )
+        set(Calendar.MILLISECOND, 0)
+    }
+    val startMs = localStart.timeInMillis
+    localStart.add(Calendar.DAY_OF_YEAR, 1)
+    return startMs to localStart.timeInMillis
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimelineScreen(
     events: List<TimelineEvent>,
@@ -1038,7 +1056,46 @@ fun TimelineScreen(
     val p = calm()
     val isArabic = Locale.getDefault().language.startsWith("ar")
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
-    val fmt = remember(locale) { SimpleDateFormat("MMM dd, HH:mm:ss", locale) }
+    val fullFmt = remember(locale) { SimpleDateFormat("MMM dd, HH:mm:ss", locale) }
+    val timeOnlyFmt = remember(locale) { SimpleDateFormat("HH:mm:ss", locale) }
+    val dayLabelFmt = remember(locale) { SimpleDateFormat("MMM dd, yyyy", locale) }
+
+    var selectedFilter by remember { mutableStateOf(TimelineDateFilter.TODAY) }
+    var customDateUtcMillis by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val nowMillis = remember(events.size) { System.currentTimeMillis() }
+    val todayStart = remember(nowMillis) { startOfLocalDayMillis(nowMillis, 0) }
+    val tomorrowStart = remember(nowMillis) { startOfLocalDayMillis(nowMillis, 1) }
+    val yesterdayStart = remember(nowMillis) { startOfLocalDayMillis(nowMillis, -1) }
+    val last7Start = remember(nowMillis) { startOfLocalDayMillis(nowMillis, -6) }
+
+    val sortedEvents = remember(events) { events.sortedByDescending { it.timestampMillis } }
+    val todayCount = remember(sortedEvents, todayStart, tomorrowStart) {
+        sortedEvents.count { it.timestampMillis in todayStart until tomorrowStart }
+    }
+    val filteredEvents = remember(sortedEvents, selectedFilter, customDateUtcMillis, todayStart, tomorrowStart, yesterdayStart, last7Start) {
+        when (selectedFilter) {
+            TimelineDateFilter.TODAY -> sortedEvents.filter { it.timestampMillis in todayStart until tomorrowStart }
+            TimelineDateFilter.YESTERDAY -> sortedEvents.filter { it.timestampMillis in yesterdayStart until todayStart }
+            TimelineDateFilter.LAST_7_DAYS -> sortedEvents.filter { it.timestampMillis >= last7Start }
+            TimelineDateFilter.CUSTOM_DATE -> {
+                val utc = customDateUtcMillis
+                if (utc == null) {
+                    sortedEvents
+                } else {
+                    val (startMs, endMs) = utcPickerMillisToLocalDayBounds(utc)
+                    sortedEvents.filter { it.timestampMillis in startMs until endMs }
+                }
+            }
+            TimelineDateFilter.ALL -> sortedEvents
+        }
+    }
+
+    val customDateChipText = customDateUtcMillis?.let { utc ->
+        val (localStart, _) = utcPickerMillisToLocalDayBounds(utc)
+        dayLabelFmt.format(Date(localStart))
+    } ?: stringResource(R.string.timeline_filter_pick_date)
 
     LazyColumn(
         modifier = Modifier
@@ -1046,17 +1103,99 @@ fun TimelineScreen(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (events.isEmpty()) {
+        // Date Filter Strip (Default: Today)
+        item(key = "timeline_date_filters") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmChip(
+                        text = if (todayCount > 0) {
+                            "${stringResource(R.string.timeline_filter_today)} ($todayCount)"
+                        } else {
+                            stringResource(R.string.timeline_filter_today)
+                        },
+                        selected = selectedFilter == TimelineDateFilter.TODAY,
+                        onClick = { selectedFilter = TimelineDateFilter.TODAY },
+                        tone = p.green
+                    )
+                    CalmChip(
+                        text = stringResource(R.string.timeline_filter_yesterday),
+                        selected = selectedFilter == TimelineDateFilter.YESTERDAY,
+                        onClick = { selectedFilter = TimelineDateFilter.YESTERDAY },
+                        tone = p.blue
+                    )
+                    CalmChip(
+                        text = stringResource(R.string.timeline_filter_7d),
+                        selected = selectedFilter == TimelineDateFilter.LAST_7_DAYS,
+                        onClick = { selectedFilter = TimelineDateFilter.LAST_7_DAYS },
+                        tone = p.blue
+                    )
+                    CalmChip(
+                        text = customDateChipText,
+                        selected = selectedFilter == TimelineDateFilter.CUSTOM_DATE,
+                        leadingIcon = Lucide.CalendarDays,
+                        onClick = { showDatePicker = true },
+                        tone = p.purple
+                    )
+                    CalmChip(
+                        text = stringResource(R.string.timeline_filter_all),
+                        selected = selectedFilter == TimelineDateFilter.ALL,
+                        onClick = { selectedFilter = TimelineDateFilter.ALL },
+                        tone = p.sand
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeLabel = when (selectedFilter) {
+                        TimelineDateFilter.TODAY -> stringResource(R.string.timeline_showing_today)
+                        TimelineDateFilter.YESTERDAY -> stringResource(R.string.timeline_filter_yesterday)
+                        TimelineDateFilter.LAST_7_DAYS -> stringResource(R.string.timeline_filter_7d)
+                        TimelineDateFilter.CUSTOM_DATE -> customDateChipText
+                        TimelineDateFilter.ALL -> stringResource(R.string.timeline_filter_all)
+                    }
+                    Text(
+                        text = activeLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted
+                    )
+                    CalmPill(
+                        text = stringResource(R.string.timeline_events_count, filteredEvents.size),
+                        tone = if (filteredEvents.isNotEmpty()) p.green else p.sand
+                    )
+                }
+            }
+        }
+
+        if (filteredEvents.isEmpty()) {
             item(key = "empty_timeline") {
+                val hasOlderEvents = sortedEvents.isNotEmpty() && selectedFilter != TimelineDateFilter.ALL
                 com.routercontrol.app.ui.components.CalmEmptyState(
                     icon = Lucide.History,
-                    title = stringResource(R.string.timeline_empty_title),
-                    subtitle = stringResource(R.string.timeline_empty_sub),
-                    tone = p.sand
+                    title = stringResource(
+                        if (hasOlderEvents) R.string.timeline_empty_date_title else R.string.timeline_empty_title
+                    ),
+                    subtitle = stringResource(
+                        if (hasOlderEvents) R.string.timeline_empty_date_sub else R.string.timeline_empty_sub
+                    ),
+                    tone = p.sand,
+                    actionLabel = if (hasOlderEvents) stringResource(R.string.timeline_filter_all) else null,
+                    onAction = if (hasOlderEvents) ({ selectedFilter = TimelineDateFilter.ALL }) else null
                 )
             }
         } else {
-            items(events, key = { it.id }) { ev ->
+            items(filteredEvents, key = { it.id }) { ev ->
                 val tone = when (ev.severity) {
                     AuditSeverity.CRITICAL -> p.danger
                     AuditSeverity.WARNING -> p.orange
@@ -1090,8 +1229,13 @@ fun TimelineScreen(
                         color = p.muted
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val formattedTime = if (selectedFilter == TimelineDateFilter.TODAY) {
+                        timeOnlyFmt.format(Date(ev.timestampMillis))
+                    } else {
+                        fullFmt.format(Date(ev.timestampMillis))
+                    }
                     CalmLtrText(
-                        text = fmt.format(Date(ev.timestampMillis)),
+                        text = formattedTime,
                         style = TextStyle(fontSize = 11.sp),
                         color = p.faint
                     )
@@ -1100,5 +1244,33 @@ fun TimelineScreen(
         }
 
         item { Spacer(modifier = Modifier.height(28.dp)) }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = customDateUtcMillis ?: System.currentTimeMillis()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = pickerState.selectedDateMillis
+                    if (picked != null) {
+                        customDateUtcMillis = picked
+                        selectedFilter = TimelineDateFilter.CUSTOM_DATE
+                    }
+                    showDatePicker = false
+                }) {
+                    Text(stringResource(R.string.confirm), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
     }
 }
