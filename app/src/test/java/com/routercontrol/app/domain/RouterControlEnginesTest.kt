@@ -1159,4 +1159,35 @@ class RouterControlEnginesTest {
         assertEquals(GuestPasswordStrength.MEDIUM, guestMgr.evaluatePasswordStrength("Guest1234"))
         assertEquals(GuestPasswordStrength.STRONG, guestMgr.evaluatePasswordStrength("Guest#2027!Ab"))
     }
+
+    @Test
+    fun huaweiOntMergeWlanRadios_includesGuestSsidFromWlanListWhenWlanBasicIsPartial() {
+        val partialWlanBasicHtml = """
+            <script>
+            var WlanArr = new Array(
+                new stWlan("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","1","WE_Main","1","32","1","11i","","","","","","","AESEncryption","PSKAuthentication","","","3600","","","","","InternetGatewayDevice.LANDevice.1.WiFi.Radio.1"),
+                null
+            );
+            var wpaPskKey = new Array(
+                new stPreSharedKey("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1","MainPass123",""),
+                null
+            );
+            </script>
+        """.trimIndent()
+        val wlanListHtml = """
+            var WlanList = new Array(
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","WE_Main","1"),
+                new stWlanInfo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.2","ath1","Home_Guest","1"),
+                null
+            );
+        """.trimIndent()
+
+        val merged = WeHuaweiDriver.mergeOntWlanRadios(partialWlanBasicHtml, wlanListHtml)
+        assertEquals(2, merged.size)
+        assertEquals("MainPass123", merged.first { it.index == 1 }.password)
+        val guest = merged.first { it.index == 2 }
+        assertEquals("Home_Guest", guest.ssid)
+        assertTrue(guest.enabled)
+        assertEquals("2.4G", guest.band)
+    }
 }

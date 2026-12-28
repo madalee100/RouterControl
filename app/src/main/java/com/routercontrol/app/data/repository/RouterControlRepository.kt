@@ -844,19 +844,16 @@ class RouterControlRepository(
         val config = driver.getRouterConfig(creds)
         _routerConfig.value = config
 
-        // Sync actual Guest Wi-Fi ON/OFF status from router so Turn Off / QR always matches live router state
-        runCatching {
-            driver.getGuestWifiStatus(creds)?.let { live ->
-                val cur = _guestWifi.value
-                val synced = cur.copy(
-                    isEnabled = live.enabled,
-                    ssid = live.ssid.ifBlank { cur.ssid },
-                    password = live.password.ifBlank { cur.password },
-                    expiresAtMillis = if (live.enabled) cur.expiresAtMillis else 0L
-                )
-                if (synced != cur) {
-                    _guestWifi.value = synced
-                    persistGuestWifiState(synced)
+        // Sync actual Guest Wi-Fi ON/OFF status from Cloud Relay Hub (paired Controller) or live router
+        val syncedViaBridge = if (isPairedController()) {
+            runCatching { syncGuestWifiFromCloudBridge(queryLive = false) }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (!syncedViaBridge) {
+            runCatching {
+                driver.getGuestWifiStatus(creds)?.let { live ->
+                    applyLiveGuestStatus(live.enabled, live.ssid, live.password)
                 }
             }
         }
@@ -2090,23 +2087,92 @@ class RouterControlRepository(
     // =========================================================================
     // Guest Wi-Fi (Turn ON / Turn OFF + Client Isolation + QR)
     // =========================================================================
+    private fun isPairedController(): Boolean {
+        val st = _smartHomeState.value
+        return st.isPaired && st.deviceRole == SmartHomeDeviceRole.CONTROLLER
+    }
+
+    private suspend fun applyLiveGuestStatus(enabled: Boolean, ssid: String = "", password: String = "") {
+        val cur = _guestWifi.value
+        val synced = cur.copy(
+            isEnabled = enabled,
+            ssid = ssid.ifBlank { cur.ssid },
+            password = password.ifBlank { cur.password },
+            expiresAtMillis = if (enabled) cur.expiresAtMillis else 0L
+        )
+        if (synced != cur) {
+            _guestWifi.value = synced
+            persistGuestWifiState(synced)
+        }
+    }
+
+    private suspend fun applyCloudSnapshotToLocalState(snapshot: RouterLiveStateSnapshot?) {
+        if (snapshot == null || snapshot.updatedAtMs <= 0L) return
+        applyLiveGuestStatus(
+            enabled = snapshot.guestWifiEnabled,
+            ssid = snapshot.guestSsid
+        )
+    }
+
+    private suspend fun syncGuestWifiFromCloudBridge(queryLive: Boolean): Boolean {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!isPairedController() || token.isBlank() || st.bridgeUrl.isBlank() || st.homeId.isBlank()) {
+            return false
+        }
+        val listResp = smartHomeBridgeClient.listRelays(st.bridgeUrl, st.homeId, token).getOrNull() ?: return false
+        _smartHomeState.value = _smartHomeState.value.copy(
+            registeredRelays = listResp.relays,
+            googleLinked = listResp.googleLinked,
+            alexaLinked = listResp.alexaLinked
+        )
+        applyCloudSnapshotToLocalState(listResp.lastState)
+        val hasOnlineHub = listResp.relays.any {
+            it.role == SmartHomeDeviceRole.HOME_RELAY_HUB.name && it.isOnline
+        }
+        if (!queryLive) {
+            return hasOnlineHub && (listResp.lastState?.updatedAtMs ?: 0L) > 0L
+        }
+        if (!hasOnlineHub) return false
+        val cmd = CloudRelayCommand(
+            commandId = "sync_${UUID.randomUUID().toString().take(8)}",
+            source = "controller",
+            action = "QUERY"
+        )
+        val queryRes = smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd).getOrNull()
+        if (queryRes?.ok == true && queryRes.state != null) {
+            applyCloudSnapshotToLocalState(queryRes.state)
+            return true
+        }
+        return false
+    }
+
+    private suspend fun sendGuestWifiViaActiveRelay(enabled: Boolean): CloudRelayCommandResult? {
+        val st = _smartHomeState.value
+        val token = getDecryptedSmartHomeDeviceToken()
+        if (!isPairedController() || token.isBlank() || st.bridgeUrl.isBlank() || st.homeId.isBlank()) {
+            return null
+        }
+        val cmd = CloudRelayCommand(
+            commandId = "guest_${UUID.randomUUID().toString().take(8)}",
+            source = "controller",
+            action = "SET_GUEST_WIFI",
+            enabled = enabled
+        )
+        return smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd).getOrNull()
+    }
+
     suspend fun syncGuestWifiFromRouter() {
+        if (isPairedController()) {
+            val syncedViaHub = runCatching { syncGuestWifiFromCloudBridge(queryLive = true) }.getOrDefault(false)
+            if (syncedViaHub) return
+        }
         runCatching {
             val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
             if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) return
             val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
             driver.getGuestWifiStatus(creds)?.let { live ->
-                val cur = _guestWifi.value
-                val synced = cur.copy(
-                    isEnabled = live.enabled,
-                    ssid = live.ssid.ifBlank { cur.ssid },
-                    password = live.password.ifBlank { cur.password },
-                    expiresAtMillis = if (live.enabled) cur.expiresAtMillis else 0L
-                )
-                if (synced != cur) {
-                    _guestWifi.value = synced
-                    persistGuestWifiState(synced)
-                }
+                applyLiveGuestStatus(live.enabled, live.ssid, live.password)
             }
         }
     }
@@ -2191,6 +2257,31 @@ class RouterControlRepository(
         _isTogglingGuestWifi.value = true
         try {
             val stopped = guestWifiManager.stopSession(_guestWifi.value)
+            if (isPairedController()) {
+                val relayRes = sendGuestWifiViaActiveRelay(enabled = false)
+                if (relayRes != null) {
+                    if (relayRes.ok) {
+                        val confirmedSsid = relayRes.state?.guestSsid?.ifBlank { stopped.ssid } ?: stopped.ssid
+                        val syncedOff = stopped.copy(ssid = confirmedSsid, isEnabled = false, expiresAtMillis = 0L)
+                        _guestWifi.value = syncedOff
+                        persistGuestWifiState(syncedOff)
+                        logEvent(
+                            category = "Guest Wi-Fi",
+                            titleEn = "Guest Wi-Fi Turned Off",
+                            titleAr = "تم إغلاق شبكة الضيوف",
+                            detailEn = "Guest Wi-Fi '${syncedOff.ssid}' turned off via Home Relay Hub.",
+                            detailAr = "تم إغلاق شبكة الضيوف '${syncedOff.ssid}' عبر جهاز الربط المنزلي.",
+                            severity = AuditSeverity.INFO
+                        )
+                        postBanner(relayRes.message.ifBlank { "Guest Wi-Fi turned OFF" })
+                        return
+                    }
+                    if (relayRes.errorCode != "deviceOffline") {
+                        postBanner(relayRes.message.ifBlank { "Guest Wi-Fi update failed" })
+                        return
+                    }
+                }
+            }
             val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
             val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
             if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
@@ -3146,6 +3237,9 @@ class RouterControlRepository(
                     alexaLinked = resp.alexaLinked,
                     isRefreshingRelays = false
                 )
+                if (isPairedController()) {
+                    applyCloudSnapshotToLocalState(resp.lastState)
+                }
             }
             .onFailure {
                 _smartHomeState.value = _smartHomeState.value.copy(isRefreshingRelays = false)
@@ -3272,6 +3366,9 @@ class RouterControlRepository(
         )
         return smartHomeBridgeClient.sendControllerCommand(st.bridgeUrl, st.homeId, token, cmd)
             .onSuccess { res ->
+                if (res.ok && res.state != null) {
+                    applyCloudSnapshotToLocalState(res.state)
+                }
                 postBanner(if (res.ok) "Relay OK: ${res.message.ifBlank { action }}" else "Relay: ${res.message.ifBlank { res.errorCode ?: "Error" }}")
             }
             .onFailure { err ->

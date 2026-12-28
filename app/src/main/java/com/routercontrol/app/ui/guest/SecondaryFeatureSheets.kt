@@ -308,6 +308,22 @@ fun GuestWifiScreen(
                     }
                 }
             }
+
+            AnimatedVisibility(
+                visible = !guestState.isEnabled && !isUpdating,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                CalmSoftButton(
+                    text = stringResource(R.string.guest_force_turn_off),
+                    tone = p.sand,
+                    icon = Lucide.Power,
+                    onClick = onDisableGuest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                )
+            }
         }
 
         // 2. Active QR Code, Instant Share & Turn Off Card (ONLY visible when Guest Wi-Fi is ON)

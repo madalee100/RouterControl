@@ -652,28 +652,36 @@ class WeHuaweiDriver(
             val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
             if (!useOnt) return@withContext null
             runCatching {
-                val wlanHtml = listOf(
-                    "html/amp/wlanbasic/WlanBasic.asp?2G",
-                    "html/amp/wlanbasic/WlanBasic.asp"
-                ).firstNotNullOfOrNull { p ->
-                    fetchOntPageAuthenticated(base, p, credentials).takeIf { it.isNotBlank() }
-                }.orEmpty()
-                val wlanListHtml = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
-                val ispIndices = parseHuaweiOntIspWlanIndices(wlanListHtml.ifBlank { wlanHtml })
-                val radios = parseHuaweiOntWlanRadios(wlanHtml).ifEmpty {
-                    parseHuaweiOntWlanEntries(wlanListHtml.ifBlank { wlanHtml }).map { e ->
-                        OntWlanRadio(
-                            domain = e.domain,
-                            index = e.index,
-                            band = if (e.index >= 5) "5G" else "2.4G",
-                            ifName = "ath${(e.index - 1).coerceAtLeast(0)}",
-                            ssid = e.ssid,
-                            enabled = e.enabled
-                        )
+                var wlanHtml = ""
+                for (p in listOf("html/amp/wlanbasic/WlanBasic.asp?2G", "html/amp/wlanbasic/WlanBasic.asp")) {
+                    val fetched = fetchOntPageAuthenticated(base, p, credentials)
+                    if (fetched.isBlank()) continue
+                    if (wlanHtml.isBlank()) wlanHtml = fetched
+                    if (parseHuaweiOntWlanRadios(fetched).isNotEmpty()) {
+                        wlanHtml = fetched
+                        break
                     }
                 }
-                if (radios.isEmpty()) return@runCatching null
+                val wlanListHtml = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+                val ispIndices = parseHuaweiOntIspWlanIndices(wlanListHtml) + parseHuaweiOntIspWlanIndices(wlanHtml)
+                val radios = mergeOntWlanRadios(wlanHtml, wlanListHtml)
+                if (radios.isEmpty()) {
+                    for (guestPage in listOf("html/amp/wlanbasic/WlanGuestWifi.asp", "html/amp/wlanbasic/simplewificfg.asp")) {
+                        val guestHtml = fetchOntPageAuthenticated(base, guestPage, credentials)
+                        if (guestHtml.isBlank()) continue
+                        val guestInfo = parseHuaweiOntGuestWifiPage(guestHtml)
+                        if (guestInfo.hasGuestSupport) {
+                            lastGuestSsidIndex = if (guestInfo.enabled) guestInfo.wlanIndex else null
+                            return@runCatching GuestWifiRouterStatus(enabled = guestInfo.enabled)
+                        }
+                    }
+                    return@runCatching null
+                }
                 val slot = radios.firstOrNull { w ->
+                    w.enabled && w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.contains("guest", ignoreCase = true)
+                } ?: radios.firstOrNull { w ->
+                    w.enabled && w.index in 2..4 && w.index !in ispIndices
+                } ?: radios.firstOrNull { w ->
                     w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.contains("guest", ignoreCase = true)
                 } ?: radios.firstOrNull { w ->
                     w.index in 2..4 && w.index !in ispIndices
@@ -839,19 +847,8 @@ class WeHuaweiDriver(
 
         fun loadCurrentRadios(cachedWlanHtml: String = ""): List<OntWlanRadio> {
             val freshHtml = cachedWlanHtml.ifBlank { fetchOntPageAuthenticated(base, tokenPage, credentials) }
-            val fromWlanBasic = parseHuaweiOntWlanRadios(freshHtml)
-            if (fromWlanBasic.isNotEmpty()) return fromWlanBasic
             val listFallback = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
-            return parseHuaweiOntWlanEntries(listFallback.ifBlank { freshHtml }).map { e ->
-                OntWlanRadio(
-                    domain = e.domain,
-                    index = e.index,
-                    band = if (e.index >= 5) "5G" else "2.4G",
-                    ifName = "ath${(e.index - 1).coerceAtLeast(0)}",
-                    ssid = e.ssid,
-                    enabled = e.enabled
-                )
-            }
+            return mergeOntWlanRadios(freshHtml, listFallback)
         }
 
         fun loadCurrentRadiosWithRetry(attempts: Int = 3, delayMs: Long = 1200L): List<OntWlanRadio> {
@@ -2725,6 +2722,30 @@ class WeHuaweiDriver(
                 )
             }
             return byIndex.values.sortedBy { it.index }
+        }
+
+        /**
+         * Merges full `WlanBasic.asp` radio details with `wlan_list.asp` entries so a partial
+         * `WlanBasic.asp?2G` response never hides an active secondary/guest SSID.
+         */
+        fun mergeOntWlanRadios(wlanBasicHtml: String, wlanListHtml: String): List<OntWlanRadio> {
+            val merged = LinkedHashMap<Int, OntWlanRadio>()
+            parseHuaweiOntWlanRadios(wlanBasicHtml).forEach { merged[it.index] = it }
+            val fallbackEntries = parseHuaweiOntWlanEntries(wlanListHtml) +
+                parseHuaweiOntWlanEntries(wlanBasicHtml)
+            for (e in fallbackEntries) {
+                if (e.index !in merged) {
+                    merged[e.index] = OntWlanRadio(
+                        domain = e.domain,
+                        index = e.index,
+                        band = if (e.index >= 5) "5G" else "2.4G",
+                        ifName = "ath${(e.index - 1).coerceAtLeast(0)}",
+                        ssid = e.ssid,
+                        enabled = e.enabled
+                    )
+                }
+            }
+            return merged.values.sortedBy { it.index }
         }
 
         /**

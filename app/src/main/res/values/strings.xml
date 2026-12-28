@@ -116,6 +116,7 @@
     <string name="guest_wifi_title">Guest Wi-Fi</string>
     <string name="guest_enable">Turn On Guest Wi-Fi</string>
     <string name="guest_disable">Turn Off Guest Wi-Fi</string>
+    <string name="guest_force_turn_off">Already on? Turn off on router</string>
     <string name="guest_extend_30">Extend +30 min</string>
     <string name="guest_isolation">Client Isolation (Block LAN access)</string>
     <string name="guest_qr_hint">Scan to join Guest Wi-Fi without sharing your main password</string>
