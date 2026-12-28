@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.2` (Build `22` • Released `2026-12-28 — Simplified Guest Wi-Fi ON/OFF & Huawei ONT `addcfg.cgi` Protocol Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.3` (Build `23` • Released `2026-12-28 — Live Guest Wi-Fi Status Sync & Huawei ONT Session Reuse Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.2`:**
-> - **Huawei EchoLife ONT Guest Wi-Fi ON/OFF (`WeHuaweiDriver`):**
-> - Switched secondary Guest SSID creation on WE / Telecom Egypt Huawei ONTs (HG8145V5 / `TEDATA2`) to root `addcfg.cgi` with `y.LowerLayers=InternetGatewayDevice.LANDevice.1.WiFi.Radio.1`, followed by the 5-node `set.cgi` (`WLANConfigAction` + `WifiCoverSetWlanBasic` + `WLANConfiguration` + `PreSharedKey`) to set password and toggle ON/OFF cleanly.
-> - Added full `WlanBasic.asp` `stWlan` + `stPreSharedKey` radio parsing (`parseHuaweiOntWlanRadios`), `ErrCode` response inspection (`extractOntErrCode`), and separate best-effort `X_HW_AttachConf` Guest/Isolation flags without rate-limit or timer parameters.
-> - **Simplified Guest Wi-Fi to Pure ON/OFF (`GuestWifiScreen`, `NetworkScreen`, `DashboardScreen`, `RouterControlRepository`):**
+> **What's New in `v1.6.3`:**
+> - **Huawei ONT Session Reuse (`WeHuaweiDriver`):**
+> - Added `hasActiveOntSession()` probe before calling `login.cgi` so `loginOnt()` reuses the already-authenticated session cookie instead of attempting a duplicate admin login (which Huawei ONTs reject with HTTP 200 / lockout errors).
+> - Prevented plain-text password retries when the router indicates an active/locked admin session.
+> - **Live Guest Wi-Fi State Sync (`RouterDriver`, `WeHuaweiDriver`, `RouterControlRepository`, `GuestWifiScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---
