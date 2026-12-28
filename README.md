@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.6.4` (Build `24` • Released `2026-12-28 — Huawei ONT Stale Cookie Login Fix & 2-Step Guest SSID Removal`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.6.5` (Build `25` • Released `2026-12-28 — Explicit Huawei ONT Session Cookie Client & `HTTP 403` Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.6.4`:**
-> - **Huawei ONT Re-Login Bug (`InMemoryCookieJar`, `WeHuaweiDriver`):**
-> - Purged stale `sid=` cookies from `InMemoryCookieJar` right before `GetRandCount.asp` and `login.cgi` so OkHttp's `BridgeInterceptor` never overwrites the required `Cookie=body:Language:english:id=-1` login header with an expired session cookie (which caused persistent `Huawei ONT auth rejected (HTTP 200)` errors).
-> - **2-Step Guest SSID Removal & WebUI Visibility (`WeHuaweiDriver`, `GuestWifiScreen`):**
-> - Stopped setting `X_HW_GuestNetwork=1` on `X_HW_AttachConf` (which hid the Guest SSID from WE/TEDATA HG8145V5's own `2.4G Basic Network Settings` page), keeping `X_HW_IsolationEnable` + `X_HW_PortIsolation` for client isolation.
+> **What's New in `v1.6.5`:**
+> - **Huawei ONT `HTTP 403` (`off=h403`) Root Cause (`WeHuaweiDriver`, `RouterHttpClientFactory`):**
+> - Replaced `CookieJar`-managed ONT cookies with a dedicated `ontClient` (`CookieJar.NO_COOKIES`) and explicit synchronized `ontSessionCookie` interceptor so unauthenticated/403 responses or concurrent refreshes can never corrupt the `sid=` cookie or overwrite `login.cgi`'s `Cookie=body:english:id=-1` header.
+> - Removed the false-positive `GetRandToken.asp` check from `hasActiveOntSession()` (which returned a token even when unauthenticated, causing `loginOnt()` to skip `login.cgi` and triggering `HTTP 403` on every `set.cgi`/`del.cgi` call); active sessions are now strictly verified against `WlanBasic.asp?2G` with an authenticated `hwonttoken`.
+> - Added `fetchOntPageTokenAuthenticated()` + automatic single-retry re-login on `403`, prioritized `WlanBasic.asp?2G` before legacy `WlanGuestWifi.asp`, omitted `Origin` header on ONT CGI writes, and reported full per-step diagnostics (`r, unh, pdel, del, s5, sx`).
 <!-- AUTO-SYNC:END -->
 
 ---
