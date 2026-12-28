@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.7.2` (Build `30` • Released `2026-12-28 — Enforce HTTPS on Cloud Bridge & Voice Setup URLs`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.0` (Build `31` • Released `2026-12-28 — Calm Home UI/UX Overhaul, Animations, Custom Device Icons & Full i18n`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.7.2`:**
-> - **Automatic `http://` → `https://` Cloud Bridge URL Upgrade (`SmartHomeProtocol`, `SmartHomeBridgeClient`, `RouterControlRepository`, `SmartHomeScreen`):**
-> - Added `SmartHomeCapabilityResolver.normalizeCloudBridgeUrl()` to enforce `https://` on all remote Cloud Bridge hosts (e.g. `*.workers.dev`) while preserving `http://` only for local dev addresses (`localhost`, `127.0.0.1`, LAN IPs).
-> - Automatically migrates and persists any previously saved `http://` Worker URL in DataStore to `https://` so **Google Home Fulfillment URL**, **Authorization URL**, **Token URL**, **Alexa Endpoint**, **pairing QR links**, and WebSocket connections (`wss://`) always copy and connect securely over HTTPS.
-> - **1-Tap `OAuth Client Secret` Generator (`SmartHomeScreen`):**
+> **What's New in `v1.8.0`:**
+> - **Custom Persistent Device Icons (`DeviceIcons`, `DevicesScreen`, `RouterControlDatabase` `MIGRATION_2_3`):**
+> - Choose from 20 **Lucide** icons (including **Auto**) per device via 1-tap on the device icon box or inside **Devices → Edit**.
+> - Stored in a dedicated `customIcon` column (`known_devices`, Room DB v3) so network rescans never overwrite your choice and Game Mode console detection stays intact.
+> - Non-lazy 4-column `DeviceIconPickerGrid` renders all 20 icons cleanly inside `EditDeviceDialog` and `DeviceIconPickerDialog` with zero nested scrolling.
 <!-- AUTO-SYNC:END -->
 
 ---
