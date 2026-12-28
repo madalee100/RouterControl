@@ -7,6 +7,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.8] - 2026-12-28 — Fix Guest Wi-Fi False-Disabled Relay Response & Infinite Loading Stall
+
+### Fixed
+- **False `"Guest Wi-Fi disabled"` From Relay Hub & Local-First Home Wi-Fi Control (`RouterControlRepository`):**
+  - Made `disableGuestWifi()` return `DriverActionResult` and updated `executeCloudRelayCommand("SET_GUEST_WIFI")` to require `actionRes.success && live.guestWifiEnabled == turnOn`, eliminating the bug where a Relay Hub reported `"Guest Wi-Fi disabled"` whenever its cached state was already `false` even though the router call failed.
+  - Switched `syncGuestWifiFromRouter()`, `refreshAll()`, `startGuestWifi()`, and `disableGuestWifi()` on paired `CONTROLLER` phones to prefer direct local router control while on Home Wi-Fi (so disabling/enabling uses the phone's latest driver immediately even if the secondary Relay Hub phone has not updated yet), automatically falling back to the Active Home Relay Hub when off-LAN or when Huawei ONT reports a busy/locked admin session, and triggering a background `QUERY` resync to keep Google Home & Cloud Bridge updated.
+- **Guest Wi-Fi Infinite Loading & Timeout Protection (`WeHuaweiDriver`, `RouterControlRepository`):**
+  - Added an `8s` socket / `10s` `callTimeout` on `WeHuaweiDriver.ontClient`, a `25s` `withTimeoutOrNull` safety cap on `startGuestWifi()` and `disableGuestWifi()`, and paused background `refreshAll()` polling while `_isTogglingGuestWifi` is active to prevent Huawei ONT single-session collisions.
+  - Streamlined `setOntGuestWifi()` to target only detected guest slots or the primary non-ISP slot (`2..4`) instead of firing 40+ CGI calls across 3 candidate slots, break immediately on `0xf7603001` duplicate SSID, and check `WlanGuestWifi.asp` / `simplewificfg.asp` in `getGuestWifiStatus()` whenever no guest slot is listed in `WlanBasic.asp`.
+
 ## [1.8.7] - 2026-12-28 — Huawei ONT Hidden Guest Wi-Fi Disable & `0xf7603001` Fix
 
 ### Fixed

@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.7` (Build `38` • Released `2026-12-28 — Huawei ONT Hidden Guest Wi-Fi Disable & `0xf7603001` Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.8` (Build `39` • Released `2026-12-28 — Fix Guest Wi-Fi False-Disabled Relay Response & Infinite Loading Stall`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.7`:**
-> - **Huawei ONT Guest Wi-Fi Staying On After "Disabled" & `add=0xf7603001` (`WeHuaweiDriver`, `RouterControlEnginesTest`):**
-> - When `WlanBasic.asp?2G` / `wlan_list.asp` only expose 2 radios (`slots=2`, SSID-1 & SSID-5), turning Guest Wi-Fi OFF now clears `X_HW_GuestNetwork=0` on all non-ISP candidate slots (`2..4`), re-reads live radios, **immediately disables** the radio (`Enable=0`, `SSIDAdvertisementEnabled=0` with `WLANConfigAction`/`WifiCoverSetWlanBasic` commit trigger) **before** attempting `ParallelDelSsid` + `del.cgi?` deletion per slot, and also disables `X_HW_GuestWifi` if present.
-> - Stopped falsely claiming Guest Wi-Fi was removed when `del.cgi?` returned HTTP 200 without verifying either `ParallelDelSsid`, `Enable=0`, or `X_HW_GuestWifi` disable succeeded.
-> - When enabling Guest Wi-Fi with `slots=2`, unhide `X_HW_GuestNetwork=0` on candidate slots `2..4` before calling `addcfg.cgi`, removed unsupported `y.IsolationEnable` from `addcfg.cgi`, cleared `X_HW_GuestNetwork=0` after accepted `set.cgi` writes before verification, avoided slow 3× retry sleeps on failed add attempts (preventing 9.5s Cloud Relay timeouts), and logged per-attempt diagnostics (`a1/a2/a3`, `s1/s2/s3`, `after`, `unh`).
+> **What's New in `v1.8.8`:**
+> - **False `"Guest Wi-Fi disabled"` From Relay Hub & Local-First Home Wi-Fi Control (`RouterControlRepository`):**
+> - Made `disableGuestWifi()` return `DriverActionResult` and updated `executeCloudRelayCommand("SET_GUEST_WIFI")` to require `actionRes.success && live.guestWifiEnabled == turnOn`, eliminating the bug where a Relay Hub reported `"Guest Wi-Fi disabled"` whenever its cached state was already `false` even though the router call failed.
+> - Switched `syncGuestWifiFromRouter()`, `refreshAll()`, `startGuestWifi()`, and `disableGuestWifi()` on paired `CONTROLLER` phones to prefer direct local router control while on Home Wi-Fi (so disabling/enabling uses the phone's latest driver immediately even if the secondary Relay Hub phone has not updated yet), automatically falling back to the Active Home Relay Hub when off-LAN or when Huawei ONT reports a busy/locked admin session, and triggering a background `QUERY` resync to keep Google Home & Cloud Bridge updated.
+> - **Guest Wi-Fi Infinite Loading & Timeout Protection (`WeHuaweiDriver`, `RouterControlRepository`):**
 <!-- AUTO-SYNC:END -->
 
 ---
