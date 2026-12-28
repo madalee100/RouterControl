@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.0` (Build `31` • Released `2026-12-28 — Calm Home UI/UX Overhaul, Animations, Custom Device Icons & Full i18n`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.0` (Build `31` • Released `2026-12-28 — Google Home Touch Tiles, Privacy Scrub & Setup Guide`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
 > **What's New in `v1.8.0`:**
-> - **Custom Persistent Device Icons (`DeviceIcons`, `DevicesScreen`, `RouterControlDatabase` `MIGRATION_2_3`):**
-> - Choose from 20 **Lucide** icons (including **Auto**) per device via 1-tap on the device icon box or inside **Devices → Edit**.
-> - Stored in a dedicated `customIcon` column (`known_devices`, Room DB v3) so network rescans never overwrite your choice and Game Mode console detection stays intact.
-> - Non-lazy 4-column `DeviceIconPickerGrid` renders all 20 icons cleanly inside `EditDeviceDialog` and `DeviceIconPickerDialog` with zero nested scrolling.
+> - **Visible Google Home App Tiles (`cloud-bridge/src/worker.js`, `cloud-bridge/test/worker.test.mjs`):**
+> - Added two virtual `action.devices.types.SWITCH` (`OnOff`) devices alongside the voice-first `main-router` (`action.devices.types.ROUTER`):
+> - **`Guest Wi-Fi` (`guest-wifi`):** Real ON/OFF toggle tile reflecting live `guestWifiEnabled` state (added only when `canManageGuestWifi` is `true`).
+> - **`Restart Router` (`router-reboot`):** Momentary push-button tile that triggers `REBOOT` when toggled ON (still enforcing `rebootPin` if set) and resets to `OFF` immediately (added only when `canReboot` is `true`).
 <!-- AUTO-SYNC:END -->
 
 ---
