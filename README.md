@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.1` (Build `32` • Released `2026-12-28 — Glass Nav Bar, Visual Wi-Fi Map, 2.4G/5G Colors & SSID, RE200/RE315 Reboot & Google Home Tiles`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.8.2` (Build `33` • Released `2026-12-28 — Real RE315/RE200 Protocols, LAN-Only AP Discovery & Crisp Glass Nav Bar`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.1`:**
-> - **TP-Link Range Extender Support (`RE200`, `RE315`, `RE305`, `RE450`, `TL-WA850RE`) (`TpLinkDriver`, `RouterControlRepository`, `TpLinkDriverTest`):**
-> - Added multi-protocol TP-Link support: **LuCI AES+RSA** (`form=keys` + `form=auth` + `form=reboot`), **LuCI RSA** (`form=keys` + `form=login` + `form=reboot`), **Classic UserRpm** (`/userRpm/SysRebootRpm.htm`), and **TDDP JSON** (`/stok=.../ds`).
-> - Isolated sessions per AP URL (`ConcurrentHashMap`), handled immediate reboot TCP drops without falling back to WebView, retried login once on expired sessions, and upgraded `GENERIC`/`AUTO` APs automatically via `driverRegistry.autoDetect()` before login and reboot.
-> - **Visual Wi-Fi Coverage Map (TP-Link Deco Style) (`AccessPointsScreen`):**
+> **What's New in `v1.8.2`:**
+> - **TP-Link `RE315` Native Reboot (`TpLinkDriver`, `TpLinkDriverTest`):**
+> - Added full **TP-Link MER/GDPR** wire protocol (`POST /?code=16&asyn=0` `enable`/`get`/`set`, `POST /?code=7&asyn=1`/`0` with dictionary-XOR session `id`, and `POST /?code=6&asyn=1` encrypted `sign`/`data` AES+RSA reboot) plus `/config/device.json` probe detection.
+> - **TP-Link `RE200 v4.0` Native Reboot (`TpLinkDriver`):**
+> - Added `?form=login` (`operation=read`) RSA public key fetch alongside `?form=keys` and switched LuCI `/admin/system?form=reboot` to send `operation=write` first (matching RE200 v4.0 firmware verbatim).
 <!-- AUTO-SYNC:END -->
 
 ---

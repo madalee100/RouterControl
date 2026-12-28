@@ -7,6 +7,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.2] - 2026-12-28 — Real RE315/RE200 Protocols, LAN-Only AP Discovery & Crisp Glass Nav Bar
+
+### Fixed
+- **TP-Link `RE315` Native Reboot (`TpLinkDriver`, `TpLinkDriverTest`):**
+  - Added full **TP-Link MER/GDPR** wire protocol (`POST /?code=16&asyn=0` `enable`/`get`/`set`, `POST /?code=7&asyn=1`/`0` with dictionary-XOR session `id`, and `POST /?code=6&asyn=1` encrypted `sign`/`data` AES+RSA reboot) plus `/config/device.json` probe detection.
+- **TP-Link `RE200 v4.0` Native Reboot (`TpLinkDriver`):**
+  - Added `?form=login` (`operation=read`) RSA public key fetch alongside `?form=keys` and switched LuCI `/admin/system?form=reboot` to send `operation=write` first (matching RE200 v4.0 firmware verbatim).
+- **LAN-Only Access Point Discovery (`RouterControlRepository`):**
+  - Removed Wi-Fi neighbor SSID matching that pulled nearby third-party networks into Access Points and the Coverage Map.
+  - Discovery now verifies real Access Points strictly on the local LAN subnet (static AP IPs, router-known networking devices, and user-saved APs with HTTP driver verification), uses Wi-Fi scans only to enrich confirmed LAN AP signal/channel by BSSID prefix/SSID, and automatically purges stale neighbor rows on scan.
+
+### Improved
+- **Bottom Glass Navigation Bar (`CalmComponents`):**
+  - Changed the active highlight from a wide oval pill to a crisp rounded square (`12.dp`) so tab labels never clip at the edges.
+  - Added a real dark outline (`Stroke`) and soft drop shadow behind white bottom-bar labels plus higher-contrast inactive labels so text stays legible over bright white content.
+
 ## [1.8.1] - 2026-12-28 — Glass Nav Bar, Visual Wi-Fi Map, 2.4G/5G Colors & SSID, RE200/RE315 Reboot & Google Home Tiles
 
 ### Added
