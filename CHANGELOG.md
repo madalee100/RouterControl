@@ -5,6 +5,15 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.5] - 2026-12-28 — Exact RE315 Two-Stage MER/GDPR Auth & Lockout Protection
+
+### Fixed
+- **TP-Link `RE315` Login & Lockout Bug (`TpLinkDriver`, `TpLinkDriverTest`):**
+  - Fixed the off-by-one challenge parser (`parseMerAuthChallenge`): RE315 `POST /?code=7&asyn=1` prefixes HTTP `401` responses with `00007\r\n`, placing `authInfo[3]` (challenge key) and `authInfo[4]` (255-char dictionary) at lines `[3]` and `[4]` rather than `[2]` and `[3]`.
+  - Fixed two-stage XOR hashing (`computeMerSessionId`) to match RE315 `localLogin/controllers.js` verbatim: Stage 1 `doEncrypt` (`$.su.encrypt(rawPassword)` with default key/dict) followed by Stage 2 `localLoginProxy.auth` (`$.su.encrypt(authInfo[3], hashedPwd, authInfo[4])`).
+  - Added lockout protection: checks status `00001` before attempting login, stops immediately when a confirmed MER/GDPR device rejects auth instead of falling through to other protocols, and never retries login twice after a fresh auth failure (preventing TP-Link's 10-attempt 2-hour lockout).
+  - Added `.gitleaks.toml` allowlisting TP-Link's public firmware XOR table constant (`RDpbLfCPsJZ7fiv`) so GitHub's `Secret & Privacy Guard` stays green across future edits.
+
 ## [1.8.4] - 2026-12-28 — Unified Full-Screen Reboot Experience for Access Points
 
 ### Improved

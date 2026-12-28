@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public TP-Link RE315 firmware XOR obfuscation table constant (not a secret)"
+paths = [
+    '''app/src/main/java/com/routercontrol/app/data/drivers/tplink/TpLinkDriver\.kt''',
+    '''app/src/test/java/com/routercontrol/app/drivers/TpLinkDriverTest\.kt'''
+]
+regexes = [
+    '''RDpbLfCPsJZ7fiv'''
+]

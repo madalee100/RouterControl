@@ -78,6 +78,30 @@ class TpLinkDriverTest {
         assertEquals(15, hashed.length)
         assertEquals(hashed, TpLinkDriver.tpXorEncrypt("RDpbLfCPsJZ7fiv", "MyPass123!"))
 
+        // Verify exact 6-line RE315 `POST /?code=7&asyn=1` HTTP 401 challenge parser (strips leading `00007`)
+        val sampleKey = "ikAMDWvt,B,K3,0jfE!M!AVq~Vx7{SB3~"
+        val sampleDict = "A".repeat(255)
+        val liveBody = "00007\r\n00004\r\n00023\r\n$sampleKey\r\n$sampleDict\r\n00000\r\n"
+        val parsedChallenge = TpLinkDriver.parseMerAuthChallenge(liveBody)
+        assertEquals(4, parsedChallenge.statusCode)
+        assertEquals(23, parsedChallenge.attemptsOrInfo)
+        assertEquals(sampleKey, parsedChallenge.challengeKey)
+        assertEquals(sampleDict, parsedChallenge.challengeDict)
+        assertFalse(parsedChallenge.isLockedOut)
+
+        // Verify lockout status (`00001`) is detected before attempting login
+        val lockedBody = "00007\r\n00001\r\n00010\r\n$sampleKey\r\n$sampleDict\r\n00000\r\n"
+        assertTrue(TpLinkDriver.parseMerAuthChallenge(lockedBody).isLockedOut)
+
+        // Verify two-stage RE315 session ID (`doEncrypt` then `localLoginProxy.auth`)
+        val sessionId = TpLinkDriver.computeMerSessionId("MyPass123!", sampleKey, sampleDict)
+        assertEquals(sampleKey.length, sessionId.length)
+        val expectedStage1 = TpLinkDriver.tpXorEncrypt("MyPass123!", "RDpbLfCPsJZ7fiv")
+        assertEquals(
+            TpLinkDriver.tpXorEncrypt(sampleKey, expectedStage1, sampleDict),
+            sessionId
+        )
+
         // Verify `code=16` `get` response (`ee\r\nnn\r\nseq`) parser
         val sampleNn = "a".repeat(128)
         val parsed = TpLinkDriver.parseMerGdprParams("010001\r\n$sampleNn\r\n987654321\r\n")

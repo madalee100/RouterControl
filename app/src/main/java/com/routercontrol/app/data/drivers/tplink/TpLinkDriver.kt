@@ -172,6 +172,13 @@ class TpLinkDriver(
             sessions[key] = merResult.second!!
             return@withContext merResult.first
         }
+        // If this device is confirmed to speak MER/GDPR (e.g. RE315) and rejected auth or is locked out,
+        // stop immediately instead of probing other protocols or burning more lockout attempts!
+        if (merResult.first.message.contains("MER", true) &&
+            !merResult.first.message.contains("not found", true)
+        ) {
+            return@withContext merResult.first
+        }
 
         // 2. Try TP-Link LuCI (RE200 v2–v5, RE305, Archer C/AX)
         val luciResult = loginLuci(base, credentials.username, credentials.password)
@@ -248,14 +255,36 @@ class TpLinkDriver(
             return DriverActionResult(false, "TP-Link MER endpoint not found") to null
         }
 
-        val authLines = checkResp.second
-            .removeSuffix("\r\n")
-            .split("\r\n")
-        val input2 = authLines.getOrNull(2)?.takeIf { it.isNotBlank() } ?: DEFAULT_TP_XOR_KEY
-        val dict = authLines.getOrNull(3)?.takeIf { it.length >= 64 } ?: DEFAULT_TP_XOR_DICT
+        val challenge = parseMerAuthChallenge(checkResp.second)
+        if (challenge.isLockedOut) {
+            return DriverActionResult(
+                false,
+                "TP-Link MER locked for 2 hours after failed logins — unplug & replug the extender for 5s to reset"
+            ) to null
+        }
+        if (checkResp.first !in 200..299 && !gdprEnabled && challenge.challengeKey.isBlank()) {
+            return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+        }
 
-        // Step 3: Compute client-side session `id` and authenticate (`POST /?code=7&asyn=0&id=...`)
-        val sessionId = tpXorEncrypt(input2, password, dict)
+        val challengeKey = challenge.challengeKey.ifBlank { DEFAULT_TP_XOR_KEY }
+        val challengeDict = challenge.challengeDict.takeIf { it.length >= 64 } ?: DEFAULT_TP_XOR_DICT
+
+        // Step 2b: If GDPR encryption is enabled, fetch RSA params BEFORE auth (matches RE315 `resetEncryptor`)
+        var gdprParams: Triple<String, String, Long>? = null
+        if (gdprEnabled) {
+            val paramsReq = Request.Builder()
+                .url("$base/?code=16&asyn=0")
+                .header("Referer", "$base/")
+                .post("get".toRequestBody(textPlain))
+                .build()
+            val paramsBody = client.newCall(paramsReq).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+            gdprParams = parseMerGdprParams(paramsBody)
+        }
+
+        // Step 3: Compute two-stage RE315 session `id` (`doEncrypt` then `localLoginProxy.auth`)
+        val sessionId = computeMerSessionId(password, challengeKey, challengeDict)
         val encodedId = encodeUriComponent(sessionId)
 
         val authReq = Request.Builder()
@@ -270,26 +299,36 @@ class TpLinkDriver(
             } else if (!gdprEnabled && resp.code == 404) {
                 return DriverActionResult(false, "TP-Link MER endpoint not found") to null
             } else {
-                return DriverActionResult(false, "TP-Link MER auth rejected (HTTP ${resp.code})") to null
+                val failInfo = parseMerAuthChallenge(body)
+                val msg = when {
+                    failInfo.isLockedOut ->
+                        "TP-Link MER locked for 2 hours — unplug & replug the extender for 5s to unlock immediately"
+                    failInfo.statusCode == 0 ->
+                        "TP-Link MER session busy (another browser is logged in)"
+                    else ->
+                        "TP-Link MER auth rejected (HTTP ${resp.code})"
+                }
+                return DriverActionResult(false, msg) to null
             }
         }
         if (!authOk) {
             return DriverActionResult(false, "TP-Link MER auth rejected") to null
         }
 
-        // Step 4: If GDPR encryption is enabled, perform RSA/AES key exchange (`code=16`)
+        // Step 4: If GDPR encryption is enabled, sync AES key via RSA (`code=16` `set`)
         if (gdprEnabled) {
-            val paramsReq = Request.Builder()
-                .url("$base/?code=16&asyn=0&id=$encodedId")
-                .header("Referer", "$base/")
-                .post("get".toRequestBody(textPlain))
-                .build()
-            val paramsBody = client.newCall(paramsReq).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
-            }
-            val gdprParams = parseMerGdprParams(paramsBody)
-                ?: return DriverActionResult(false, "TP-Link MER GDPR params parse failed") to null
-            val (ee, nn, seq) = gdprParams
+            val resolvedParams = gdprParams ?: run {
+                val paramsReq = Request.Builder()
+                    .url("$base/?code=16&asyn=0&id=$encodedId")
+                    .header("Referer", "$base/")
+                    .post("get".toRequestBody(textPlain))
+                    .build()
+                val paramsBody = client.newCall(paramsReq).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                }
+                parseMerGdprParams(paramsBody)
+            } ?: return DriverActionResult(false, "TP-Link MER GDPR params parse failed") to null
+            val (ee, nn, seq) = resolvedParams
 
             val aesKey = randomDigits(16)
             val aesIv = randomDigits(16)
@@ -665,6 +704,7 @@ class TpLinkDriver(
         val base = credentials.baseUrl.trimEnd('/')
         val key = baseKey(base)
 
+        val hadCachedSession = sessions[key] != null
         var session = sessions[key]
         if (session == null && credentials.password.isNotBlank()) {
             val loginRes = login(credentials)
@@ -672,7 +712,7 @@ class TpLinkDriver(
                 return@withContext DriverActionResult(
                     success = false,
                     message = "TP-Link login failed before reboot: ${loginRes.message}",
-                    fallbackRequired = true
+                    fallbackRequired = !loginRes.message.contains("locked for 2 hours", true)
                 )
             }
             session = sessions[key]
@@ -681,8 +721,9 @@ class TpLinkDriver(
         val firstAttempt = executeRebootForSession(base, session)
         if (firstAttempt.success) return@withContext firstAttempt
 
-        // Session may have expired on the AP — re-login once and retry cleanly
-        if (credentials.password.isNotBlank()) {
+        // Only re-login once if we used a previously cached session that may have expired —
+        // never re-login after a fresh login to avoid burning TP-Link's 10-attempt lockout counter!
+        if (hadCachedSession && credentials.password.isNotBlank()) {
             sessions.remove(key)
             val reLogin = login(credentials)
             if (reLogin.success) {
@@ -930,6 +971,63 @@ class TpLinkDriver(
                 "TysVXiV8ngg6vL48rPJyAUw0HurW20xqxv9aYb4M9wK1Ae0wlro510qXeU07kV57fQMc8L6aLgML" +
                 "wygtc0F10a0Dg70TOoouyFhdysuRMO51yY5ZlOZZLEal1h0t9YQW0Ko7oBwmCAHoic4HYbUyVeU3" +
                 "sfQ1xtXcPcf1aT303wAQhv66qzW"
+
+        data class MerAuthChallenge(
+            val statusCode: Int? = null,
+            val attemptsOrInfo: Int? = null,
+            val challengeKey: String = "",
+            val challengeDict: String = ""
+        ) {
+            val isLockedOut: Boolean get() = statusCode == 1
+        }
+
+        /**
+         * Parses RE315 `POST /?code=7&asyn=1` (and rejected `asyn=0`) HTTP 401 responses:
+         * `00007\r\n<status>\r\n<attempts>\r\n<authInfo[3] challengeKey>\r\n<authInfo[4] 255-char dict>\r\n00000`
+         * MERProxy strips line[0] (`00007`) before mapping `authInfo[1..4]`.
+         */
+        fun parseMerAuthChallenge(rawBody: String): MerAuthChallenge {
+            val rawLines = rawBody
+                .removeSuffix("\r\n")
+                .removeSuffix("\n")
+                .split(Regex("""\r?\n"""))
+                .map { it.trim() }
+            if (rawLines.isEmpty() || rawLines.all { it.isEmpty() }) return MerAuthChallenge()
+
+            // Strip leading 5-digit MER error code (e.g. "00007") when present before status/challenge lines
+            val payload = if (rawLines.size >= 4 && rawLines[0].matches(Regex("""\d{5}""")) &&
+                rawLines[1].matches(Regex("""\d{1,5}"""))
+            ) {
+                rawLines.drop(1)
+            } else {
+                rawLines
+            }
+
+            val statusCode = payload.getOrNull(0)?.toIntOrNull()
+            val attempts = payload.getOrNull(1)?.toIntOrNull()
+            val key = payload.getOrNull(2).orEmpty()
+            val dict = payload.getOrNull(3).orEmpty()
+            return MerAuthChallenge(
+                statusCode = statusCode,
+                attemptsOrInfo = attempts,
+                challengeKey = key,
+                challengeDict = dict
+            )
+        }
+
+        /**
+         * Computes the exact two-stage RE315 MER/GDPR login session `id`:
+         *  1. `hashedPwd = $.su.encrypt(rawPassword)` (`doEncrypt` with default key/dict)
+         *  2. `sessionId = $.su.encrypt(authInfo[3], hashedPwd, authInfo[4])` (`localLoginProxy.auth`)
+         */
+        fun computeMerSessionId(
+            rawPassword: String,
+            challengeKey: String = DEFAULT_TP_XOR_KEY,
+            challengeDict: String = DEFAULT_TP_XOR_DICT
+        ): String {
+            val hashedPwd = tpXorEncrypt(rawPassword, DEFAULT_TP_XOR_KEY, DEFAULT_TP_XOR_DICT)
+            return tpXorEncrypt(challengeKey, hashedPwd, challengeDict)
+        }
 
         /**
          * TP-Link `$.su.encrypt(input1, input2, dict)` dictionary-XOR hash used by RE315 MER/GDPR auth (`code=7`).
