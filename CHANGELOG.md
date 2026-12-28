@@ -5,6 +5,14 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.5] - 2026-12-28 — Explicit Huawei ONT Session Cookie Client & `HTTP 403` Fix
+
+### Fixed
+- **Huawei ONT `HTTP 403` (`off=h403`) Root Cause (`WeHuaweiDriver`, `RouterHttpClientFactory`):**
+  - Replaced `CookieJar`-managed ONT cookies with a dedicated `ontClient` (`CookieJar.NO_COOKIES`) and explicit synchronized `ontSessionCookie` interceptor so unauthenticated/403 responses or concurrent refreshes can never corrupt the `sid=` cookie or overwrite `login.cgi`'s `Cookie=body:english:id=-1` header.
+  - Removed the false-positive `GetRandToken.asp` check from `hasActiveOntSession()` (which returned a token even when unauthenticated, causing `loginOnt()` to skip `login.cgi` and triggering `HTTP 403` on every `set.cgi`/`del.cgi` call); active sessions are now strictly verified against `WlanBasic.asp?2G` with an authenticated `hwonttoken`.
+  - Added `fetchOntPageTokenAuthenticated()` + automatic single-retry re-login on `403`, prioritized `WlanBasic.asp?2G` before legacy `WlanGuestWifi.asp`, omitted `Origin` header on ONT CGI writes, and reported full per-step diagnostics (`r, unh, pdel, del, s5, sx`).
+
 ## [1.6.4] - 2026-12-28 — Huawei ONT Stale Cookie Login Fix & 2-Step Guest SSID Removal
 
 ### Fixed

@@ -51,7 +51,7 @@ object RouterHttpClientFactory {
      * short LAN timeouts, and tolerance for router self-signed local HTTPS certificates).
      */
     @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
-    fun createLocalRouterClient(timeoutSeconds: Long = 10): OkHttpClient {
+    fun createLocalRouterClient(timeoutSeconds: Long = 10, useCookieJar: Boolean = true): OkHttpClient {
         val trustLocalCerts = arrayOf<TrustManager>(
             object : X509TrustManager {
                 override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
@@ -63,7 +63,7 @@ object RouterHttpClientFactory {
             init(null, trustLocalCerts, SecureRandom())
         }
         return OkHttpClient.Builder()
-            .cookieJar(InMemoryCookieJar())
+            .cookieJar(if (useCookieJar) InMemoryCookieJar() else CookieJar.NO_COOKIES)
             .sslSocketFactory(sslContext.socketFactory, trustLocalCerts[0] as X509TrustManager)
             .hostnameVerifier { _, _ -> true }
             .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
