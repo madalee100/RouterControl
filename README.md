@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.4` (Build `47` • Released `2026-12-29 — Zero-Clipping Pro Device Cards, In-Hero Radar Scanner & Pull-to-Refresh, Groups `+ New` Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.5` (Build `48` • Released `2026-12-29 — Branded Notification Icon, Battery-First Background Policy & Full UI Alignment Pass`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.4`:**
-> - **Zero-Clipping Pro Device Cards (`DevicesScreen`):**
-> - Rebuilt each device row with a spacious full-width header (status-colored icon + full-width device title + accurate type & IP) and a full-width wrapping **`FlowRow`** underneath for Band, SSID, AP, Group, and Guest tags — completely eliminating mid-word clipping like `AP...`, `Access Poi`, and `Camera`.
-> - Removed repetitive `Online` badges on normal trusted online cards (reserving status pills for **New**, **Paused**, **Timed**, and **Offline** devices) and stopped coloring trusted `2.4 GHz` device icons orange like intruder alerts.
-> - Mapped `friendlyDeviceTypeLabel()` directly to all 35 icon options so custom icons (like **Vacuum**, **CCTV**, **Dishwasher**, **AC**) always display their exact matching localized type label instead of falling back to `Phone`.
+> **What's New in `v2.0.5`:**
+> - **Notifications show the app icon instead of a system triangle (`NotificationHelper`):** all notifications now use a dedicated monochrome brand small icon (`ic_stat_router_control`) with the brand accent color, and tapping any notification opens the app.
+> - **Alignment audit across the app:** equal-height tile rows and baseline-aligned values on Devices, Dashboard, Quota Hub (`WE Balance` / `Renewal` boxes), Access Points, Reboot, Protection, More, Audit & Tools and preference sheets; ellipsis and spacing for long labels in English and Arabic.
+> - **Quota daily burn chart mirrored in Arabic (RTL):** bars, values and day labels now line up.
+> - Schedule rows show localized type names instead of raw `WIFI_SLEEP`; duplicate IP suffixes removed from device pickers; Arabic detection now follows live language changes.
 <!-- AUTO-SYNC:END -->
 
 ---

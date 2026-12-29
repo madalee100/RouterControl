@@ -5,6 +5,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.5] - 2026-12-29 — Branded Notification Icon, Battery-First Background Policy & Full UI Alignment Pass
+
+### Fixed
+- **Notifications show the app icon instead of a system triangle (`NotificationHelper`):** all notifications now use a dedicated monochrome brand small icon (`ic_stat_router_control`) with the brand accent color, and tapping any notification opens the app.
+- **Alignment audit across the app:** equal-height tile rows and baseline-aligned values on Devices, Dashboard, Quota Hub (`WE Balance` / `Renewal` boxes), Access Points, Reboot, Protection, More, Audit & Tools and preference sheets; ellipsis and spacing for long labels in English and Arabic.
+- **Quota daily burn chart mirrored in Arabic (RTL):** bars, values and day labels now line up.
+- Schedule rows show localized type names instead of raw `WIFI_SLEEP`; duplicate IP suffixes removed from device pickers; Arabic detection now follows live language changes.
+
+### Changed (Battery & Background)
+- **`Quiet Background Sync (6h)` is now OFF by default.** A one-time migration turns it off for existing users; enable it manually only if you want an extra 6-hourly check.
+- **Silent one-shot WE quota check when the app opens** (saved session only, throttled to once per 10 minutes, no polling while the app stays open, no credentials or CAPTCHA).
+- Live Guard monitor runs a single loop (30s refresh, full LAN sweep roughly every 2 minutes) instead of potentially stacking loops every 15s.
+- Idle animations removed or gated: static Home hero highlights, radar animates only when active, Devices countdown ticks only while a timed pause exists.
+
 ## [2.0.4] - 2026-12-29 — Zero-Clipping Pro Device Cards, In-Hero Radar Scanner & Pull-to-Refresh, Groups `+ New` Fix
 
 ### Changed & Improved
