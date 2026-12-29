@@ -7,6 +7,19 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-29 — Complete Quota Hub Redesign, Smooth Animations, Zero Text Clipping & Cleaner WE-First Sync
+
+### Changed & Improved
+- **Complete Quota Hub Redesign (`QuotaHubScreen`, `strings.xml` EN & AR):**
+  - Replaced the flat summary card with a full-bleed **Spatial Glass Gradient Hero Card** featuring ambient light orbs, a pulsing live WE status pill (`CalmPulseDot`), smoothly animated Remaining GB counter, and an animated sweep-gradient circular gauge showing `% Left`.
+  - Replaced cramped 3-column mini-tiles with a spacious **2×2 Glass Bento Metric Grid** (**Daily Budget**, **Next Renewal**, **Forecast**, **Daily Average**) with distinctive icons (`Gauge`, `CalendarDays`, `CircleCheck`/`TriangleAlert`, `Activity`) so Arabic (RTL) and English text never clip or truncate.
+  - Added a tactile full-width glass **Sync WE** button with continuous spinning animation while syncing.
+  - Upgraded the **7-Day Daily Burn Chart** with smooth rise animations on entry, gradient-filled capsules, a dashed safe-budget guide line, and **tap-to-inspect** day selection pills.
+  - Redesigned **Renewal & Landline** into a spacious vertical layout (2-column large balance vs 14% VAT renewal cost + full-width unclipped status banner + dedicated WE Ardy landline row) and added smooth `AnimatedVisibility` expand/collapse transitions on **Quota Saver** threshold chips.
+  - Dedicated **Active Bundles** card with per-bundle progress bars when add-on quotas are active.
+- **Removed `Sync Router` From Quota UI (`QuotaHubScreen`, `MoreScreen`, `MainActivity`):**
+  - Removed the redundant **Sync Router** button from both the Monthly Plan card in **More** and the **Quota Hub** footer now that live WE (`my.te.eg`) sync is verified, leaving a clean full-width WE sync CTA on **More** and two spacious footer buttons (**WE Account** + **Edit Plan**) in **Quota Hub**.
+
 ## [2.0.0] - 2026-12-29 — Smart Quota Hub, Daily Burn Chart, Renewal & WE Ardy Alerts, Plan vs Line Audit & Quota Saver
 
 ### Added

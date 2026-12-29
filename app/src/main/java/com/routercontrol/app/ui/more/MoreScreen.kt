@@ -106,7 +106,6 @@ fun MoreScreen(
     quotaSaverEnabled: Boolean = false,
     onOpenQuotaHub: () -> Unit = {},
     onSaveQuota: (Double, Int, Double?) -> Unit = { _, _, _ -> },
-    onSyncQuotaFromRouter: () -> Unit = {},
     onSyncQuotaFromIsp: () -> Unit = {},
     onConnectWeAccount: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onSubmitWeCaptcha: (String) -> Unit = {},
@@ -312,94 +311,29 @@ fun MoreScreen(
                     modifier = Modifier.padding(top = 4.dp)
                 )
 
-                // Multi-bundle breakdown when WE returns extra add-on quota alongside the main plan
-                if (quota.ispBundles.size > 1) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.cardSoft)
-                            .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.quota_we_bundles_title),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.muted
-                        )
-                        quota.ispBundles.forEach { b ->
-                            Text(
-                                text = stringResource(
-                                    R.string.quota_we_bundle_line,
-                                    b.name,
-                                    String.format(Locale.US, "%.1f", b.remainingGb),
-                                    String.format(Locale.US, "%.0f", b.totalGb)
-                                ),
-                                fontSize = 11.sp,
-                                color = p.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                if (quota.archivedLastCycleGb > 0.0) {
-                    Text(
+                Spacer(modifier = Modifier.height(12.dp))
+                if (quota.ispConnected) {
+                    CalmSoftButton(
                         text = stringResource(
-                            R.string.quota_last_cycle,
-                            String.format(Locale.US, "%.1f", quota.archivedLastCycleGb)
+                            if (ispAuthState.isSyncing) R.string.quota_syncing_we else R.string.quota_sync_we
                         ),
-                        fontSize = 11.sp,
-                        color = p.faint,
-                        modifier = Modifier.padding(top = 2.dp)
+                        tone = p.purple,
+                        icon = Lucide.RefreshCw,
+                        enabled = !ispAuthState.isSyncing,
+                        onClick = onSyncQuotaFromIsp,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (quota.ispConnected) {
-                        CalmSoftButton(
-                            text = stringResource(
-                                if (ispAuthState.isSyncing) R.string.quota_syncing_we else R.string.quota_sync_we
-                            ),
-                            tone = p.purple,
-                            icon = Lucide.RefreshCw,
-                            enabled = !ispAuthState.isSyncing,
-                            onClick = onSyncQuotaFromIsp,
-                            modifier = Modifier.weight(1.25f)
-                        )
-                        CalmSoftButton(
-                            text = stringResource(R.string.quota_sync_now),
-                            tone = p.green,
-                            icon = Lucide.Router,
-                            onClick = onSyncQuotaFromRouter,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        CalmSoftButton(
-                            text = stringResource(R.string.quota_connect_we),
-                            tone = p.purple,
-                            icon = Lucide.Globe,
-                            onClick = {
-                                lastSyncedSeenInSheet = quota.ispLastSyncedMillis
-                                showWeSheet = true
-                            },
-                            modifier = Modifier.weight(1.25f)
-                        )
-                        CalmSoftButton(
-                            text = stringResource(R.string.quota_sync_now),
-                            tone = p.green,
-                            icon = Lucide.RefreshCw,
-                            onClick = onSyncQuotaFromRouter,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                } else {
+                    CalmSoftButton(
+                        text = stringResource(R.string.quota_connect_we),
+                        tone = p.purple,
+                        icon = Lucide.Globe,
+                        onClick = {
+                            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                            showWeSheet = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

@@ -3,11 +3,26 @@
  */
 package com.routercontrol.app.ui.quota
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -48,8 +65,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -61,15 +83,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.CalendarDays
+import com.composables.icons.lucide.ChartPie
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Globe
+import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Radio
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.TriangleAlert
+import com.composables.icons.lucide.WandSparkles
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.DailyQuotaBar
 import com.routercontrol.app.domain.model.IspAuthUiState
@@ -82,11 +111,14 @@ import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
+import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
-import com.routercontrol.app.ui.components.CalmScoreRing
+import com.routercontrol.app.ui.components.CalmProgressBar
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
 import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.calmPressScale
 import com.routercontrol.app.ui.more.WeIspAccountSheet
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,7 +134,6 @@ fun QuotaHubScreen(
     savedWeLandline: String,
     hasSavedWePassword: Boolean,
     onSaveQuota: (Double, Int, Double?) -> Unit,
-    onSyncQuotaFromRouter: () -> Unit,
     onSyncQuotaFromIsp: () -> Unit,
     onConnectWeAccount: (String, String, Boolean) -> Unit,
     onSubmitWeCaptcha: (String) -> Unit,
@@ -146,14 +177,52 @@ fun QuotaHubScreen(
         tracker.evaluateRenewalReadiness(quota.ispBalanceEgp, quota.ispRenewalCostEgp)
     }
 
-    val leftGb = quota.remainingGb
+    // Smooth entry & value animations
+    val animatedLeftGb by animateFloatAsState(
+        targetValue = quota.remainingGb.toFloat(),
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "quotaLeftGbAnim"
+    )
+    val animatedRemainingFraction by animateFloatAsState(
+        targetValue = (1f - quota.usagePercent).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+        label = "quotaRingAnim"
+    )
+
+    val spinTransition = rememberInfiniteTransition(label = "weSyncSpin")
+    val syncIconRotation by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "weSyncAngle"
+    )
+
     val remainingPct = quota.remainingPercent
-    val ringColor = when {
-        remainingPct <= 10 -> p.danger.text
-        remainingPct <= 25 -> p.orange.text
-        quota.usageSource == QuotaUsageSource.ISP_ACCOUNT -> p.purple.text
-        else -> p.sageDeep
+    val isLowQuota = remainingPct <= 15
+    val heroStart by animateColorAsState(
+        targetValue = if (isLowQuota) Color(0xFFB3541E) else p.heroStart,
+        animationSpec = CalmMotion.colorTween,
+        label = "heroStartColor"
+    )
+    val heroMid by animateColorAsState(
+        targetValue = if (isLowQuota) Color(0xFF8F3E14) else p.heroMid,
+        animationSpec = CalmMotion.colorTween,
+        label = "heroMidColor"
+    )
+    val heroEnd by animateColorAsState(
+        targetValue = if (isLowQuota) Color(0xFF6B2B0D) else p.heroEnd,
+        animationSpec = CalmMotion.colorTween,
+        label = "heroEndColor"
+    )
+    val heroRingColor = when {
+        remainingPct <= 10 -> p.heroRingDanger
+        remainingPct <= 25 -> p.heroRingWarn
+        else -> p.heroRingSafe
     }
+
     val nextDateText = if (quota.nextRenewalMillis > 0L) {
         dateFmt.format(Date(quota.nextRenewalMillis))
     } else {
@@ -170,188 +239,345 @@ fun QuotaHubScreen(
     } else {
         stringResource(R.string.more_plan_title)
     }
-    val subtitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispMaskedNumber.isNotBlank()) {
-        "${stringResource(sourceLabelRes)} • ${quota.ispMaskedNumber}"
-    } else {
-        stringResource(sourceLabelRes)
-    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Serene Hero Quota Card (Ring + 3 Bento Mini-Tiles)
+        // 1. Signature Spatial Glass Gradient Hero Card (Zero Truncation)
         CalmStaggeredEntrance(index = 0) {
-            CalmCard(
-                borderColor = if (quota.usagePercent >= 0.85f) p.orange.border else p.border,
-                contentPadding = PaddingValues(16.dp)
+            val heroShape = RoundedCornerShape(28.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(heroShape)
+                    .background(Brush.linearGradient(listOf(heroStart, heroMid, heroEnd)))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Soft ambient glow orbs for depth
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = size.width * 0.42f,
+                        center = Offset(size.width * 0.92f, size.height * 0.12f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.05f),
+                        radius = size.width * 0.34f,
+                        center = Offset(size.width * 0.08f, size.height * 0.92f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = planTitle,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = subtitle,
-                            fontSize = 11.5.sp,
-                            color = p.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        CalmLtrText(
-                            text = stringResource(
-                                R.string.more_quota_value,
-                                String.format(Locale.US, "%.1f", quota.consumedGb),
-                                String.format(Locale.US, "%.0f", quota.monthlyCapGb)
-                            ),
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                            color = p.text
-                        )
-                        if (quota.ispConnected) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            CalmPill(
-                                text = stringResource(
-                                    if (quota.ispSessionValid) R.string.quota_we_connected_pill
-                                    else R.string.quota_we_session_expired_pill
-                                ),
-                                tone = if (quota.ispSessionValid) p.purple else p.orange,
-                                modifier = Modifier.clickable {
+                    // Top status pill + masked landline
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                .clickable {
                                     lastSyncedSeenInSheet = quota.ispLastSyncedMillis
                                     showWeSheet = true
                                 }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CalmPulseDot(
+                                color = if (quota.ispConnected && quota.ispSessionValid) {
+                                    p.heroStatusOnline
+                                } else {
+                                    p.heroRingWarn
+                                },
+                                active = quota.ispConnected && quota.ispSessionValid,
+                                size = 7.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    quota.ispConnected && !quota.ispSessionValid ->
+                                        stringResource(R.string.quota_we_session_expired_pill)
+                                    else -> stringResource(sourceLabelRes)
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                        if (quota.ispMaskedNumber.isNotBlank()) {
+                            CalmLtrText(
+                                text = quota.ispMaskedNumber,
+                                style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                                color = Color.White.copy(alpha = 0.88f)
                             )
                         }
                     }
 
-                    CalmScoreRing(
-                        score = remainingPct,
-                        displayText = String.format(Locale.US, "%.1f", leftGb),
-                        label = stringResource(R.string.quota_hub_gb_left_ring),
-                        size = 104.dp,
-                        ringColor = ringColor,
-                        ringEndColor = ringColor.copy(alpha = 0.65f),
-                        trackColor = p.border.copy(alpha = 0.55f),
-                        innerFillColor = p.cardSoft,
-                        numberColor = p.text,
-                        labelColor = p.muted,
-                        strokeWidth = 7.5.dp,
-                        numberSize = 21,
-                        labelSize = 10,
-                        showDenominator = false
-                    )
-                }
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                Spacer(modifier = Modifier.height(14.dp))
+                    // Centerpiece: Remaining GB Headline + Smooth Animated Ring
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = planTitle,
+                                fontSize = 14.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.90f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                CalmLtrText(
+                                    text = String.format(Locale.US, "%.1f", animatedLeftGb),
+                                    style = TextStyle(
+                                        fontSize = 34.sp,
+                                        lineHeight = 38.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "GB",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White.copy(alpha = 0.82f),
+                                    modifier = Modifier.padding(bottom = 5.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.quota_hub_used_of,
+                                    String.format(Locale.US, "%.1f", quota.consumedGb),
+                                    String.format(Locale.US, "%.0f", quota.monthlyCapGb)
+                                ),
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                        }
 
-                // 3 Calm Bento Mini-Tiles
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QuotaMiniTile(
-                        label = stringResource(R.string.quota_hub_tile_budget),
-                        value = "${String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)} GB",
-                        accent = p.sageText,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuotaMiniTile(
-                        label = stringResource(R.string.quota_hub_tile_forecast),
-                        value = if (forecast.willLastUntilRenewal) {
-                            stringResource(R.string.quota_hub_forecast_ok)
-                        } else {
-                            stringResource(R.string.quota_hub_forecast_short, forecast.daysShortOfRenewal)
-                        },
-                        accent = if (forecast.willLastUntilRenewal) p.green.text else p.orange.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuotaMiniTile(
-                        label = stringResource(R.string.quota_hub_tile_renewal),
-                        value = "$nextDateText (${quota.daysUntilRenewal}d)",
-                        accent = p.blue.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                        // Crisp Animated Circular Gauge showing % Left (never clipped!)
+                        AnimatedHeroQuotaRing(
+                            remainingFraction = animatedRemainingFraction,
+                            percentText = "$remainingPct%",
+                            label = stringResource(R.string.quota_hub_gb_left_ring),
+                            ringColor = heroRingColor
+                        )
+                    }
 
-                // Multi-bundle chips (progressive disclosure: only shown when >1 active bundle)
-                if (quota.ispBundles.size > 1) {
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Spacious 2x2 Glass Bento Metric Grid (each tile has full room for AR/EN!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HeroGlassTile(
+                            icon = Lucide.Gauge,
+                            label = stringResource(R.string.quota_hub_tile_budget),
+                            value = stringResource(
+                                R.string.quota_hub_gb_per_day,
+                                String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroGlassTile(
+                            icon = Lucide.CalendarDays,
+                            label = stringResource(R.string.quota_hub_tile_renewal),
+                            value = "$nextDateText • ${quota.daysUntilRenewal}d",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HeroGlassTile(
+                            icon = if (forecast.willLastUntilRenewal) Lucide.CircleCheck else Lucide.TriangleAlert,
+                            label = stringResource(R.string.quota_hub_tile_forecast),
+                            value = if (forecast.willLastUntilRenewal) {
+                                stringResource(R.string.quota_hub_forecast_ok)
+                            } else {
+                                stringResource(R.string.quota_hub_forecast_short, forecast.daysShortOfRenewal)
+                            },
+                            valueColor = if (forecast.willLastUntilRenewal) p.heroRingSafe else p.heroRingWarn,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroGlassTile(
+                            icon = Lucide.Activity,
+                            label = stringResource(R.string.quota_hub_tile_avg),
+                            value = stringResource(
+                                R.string.quota_hub_gb_per_day,
+                                String.format(Locale.US, "%.1f", forecast.recentDailyAvgGb.takeIf { it > 0.05 } ?: quota.dailyAverageGb)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Primary Glass Action Button (Sync WE / Connect WE) with tactile press & spin
+                    val syncBtnInteraction = remember { MutableInteractionSource() }
+                    val isBusy = ispAuthState.isSyncing || ispAuthState.isLoading
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quota.ispBundles.forEach { b ->
-                            CalmPill(
-                                text = "${b.name}: ${String.format(Locale.US, "%.1f", b.remainingGb)}/${String.format(Locale.US, "%.0f", b.totalGb)} GB",
-                                tone = if (b.isMain) p.purple else p.blue
+                            .calmPressScale(syncBtnInteraction, enabled = !isBusy, targetScale = 0.97f)
+                            .defaultMinSize(minHeight = 50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
+                            .clickable(
+                                enabled = !isBusy,
+                                interactionSource = syncBtnInteraction,
+                                indication = androidx.compose.material3.ripple(color = Color.White),
+                                onClick = {
+                                    if (quota.ispConnected) {
+                                        onSyncQuotaFromIsp()
+                                    } else {
+                                        lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                                        showWeSheet = true
+                                    }
+                                }
                             )
-                        }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (quota.ispConnected) Lucide.RefreshCw else Lucide.Globe,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    rotationZ = if (isBusy) syncIconRotation else 0f
+                                }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                !quota.ispConnected -> stringResource(R.string.quota_connect_we)
+                                isBusy -> stringResource(R.string.quota_syncing_we)
+                                else -> stringResource(R.string.quota_sync_we)
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                if (quota.ispConnected) {
-                    CalmSoftButton(
-                        text = stringResource(
-                            if (ispAuthState.isSyncing) R.string.quota_syncing_we else R.string.quota_sync_we
-                        ),
-                        tone = p.purple,
-                        icon = Lucide.RefreshCw,
-                        enabled = !ispAuthState.isSyncing,
-                        onClick = onSyncQuotaFromIsp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    CalmSoftButton(
-                        text = stringResource(R.string.quota_connect_we),
-                        tone = p.purple,
-                        icon = Lucide.Globe,
-                        onClick = {
-                            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
-                            showWeSheet = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
 
-        // 2. Daily Usage Burn Chart Card (Compose Canvas)
-        CalmStaggeredEntrance(index = 1) {
-            CalmCard {
+        // 2. Active Bundles Breakdown Card (only when user has Main + Extra add-on bundles)
+        if (quota.ispBundles.size > 1) {
+            CalmStaggeredEntrance(index = 1) {
+                CalmCard(contentPadding = PaddingValues(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CalmIconBox(
+                            icon = Lucide.Sparkles,
+                            tone = p.purple,
+                            size = 38.dp,
+                            corner = 12.dp,
+                            iconSize = 19.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.quota_we_bundles_title),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        quota.ispBundles.forEach { b ->
+                            val pct = if (b.totalGb > 0.0) (b.usedGb / b.totalGb).toFloat().coerceIn(0f, 1f) else 0f
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(p.cardSoft)
+                                    .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = b.name,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.text,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    CalmLtrText(
+                                        text = "${String.format(Locale.US, "%.1f", b.remainingGb)} / ${String.format(Locale.US, "%.0f", b.totalGb)} GB",
+                                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                        color = if (b.isMain) p.purple.text else p.blue.text
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                CalmProgressBar(progress = pct, height = 7.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Animated 7-Day Daily Burn Chart Card (with tap-to-inspect!)
+        CalmStaggeredEntrance(index = 2) {
+            var selectedBarIndex by remember(dailyBars) { mutableIntStateOf(-1) }
+            CalmCard(contentPadding = PaddingValues(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
                         CalmIconBox(
-                            icon = Lucide.Activity,
+                            icon = Lucide.ChartPie,
                             tone = p.blue,
-                            size = 36.dp,
-                            corner = 11.dp,
-                            iconSize = 18.dp
+                            size = 38.dp,
+                            corner = 12.dp,
+                            iconSize = 19.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = stringResource(R.string.quota_hub_burn_title),
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = p.text
                             )
@@ -360,7 +586,8 @@ fun QuotaHubScreen(
                                     R.string.quota_hub_burn_sub,
                                     String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)
                                 ),
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
                                 color = p.muted
                             )
                         }
@@ -373,95 +600,152 @@ fun QuotaHubScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 val hasChartData = dailyBars.any { it.usedGb > 0.05 }
                 if (hasChartData) {
-                    DailyBurnBarChart(
+                    AnimatedDailyBurnChart(
                         bars = dailyBars,
                         safeBudgetGb = quota.dailySafeBudgetGb,
-                        underColor = p.sageDeep,
-                        overColor = p.orange.text,
-                        budgetLineColor = p.blue.text.copy(alpha = 0.65f),
+                        selectedIndex = selectedBarIndex,
+                        onSelectIndex = { idx ->
+                            selectedBarIndex = if (selectedBarIndex == idx) -1 else idx
+                        },
+                        underStart = p.sage,
+                        underEnd = p.sageDeep,
+                        overStart = Color(0xFFE58A4B),
+                        overEnd = p.orange.text,
+                        budgetLineColor = p.blue.text.copy(alpha = 0.70f),
                         trackColor = p.cardSoft,
                         labelColor = p.muted,
                         todayLabelColor = p.text
                     )
+                    AnimatedVisibility(
+                        visible = selectedBarIndex in dailyBars.indices,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        val bar = dailyBars.getOrNull(selectedBarIndex)
+                        if (bar != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(p.blue.soft)
+                                    .border(1.dp, p.blue.border, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.quota_hub_burn_selected,
+                                        bar.dayKey,
+                                        String.format(Locale.US, "%.2f", bar.usedGb)
+                                    ),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.blue.text
+                                )
+                            }
+                        }
+                    }
                 } else {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(p.cardSoft)
                             .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                            .padding(14.dp)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        CalmIconBox(
+                            icon = Lucide.Clock,
+                            tone = p.blue,
+                            size = 34.dp,
+                            corner = 10.dp,
+                            iconSize = 17.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.quota_hub_burn_empty),
                             fontSize = 12.sp,
                             color = p.muted,
-                            lineHeight = 17.sp
+                            lineHeight = 18.sp,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
 
-        // 3. Unified Renewal Readiness & WE Ardy Landline Card (only when WE data is present)
+        // 4. Spacious Vertical Renewal Readiness & WE Ardy Landline Card
         val hasBillingOrLandline = quota.ispConnected &&
             (quota.ispBalanceEgp != null || readiness.renewalCostIncVatEgp != null || quota.ispLandlineStatus.isNotBlank())
         if (hasBillingOrLandline) {
-            CalmStaggeredEntrance(index = 2) {
-                CalmCard {
+            CalmStaggeredEntrance(index = 3) {
+                CalmCard(contentPadding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CalmIconBox(
-                            icon = Lucide.CalendarDays,
+                            icon = Lucide.ShieldCheck,
                             tone = if (readiness.isReady && !quota.ispLandlineHasDueBill) p.green else p.orange,
-                            size = 36.dp,
-                            corner = 11.dp,
-                            iconSize = 18.dp
+                            size = 38.dp,
+                            corner = 12.dp,
+                            iconSize = 19.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.quota_hub_billing_title),
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.text
                         )
                     }
 
                     if (quota.ispBalanceEgp != null || readiness.renewalCostIncVatEgp != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(p.cardSoft)
-                                .border(1.dp, p.border, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                quota.ispBalanceEgp?.let { bal ->
-                                    Text(
-                                        text = "${stringResource(R.string.quota_hub_balance_label)}: ${String.format(Locale.US, "%.2f", bal)} EGP",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.text
-                                    )
-                                }
-                                readiness.renewalCostIncVatEgp?.let { incVat ->
-                                    Text(
-                                        text = "${stringResource(R.string.quota_hub_renewal_cost_label)}: ~${String.format(Locale.US, "%.0f", incVat)} EGP",
-                                        fontSize = 11.sp,
-                                        color = p.muted,
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
-                                }
+                            quota.ispBalanceEgp?.let { bal ->
+                                BillingStatBox(
+                                    label = stringResource(R.string.quota_hub_balance_label),
+                                    value = "${String.format(Locale.US, "%.2f", bal)} EGP",
+                                    accent = p.text,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            if (readiness.renewalCostIncVatEgp != null && quota.ispBalanceEgp != null) {
+                            readiness.renewalCostIncVatEgp?.let { incVat ->
+                                BillingStatBox(
+                                    label = stringResource(R.string.quota_hub_renewal_cost_label),
+                                    value = "~${String.format(Locale.US, "%.0f", incVat)} EGP",
+                                    accent = p.blue.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (readiness.renewalCostIncVatEgp != null && quota.ispBalanceEgp != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val bannerTone = if (readiness.isReady) p.green else p.orange
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(bannerTone.soft)
+                                    .border(1.dp, bannerTone.border, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (readiness.isReady) Lucide.CircleCheck else Lucide.TriangleAlert,
+                                    contentDescription = null,
+                                    tint = bannerTone.text,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                CalmPill(
+                                Text(
                                     text = if (readiness.isReady) {
                                         stringResource(R.string.quota_hub_renewal_ready)
                                     } else {
@@ -471,37 +755,55 @@ fun QuotaHubScreen(
                                             nextDateText
                                         )
                                     },
-                                    tone = if (readiness.isReady) p.green else p.orange
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bannerTone.text,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
 
                     if (quota.ispLandlineStatus.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val ardyTone = if (quota.ispLandlineHasDueBill) p.danger else p.green
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(15.dp))
                                 .background(p.cardSoft)
-                                .border(1.dp, p.border, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .border(1.dp, p.border, RoundedCornerShape(15.dp))
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.quota_hub_landline_label),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
+                                CalmIconBox(
+                                    icon = Lucide.Radio,
+                                    tone = ardyTone,
+                                    size = 34.dp,
+                                    corner = 10.dp,
+                                    iconSize = 17.dp
                                 )
-                                if (quota.ispLandlineMaskedNumber.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
                                     Text(
-                                        text = quota.ispLandlineMaskedNumber,
-                                        fontSize = 11.sp,
-                                        color = p.muted
+                                        text = stringResource(R.string.quota_hub_landline_label),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.text
                                     )
+                                    if (quota.ispLandlineMaskedNumber.isNotBlank()) {
+                                        CalmLtrText(
+                                            text = quota.ispLandlineMaskedNumber,
+                                            style = TextStyle(fontSize = 11.5.sp),
+                                            color = p.muted
+                                        )
+                                    }
                                 }
                             }
                             CalmPill(
@@ -509,7 +811,7 @@ fun QuotaHubScreen(
                                     if (quota.ispLandlineHasDueBill) R.string.quota_hub_landline_due
                                     else R.string.quota_hub_landline_active
                                 ),
-                                tone = if (quota.ispLandlineHasDueBill) p.danger else p.green
+                                tone = ardyTone
                             )
                         }
                     }
@@ -517,23 +819,26 @@ fun QuotaHubScreen(
             }
         }
 
-        // 4. Quota Saver & Quiet Background Sync Card
-        CalmStaggeredEntrance(index = 3) {
-            CalmCard {
+        // 5. Smart Controls: Quota Saver + Quiet 6h Auto-Sync
+        CalmStaggeredEntrance(index = 4) {
+            CalmCard(contentPadding = PaddingValues(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 10.dp)
+                    ) {
                         CalmIconBox(
-                            icon = Lucide.Sparkles,
+                            icon = Lucide.WandSparkles,
                             tone = if (quotaSaver.isEnabled) p.green else p.orange,
-                            size = 36.dp,
-                            corner = 11.dp,
-                            iconSize = 18.dp
+                            size = 40.dp,
+                            corner = 13.dp,
+                            iconSize = 20.dp
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(11.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -541,22 +846,23 @@ fun QuotaHubScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.quota_hub_saver_title),
-                                    fontSize = 14.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.text
                                 )
-                                if (quotaSaver.isEnabled) {
+                                AnimatedVisibility(visible = quotaSaver.isEnabled) {
                                     CalmPill(
                                         text = stringResource(R.string.quota_hub_saver_active_pill),
                                         tone = p.green
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = stringResource(R.string.quota_hub_saver_sub),
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 color = p.muted,
-                                lineHeight = 15.sp
+                                lineHeight = 16.sp
                             )
                         }
                     }
@@ -566,12 +872,12 @@ fun QuotaHubScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CalmChip(
@@ -588,7 +894,20 @@ fun QuotaHubScreen(
                             )
                         }
                     )
-                    if (quotaSaver.autoEnableEnabled) {
+                }
+
+                AnimatedVisibility(
+                    visible = quotaSaver.autoEnableEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(10, 15, 20, 25).forEach { pct ->
                             CalmChip(
                                 text = "$pct%",
@@ -602,35 +921,39 @@ fun QuotaHubScreen(
 
                 if (quota.ispConnected) {
                     HorizontalDivider(
-                        color = p.border.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(vertical = 12.dp)
+                        color = p.border.copy(alpha = 0.65f),
+                        modifier = Modifier.padding(vertical = 14.dp)
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 10.dp)
+                        ) {
                             CalmIconBox(
-                                icon = Lucide.ShieldCheck,
+                                icon = Lucide.Clock,
                                 tone = p.purple,
-                                size = 34.dp,
-                                corner = 11.dp,
-                                iconSize = 17.dp
+                                size = 38.dp,
+                                corner = 12.dp,
+                                iconSize = 19.dp
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(11.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.quota_hub_autosync_title),
-                                    fontSize = 13.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.text
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = stringResource(R.string.quota_hub_autosync_sub),
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.5.sp,
                                     color = p.muted,
-                                    lineHeight = 14.sp
+                                    lineHeight = 16.sp
                                 )
                             }
                         }
@@ -643,35 +966,32 @@ fun QuotaHubScreen(
             }
         }
 
-        // 5. Quiet Bottom Utilities (Manage WE Account / Edit Plan / Sync Router)
-        CalmStaggeredEntrance(index = 4) {
+        // 6. Clean 2-Button Footer (Generous width — zero clipped labels, no Sync Router)
+        CalmStaggeredEntrance(index = 5) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CalmSoftButton(
                     text = stringResource(R.string.quota_hub_manage_we),
                     tone = p.purple,
-                    icon = Lucide.Globe,
+                    icon = Lucide.KeyRound,
                     onClick = {
                         lastSyncedSeenInSheet = quota.ispLastSyncedMillis
                         showWeSheet = true
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 50.dp)
                 )
                 CalmSoftButton(
                     text = stringResource(R.string.quota_configure),
                     tone = p.blue,
                     icon = Lucide.SlidersHorizontal,
                     onClick = { showEditSheet = true },
-                    modifier = Modifier.weight(1f)
-                )
-                CalmSoftButton(
-                    text = stringResource(R.string.quota_sync_now),
-                    tone = p.green,
-                    icon = Lucide.Router,
-                    onClick = onSyncQuotaFromRouter,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 50.dp)
                 )
             }
         }
@@ -713,7 +1033,113 @@ fun QuotaHubScreen(
 }
 
 @Composable
-private fun QuotaMiniTile(
+private fun AnimatedHeroQuotaRing(
+    remainingFraction: Float,
+    percentText: String,
+    label: String,
+    ringColor: Color
+) {
+    Box(
+        modifier = Modifier.size(104.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 8.dp.toPx()
+            val inset = strokePx / 2f + 2.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+
+            // Soft glass inner disc
+            drawCircle(
+                color = Color.White.copy(alpha = 0.12f),
+                radius = (size.minDimension / 2f) - strokePx - 2.dp.toPx()
+            )
+            // Background track
+            drawArc(
+                color = Color.White.copy(alpha = 0.22f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+            // Animated remaining arc
+            drawArc(
+                brush = Brush.sweepGradient(
+                    colors = listOf(ringColor, Color.White.copy(alpha = 0.92f), ringColor)
+                ),
+                startAngle = -90f,
+                sweepAngle = (remainingFraction.coerceIn(0f, 1f) * 360f).coerceAtLeast(8f),
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CalmLtrText(
+                text = percentText,
+                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.ExtraBold),
+                color = Color.White
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroGlassTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.White
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.15f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun BillingStatBox(
     label: String,
     value: String,
     accent: Color,
@@ -722,125 +1148,174 @@ private fun QuotaMiniTile(
     val p = calm()
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(p.cardSoft)
-            .border(1.dp, p.border, RoundedCornerShape(15.dp))
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .border(1.dp, p.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
             color = p.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
+        Spacer(modifier = Modifier.height(5.dp))
+        CalmLtrText(
             text = value,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold),
+            color = accent
         )
     }
 }
 
 @Composable
-private fun DailyBurnBarChart(
+private fun AnimatedDailyBurnChart(
     bars: List<DailyQuotaBar>,
     safeBudgetGb: Double,
-    underColor: Color,
-    overColor: Color,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    underStart: Color,
+    underEnd: Color,
+    overStart: Color,
+    overEnd: Color,
     budgetLineColor: Color,
     trackColor: Color,
     labelColor: Color,
     todayLabelColor: Color
 ) {
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(bars) { revealed = true }
+    val riseProgress by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "dailyBarsRise"
+    )
+
     val maxVal = maxOf(
         bars.maxOfOrNull { it.usedGb } ?: 1.0,
-        safeBudgetGb.coerceAtLeast(1.0) * 1.15,
+        safeBudgetGb.coerceAtLeast(1.0) * 1.18,
         1.0
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Top GB labels row
+        // Value labels row above bars
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            bars.forEach { bar ->
+            bars.forEachIndexed { idx, bar ->
+                val isSelected = idx == selectedIndex
                 Text(
                     text = if (bar.usedGb > 0.05) String.format(Locale.US, "%.1f", bar.usedGb) else "",
-                    fontSize = 9.5.sp,
-                    fontWeight = if (bar.isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = if (bar.usedGb > safeBudgetGb && safeBudgetGb > 0.0) overColor else labelColor,
+                    fontSize = if (isSelected) 10.5.sp else 9.5.sp,
+                    fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (bar.usedGb > safeBudgetGb && safeBudgetGb > 0.0) overEnd else labelColor,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        Canvas(
+        // Interactive bar area with dashed Safe Budget overlay
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(106.dp)
+                .height(118.dp)
         ) {
-            val count = bars.size.coerceAtLeast(1)
-            val slotW = size.width / count
-            val barW = (slotW * 0.46f).coerceIn(14f, 44f)
-            val radius = CornerRadius(barW / 2.2f, barW / 2.2f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val count = bars.size.coerceAtLeast(1)
+                val slotW = size.width / count
+                val barW = (slotW * 0.48f).coerceIn(16f, 44f)
+                val radius = CornerRadius(barW / 2f, barW / 2f)
 
-            bars.forEachIndexed { idx, bar ->
-                val cx = slotW * idx + slotW / 2f
-                val left = cx - barW / 2f
-                // Subtle background track pill
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(left, 0f),
-                    size = Size(barW, size.height),
-                    cornerRadius = radius
-                )
-                if (bar.usedGb > 0.01) {
-                    val frac = (bar.usedGb / maxVal).toFloat().coerceIn(0.06f, 1f)
-                    val h = size.height * frac
-                    val color = if (safeBudgetGb > 0.0 && bar.usedGb > safeBudgetGb) overColor else underColor
+                bars.forEachIndexed { idx, bar ->
+                    val cx = slotW * idx + slotW / 2f
+                    val left = cx - barW / 2f
+                    val isSelected = idx == selectedIndex
+
+                    // Background track capsule
                     drawRoundRect(
-                        color = color,
-                        topLeft = Offset(left, size.height - h),
-                        size = Size(barW, h),
+                        color = trackColor,
+                        topLeft = Offset(left, 0f),
+                        size = Size(barW, size.height),
                         cornerRadius = radius
+                    )
+                    if (bar.usedGb > 0.01) {
+                        val frac = (bar.usedGb / maxVal).toFloat().coerceIn(0.08f, 1f) * riseProgress
+                        val h = (size.height * frac).coerceAtLeast(6f)
+                        val isOver = safeBudgetGb > 0.0 && bar.usedGb > safeBudgetGb
+                        val brush = Brush.verticalGradient(
+                            colors = if (isOver) listOf(overStart, overEnd) else listOf(underStart, underEnd),
+                            startY = size.height - h,
+                            endY = size.height
+                        )
+                        drawRoundRect(
+                            brush = brush,
+                            topLeft = Offset(left, size.height - h),
+                            size = Size(barW, h),
+                            cornerRadius = radius
+                        )
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.45f),
+                                topLeft = Offset(left, size.height - h),
+                                size = Size(barW, h),
+                                cornerRadius = radius,
+                                style = Stroke(width = 3f)
+                            )
+                        }
+                    }
+                }
+
+                // Dashed Safe Daily Budget line
+                if (safeBudgetGb > 0.0 && safeBudgetGb <= maxVal) {
+                    val y = size.height * (1f - (safeBudgetGb / maxVal).toFloat().coerceIn(0.05f, 0.95f))
+                    drawLine(
+                        color = budgetLineColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 3.2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 9f), 0f)
                     )
                 }
             }
 
-            // Dashed horizontal Safe Daily Budget guide line
-            if (safeBudgetGb > 0.0 && safeBudgetGb <= maxVal) {
-                val y = size.height * (1f - (safeBudgetGb / maxVal).toFloat().coerceIn(0.05f, 0.95f))
-                drawLine(
-                    color = budgetLineColor,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 3f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                )
+            // Invisible equal touch columns for tap-to-inspect each day
+            Row(modifier = Modifier.fillMaxSize()) {
+                bars.forEachIndexed { idx, _ ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectIndex(idx) }
+                            )
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            bars.forEach { bar ->
+            bars.forEachIndexed { idx, bar ->
+                val isSelected = idx == selectedIndex
                 Text(
                     text = if (bar.isToday) stringResource(R.string.quota_hub_burn_today) else bar.shortLabel,
                     fontSize = 10.sp,
-                    fontWeight = if (bar.isToday) FontWeight.Bold else FontWeight.Normal,
-                    color = if (bar.isToday) todayLabelColor else labelColor,
+                    fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (bar.isToday || isSelected) todayLabelColor else labelColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f)
                 )
             }

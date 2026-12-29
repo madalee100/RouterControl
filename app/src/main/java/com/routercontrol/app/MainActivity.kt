@@ -680,9 +680,6 @@ private fun RouterControlRootScaffold(
                                 onSaveQuota = { cap, day, used ->
                                     scope.launch { repo.updateQuotaSettings(cap, day, used) }
                                 },
-                                onSyncQuotaFromRouter = {
-                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromRouter() }
-                                },
                                 onSyncQuotaFromIsp = {
                                     scope.launch(Dispatchers.IO) { repo.syncQuotaFromIsp() }
                                 },
@@ -731,9 +728,6 @@ private fun RouterControlRootScaffold(
                                 hasSavedWePassword = hasSavedWePassword,
                                 onSaveQuota = { cap, day, used ->
                                     scope.launch { repo.updateQuotaSettings(cap, day, used) }
-                                },
-                                onSyncQuotaFromRouter = {
-                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromRouter() }
                                 },
                                 onSyncQuotaFromIsp = {
                                     scope.launch(Dispatchers.IO) { repo.syncQuotaFromIsp() }

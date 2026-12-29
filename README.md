@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.0` (Build `43` • Released `2026-12-29 — Smart Quota Hub, Daily Burn Chart, Renewal & WE Ardy Alerts, Plan vs Line Audit & Quota Saver`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.1` (Build `44` • Released `2026-12-29 — Complete Quota Hub Redesign, Smooth Animations, Zero Text Clipping & Cleaner WE-First Sync`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.0`:**
-> - **Dedicated Calm Bento Quota Hub (`QuotaHubScreen`, `MainActivity`, `DashboardScreen`, `MoreScreen`):**
-> - Tapping the Monthly Plan card on either the Home or More screen now opens the dedicated **Quota Hub** (`route = "quota"`) without adding bottom-bar clutter.
-> - Features a dynamic **Hero Quota Ring** showing exact remaining GB, 3 Bento mini-tiles (**Daily Budget**, **Exhaustion Forecast**, **Renewal Date**), and progressive-disclosure **Active Bundles** pills when add-on bundles are active.
-> - **Daily Burn History & Exhaustion Forecaster (`RouterControlDatabase` v5 `MIGRATION_4_5`, `QuotaSnapshotEntity`, `QuotaSnapshotDao`, `MonthlyQuotaTracker`):**
+> **What's New in `v2.0.1`:**
+> - **Complete Quota Hub Redesign (`QuotaHubScreen`, `strings.xml` EN & AR):**
+> - Replaced the flat summary card with a full-bleed **Spatial Glass Gradient Hero Card** featuring ambient light orbs, a pulsing live WE status pill (`CalmPulseDot`), smoothly animated Remaining GB counter, and an animated sweep-gradient circular gauge showing `% Left`.
+> - Replaced cramped 3-column mini-tiles with a spacious **2×2 Glass Bento Metric Grid** (**Daily Budget**, **Next Renewal**, **Forecast**, **Daily Average**) with distinctive icons (`Gauge`, `CalendarDays`, `CircleCheck`/`TriangleAlert`, `Activity`) so Arabic (RTL) and English text never clip or truncate.
+> - Added a tactile full-width glass **Sync WE** button with continuous spinning animation while syncing.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -41,12 +41,12 @@ Starting in **`v1.9.1`**, you can connect your **WE (Telecom Egypt / `my.te.eg`)
 
 ---
 
-## Smart Quota Hub & Router Integrations (`v2.0.0`)
+## Smart Quota Hub & Router Integrations (`v2.0.0`–`v2.0.1`)
 
 Tap the **Monthly Plan** card from either the **Home** or **More** screen to open the dedicated **Quota Hub**:
 
-- **Hero Quota Ring & Bento Forecast Tiles:** Displays remaining GB inside a color-coded ring alongside your **Daily Budget**, **Exhaustion Forecast** (`Lasts cycle ✓` or `Short by Xd`), and **Renewal Date**.
-- **7-Day Daily Burn Chart:** Recorded locally in Room DB (`quota_snapshots`), plotting daily GB burned against a dashed **Safe Daily Budget** line (green under budget, orange above budget).
+- **Spatial Glass Gradient Hero & 2×2 Bento Grid (`v2.0.1`):** Features a live pulsing WE status pill, smoothly animated Remaining GB counter & circular `% Left` gauge, a spacious 2×2 glass metric grid (**Daily Budget**, **Next Renewal**, **Exhaustion Forecast**, **Daily Average**) designed with zero text clipping in Arabic RTL & English, and a spinning glass **Sync WE** button (the legacy `Sync Router` quota button has been removed in favor of WE-first sync + optional manual **Edit Plan**).
+- **Interactive Animated 7-Day Daily Burn Chart:** Recorded locally in Room DB (`quota_snapshots`), plotting animated gradient daily GB bars against a dashed **Safe Daily Budget** line (green under budget, orange above budget) with tap-to-inspect day details.
 - **1-Tap Quota Saver Mode:** Switches your router Smart Mode to **Browsing**, turns off Guest Wi-Fi if active, and tightens high-speed bandwidth alerts to `12 Mbps`. Supports optional **Auto-Enable** when remaining data drops to `10%`–`25%`, and automatically restores your previous settings when turned off or when the cycle renews.
 - **Plan Speed vs Actual Line Health Audit:** Inside **Protection → Security & Performance Audit**, Router Control compares your subscribed WE download speed against your router's VDSL line rate (or latest speed test) and flags lines delivering `< 70%` of your paid tier.
 - **Upgraded Home Screen Widget & Quiet 6h Background Sync:** The **Router Control** Glance widget displays remaining GB, days until renewal, and a dynamic green/orange/red progress bar. Optional 6-hour **Quiet Background Sync** (`WorkManager`) refreshes strictly using the active encrypted session only — never submitting logins or triggering CAPTCHA in the background.
