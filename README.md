@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.8.9` (Build `40` • Released `2026-12-29 — Hybrid Guest Wi-Fi Status & QR Password Sync, Validations & MADA Attribution`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.9.0` (Build `41` • Released `2026-12-29 — Access Point Rename & Custom Icons, Zero-Neighbor AP Sync & Device Cache Overhaul`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.8.9`:**
-> - **Hybrid Guest Wi-Fi Multi-Device Sync (`SmartHomeProtocol`, `RouterControlRepository`, `SmartHomeRelayService`, `SmartHomeCloudBridgeTest`):**
-> - Added backward-compatible `guestPassword` & `guestClientIsolation` to `RouterLiveStateSnapshot` and `ssid`/`password`/`clientIsolation` to `CloudRelayCommand` (zero Cloudflare Worker changes required). When Guest Wi-Fi is OFF, `guestPassword` is automatically cleared to `""` in outbound snapshots while preserving saved local settings in DataStore.
-> - Added status-only `SYNC_GUEST_STATE` command (restricted to paired `controller` devices): after a Controller toggles Guest Wi-Fi directly on the local router, it pushes the new ON/OFF state, SSID, password, and isolation to the Active Home Relay Hub without making the Hub touch the router a second time (with automatic `QUERY` fallback if the Hub is on an older APK).
-> - When Google Home / Alexa turns Guest Wi-Fi ON via the Relay Hub, any Controller opening the app automatically syncs the live state, SSID, password, and Client Isolation so the **QR Code** stays accurate.
+> **What's New in `v1.9.0`:**
+> - **Access Point Rename & Custom Icons (`RouterEntities`, `RouterDaos`, `RouterControlDatabase` v4, `AccessPointIcons`, `AccessPointsScreen`):**
+> - Added Room DB migration `MIGRATION_3_4` (`customName` and `customIcon` columns on `access_points`) so custom AP names and icons survive rescans, reboots, and app restarts.
+> - Added 18 room & hardware AP icons (Wi-Fi, Router, Repeater, Mesh Hub, Home, Bedroom, Living Room, Office, Gaming, Kitchen, Dining, Balcony, Garage, Entrance, Hallway, Server, Outdoor, Default) with a 1-tap Icon Picker on the AP icon box and a unified **Edit** dialog to rename and pick an icon.
+> - Custom AP names & icons now appear across AP cards, the Wi-Fi Coverage Map, Devices screen AP badges, Alexa Local Bridge, Google Home Shortcuts, and reboot screens.
 <!-- AUTO-SYNC:END -->
 
 ---
