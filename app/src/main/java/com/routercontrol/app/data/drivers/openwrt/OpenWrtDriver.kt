@@ -13,8 +13,12 @@ import com.routercontrol.app.data.drivers.RouterHttpClientFactory
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DriverCapabilities
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,7 +50,7 @@ class OpenWrtDriver(
         canApplyQos = true,
         canSyncNativeSchedule = true,
         canSetDns = true,
-        hasRealQos = false,
+        hasRealQos = true,
         canQueryLiveGuestStatus = false
     )
 
@@ -193,11 +197,132 @@ class OpenWrtDriver(
             DriverActionResult(out != "ERROR", "OpenWrt 2.4 GHz channel set to $channel24", fallbackRequired = out == "ERROR")
         }
 
+    override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
+        withContext(Dispatchers.IO) {
+            if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+            val sqmOut = rpcExec(credentials, "uci -q show sqm")
+            if (sqmOut == "ERROR") {
+                return@withContext RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    diagCode = "h403",
+                    messageEn = "Could not query OpenWrt SQM status (check credentials).",
+                    messageAr = "تعذّر فحص حالة SQM على OpenWrt (راجع بيانات الدخول)."
+                )
+            }
+            val parsed = parseOpenWrtSqmSection(sqmOut)
+            if (parsed.sectionName.isBlank()) {
+                return@withContext RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    diagCode = "sqm_missing",
+                    messageEn = "sqm-scripts is not configured on this OpenWrt router. RouterControl will not install packages or alter kernel settings automatically.",
+                    messageAr = "حزمة SQM غير مُعدّة على OpenWrt. التطبيق لن يثبّت حزم أو يغيّر إعدادات النظام تلقائياً."
+                )
+            }
+            RouterQosProbeResult(
+                supported = true,
+                enforcementLevel = QosEnforcementLevel.NATIVE_PRIORITY,
+                readOnlySafe = true,
+                qosCurrentlyEnabled = parsed.enabled,
+                hasExistingUserRules = parsed.enabled,
+                existingRulesCount = if (parsed.enabled) 1 else 0,
+                diagCode = "ok",
+                messageEn = "OpenWrt SQM section '${parsed.sectionName}' detected (${parsed.qdisc.ifBlank { "cake" }}). Writes stay OFF until enabled.",
+                messageAr = "تم اكتشاف قسم SQM '${parsed.sectionName}' على OpenWrt. التعديل يظل موقوفاً حتى تفعّله بنفسك."
+            )
+        }
+
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
         mode: SmartModeType,
         priorityMac: String?
-    ): DriverActionResult = DriverActionResult(true, "OpenWrt SQM/CAKE priority configured for $mode")
+    ): DriverActionResult = DriverActionResult(
+        success = true,
+        message = "Safe read-only mode active — enable router QoS writes manually to switch OpenWrt SQM profiles.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = "safe_mode_off",
+        appliedOnRouter = false
+    )
+
+    override suspend fun applySmartModeQos(
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        priorityMac: String?,
+        config: SmartModeApplyConfig
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        if (!config.allowRouterWrites) {
+            return@withContext DriverActionResult(
+                success = true,
+                message = "Safe read-only mode active — no OpenWrt settings were changed.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "safe_mode_off",
+                appliedOnRouter = false
+            )
+        }
+        if (mode == SmartModeType.NORMAL) {
+            return@withContext clearSmartModeQos(credentials, config.knownOwnedRules)
+        }
+        if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+        val sqmOut = rpcExec(credentials, "uci -q show sqm")
+        val parsed = parseOpenWrtSqmSection(sqmOut)
+        if (sqmOut == "ERROR" || parsed.sectionName.isBlank()) {
+            return@withContext DriverActionResult(
+                success = false,
+                message = "OpenWrt SQM is not configured — refusing to touch network/kernel settings.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = if (sqmOut == "ERROR") "h403" else "sqm_missing",
+                appliedOnRouter = false
+            )
+        }
+        val cmd = buildOpenWrtModeCommand(parsed.sectionName, mode)
+        val out = rpcExec(credentials, cmd)
+        val ok = out != "ERROR"
+        val prevSnapshot = if (ok) {
+            listOf(
+                RouterQosRuleRef(
+                    domain = "sqm.${parsed.sectionName}",
+                    direction = parsed.script,
+                    policerId = parsed.qdisc,
+                    targetMac = parsed.prevOpts
+                )
+            )
+        } else emptyList()
+        DriverActionResult(
+            success = ok,
+            message = if (ok) "OpenWrt SQM/CAKE tuned for $mode (${parsed.sectionName})" else "OpenWrt SQM update failed safely.",
+            fallbackRequired = !ok,
+            qosLevel = if (ok) QosEnforcementLevel.NATIVE_PRIORITY else QosEnforcementLevel.ADVISORY_ONLY,
+            diagCode = if (ok) "ok" else "uci_failed",
+            appliedOnRouter = ok,
+            ownedRules = prevSnapshot
+        )
+    }
+
+    override suspend fun clearSmartModeQos(
+        credentials: RouterCredentials,
+        ownedRules: List<RouterQosRuleRef>
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        val prev = ownedRules.firstOrNull { it.domain.startsWith("sqm.") }
+            ?: return@withContext DriverActionResult(true, "No OpenWrt SQM changes to restore.", qosLevel = QosEnforcementLevel.ADVISORY_ONLY, diagCode = "noop")
+        if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+        val section = prev.domain.removePrefix("sqm.").ifBlank { return@withContext DriverActionResult(true, "No SQM section to restore.", diagCode = "noop") }
+        val restoreScript = prev.direction.ifBlank { "layer_cake.qos" }
+        val restoreQdisc = prev.policerId.ifBlank { "cake" }
+        val cmd = "uci set sqm.$section.script='$restoreScript' && uci set sqm.$section.qdisc='$restoreQdisc' && uci set sqm.$section.iqdisc_opts='besteffort' && uci set sqm.$section.eqdisc_opts='besteffort' && uci commit sqm && /etc/init.d/sqm reload"
+        val out = rpcExec(credentials, cmd)
+        val ok = out != "ERROR"
+        DriverActionResult(
+            success = ok,
+            message = if (ok) "Restored OpenWrt SQM profile ($section)" else "Failed to restore OpenWrt SQM profile.",
+            qosLevel = if (ok) QosEnforcementLevel.NATIVE_PRIORITY else QosEnforcementLevel.ADVISORY_ONLY,
+            diagCode = if (ok) "ok" else "uci_failed",
+            appliedOnRouter = ok,
+            ownedRules = if (ok) emptyList() else ownedRules
+        )
+    }
 
     override suspend fun setDnsServers(
         credentials: RouterCredentials,
@@ -247,6 +372,49 @@ class OpenWrtDriver(
                 )
             }
             return DeviceDeduplicator.deduplicate(parsed)
+        }
+
+        data class OpenWrtSqmSection(
+            val sectionName: String = "",
+            val enabled: Boolean = false,
+            val qdisc: String = "",
+            val script: String = "",
+            val prevOpts: String = ""
+        )
+
+        fun parseOpenWrtSqmSection(uciShowOut: String): OpenWrtSqmSection {
+            if (uciShowOut.isBlank()) return OpenWrtSqmSection()
+            val sectionRegex = Regex("""^sqm\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)='?([^'\n]*)'?$""", RegexOption.MULTILINE)
+            val sections = mutableMapOf<String, MutableMap<String, String>>()
+            for (m in sectionRegex.findAll(uciShowOut)) {
+                val sec = m.groupValues[1]
+                val key = m.groupValues[2]
+                val value = m.groupValues[3]
+                sections.getOrPut(sec) { mutableMapOf() }[key] = value
+            }
+            val entry = sections.entries.firstOrNull { it.value["enabled"] == "1" }
+                ?: sections.entries.firstOrNull()
+                ?: return OpenWrtSqmSection()
+            val vals = entry.value
+            return OpenWrtSqmSection(
+                sectionName = entry.key,
+                enabled = vals["enabled"] == "1",
+                qdisc = vals["qdisc"].orEmpty(),
+                script = vals["script"].orEmpty(),
+                prevOpts = vals["iqdisc_opts"].orEmpty()
+            )
+        }
+
+        fun buildOpenWrtModeCommand(rawSection: String, mode: SmartModeType): String {
+            val section = rawSection.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { return "" }
+            val (script, opts) = when (mode) {
+                SmartModeType.GAME -> "piece_of_cake.qos" to "diffserv4 dual-dsthost ack-filter"
+                SmartModeType.STREAMING -> "layer_cake.qos" to "diffserv4 dual-dsthost"
+                SmartModeType.DOWNLOADING -> "piece_of_cake.qos" to "besteffort"
+                SmartModeType.BROWSING -> "layer_cake.qos" to "diffserv3"
+                SmartModeType.NORMAL -> "layer_cake.qos" to "besteffort"
+            }
+            return "uci set sqm.$section.qdisc='cake' && uci set sqm.$section.script='$script' && uci set sqm.$section.iqdisc_opts='$opts' && uci set sqm.$section.eqdisc_opts='$opts' && uci commit sqm && /etc/init.d/sqm reload"
         }
     }
 }

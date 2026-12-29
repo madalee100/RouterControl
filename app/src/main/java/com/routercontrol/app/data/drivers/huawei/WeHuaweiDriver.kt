@@ -15,12 +15,17 @@ import com.routercontrol.app.data.drivers.RouterHttpClientFactory
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DriverCapabilities
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.VdslLineStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -1471,14 +1476,521 @@ class WeHuaweiDriver(
         DriverActionResult(false, "Set 2.4 GHz channel to $channel24 in Huawei ONT WebView", fallbackRequired = true)
     }
 
+    private val ontQosLock = Any()
+
+    override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
+        withContext(Dispatchers.IO) {
+            val base = credentials.baseUrl.trimEnd('/')
+            if (!resolveIsOnt(base)) {
+                return@withContext RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    diagCode = "unsupported_model",
+                    messageEn = "Read-only monitoring mode — this Huawei VDSL firmware does not have a verified safe QoS write API yet.",
+                    messageAr = "وضع مراقبة آمن فقط — واجهة QoS الآمنة غير مؤكدة بعد لهذا الإصدار من Huawei VDSL."
+                )
+            }
+            if (credentials.password.isBlank() && ontSessionCookie.isNullOrBlank()) {
+                return@withContext RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    diagCode = "h403",
+                    messageEn = "Log in with router admin credentials to inspect QoS support (read-only).",
+                    messageAr = "سجّل دخول الراوتر أولاً لفحص دعم QoS (قراءة فقط بدون تعديل)."
+                )
+            }
+            withTimeoutOrNull(12_000L) {
+                synchronized(ontQosLock) {
+                    val html = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+                    if (html.isBlank()) {
+                        return@synchronized RouterQosProbeResult(
+                            supported = false,
+                            enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                            readOnlySafe = true,
+                            diagCode = "qos_unavailable",
+                            messageEn = "QoS page (qosconfig.asp) is hidden or unavailable on this firmware — staying in safe read-only mode.",
+                            messageAr = "صفحة QoS غير متاحة أو مخفية على فيرموير الراوتر — سنبقى في وضع المراقبة الآمن بدون أي تعديل."
+                        )
+                    }
+                    evaluateOntQosProbe(parseOntQosPage(html))
+                }
+            } ?: RouterQosProbeResult(
+                supported = false,
+                enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                readOnlySafe = true,
+                diagCode = "timeout",
+                messageEn = "Router took too long to answer QoS read-only check — staying in safe mode.",
+                messageAr = "الراوتر تأخر في الرد على فحص QoS الآمن — تم إيقاف الفحص بدون أي تعديل."
+            )
+        }
+
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
         mode: SmartModeType,
         priorityMac: String?
     ): DriverActionResult = DriverActionResult(
         success = true,
-        message = "Applied Huawei QoS / Bandwidth Guard profile for $mode"
+        message = "Safe read-only mode active — enable router QoS writes manually after running the read-only probe.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = "safe_mode_off",
+        appliedOnRouter = false
     )
+
+    override suspend fun applySmartModeQos(
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        priorityMac: String?,
+        config: SmartModeApplyConfig
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        if (!config.allowRouterWrites) {
+            return@withContext DriverActionResult(
+                success = true,
+                message = "Safe read-only mode active — no router settings were changed.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "safe_mode_off",
+                appliedOnRouter = false
+            )
+        }
+        if (mode == SmartModeType.NORMAL) {
+            return@withContext clearSmartModeQos(credentials, config.knownOwnedRules)
+        }
+        val base = credentials.baseUrl.trimEnd('/')
+        if (!resolveIsOnt(base)) {
+            return@withContext DriverActionResult(
+                success = false,
+                message = "Read-only monitoring mode active — no changes written to this Huawei VDSL model.",
+                fallbackRequired = false,
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "unsupported_model",
+                appliedOnRouter = false
+            )
+        }
+
+        val cappedTargets = selectHuaweiCapTargets(
+            mode = mode,
+            priorityMac = priorityMac,
+            otherDeviceMacs = config.otherDeviceMacs,
+            excludedMacs = config.excludedMacs,
+            maxRules = MAX_OWNED_ONT_QOS_RULES
+        )
+        val capMbps = when (mode) {
+            SmartModeType.BROWSING -> config.otherDevicesCapMbps.coerceIn(2, 100)
+            SmartModeType.GAME, SmartModeType.STREAMING, SmartModeType.DOWNLOADING ->
+                config.otherDevicesCapMbps.coerceIn(1, 100)
+            SmartModeType.NORMAL -> 0
+        }
+
+        withTimeoutOrNull(22_000L) {
+            synchronized(ontQosLock) {
+                applyOntSmartModeQosLocked(
+                    base = base,
+                    credentials = credentials,
+                    mode = mode,
+                    targetMacs = cappedTargets,
+                    capMbps = capMbps,
+                    knownOwnedRules = config.knownOwnedRules
+                )
+            }
+        } ?: DriverActionResult(
+            success = false,
+            message = "Huawei ONT QoS timed out safely — no further writes attempted.",
+            fallbackRequired = true,
+            qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+            diagCode = "timeout",
+            appliedOnRouter = false,
+            ownedRules = config.knownOwnedRules
+        )
+    }
+
+    override suspend fun clearSmartModeQos(
+        credentials: RouterCredentials,
+        ownedRules: List<RouterQosRuleRef>
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        val safeOwned = ownedRules.filter { it.domain.startsWith(ONT_QOS_CLASS_PREFIX) }
+        if (safeOwned.isEmpty()) {
+            return@withContext DriverActionResult(
+                success = true,
+                message = "No RouterControl QoS rules active on router.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "noop",
+                appliedOnRouter = false,
+                ownedRules = emptyList()
+            )
+        }
+        val base = credentials.baseUrl.trimEnd('/')
+        if (!resolveIsOnt(base)) {
+            return@withContext DriverActionResult(
+                success = true,
+                message = "No active Huawei ONT rules to remove.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "noop",
+                appliedOnRouter = false,
+                ownedRules = emptyList()
+            )
+        }
+        withTimeoutOrNull(18_000L) {
+            synchronized(ontQosLock) {
+                val html = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+                if (html.isBlank()) {
+                    return@synchronized DriverActionResult(
+                        success = false,
+                        message = "Could not open qosconfig.asp to remove RouterControl rules.",
+                        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                        diagCode = "qos_unavailable",
+                        appliedOnRouter = false,
+                        ownedRules = safeOwned
+                    )
+                }
+                val snap = parseOntQosPage(html)
+                val existingDomains = snap.rules.map { it.domain }.toSet()
+                val toDelete = safeOwned.map { it.domain }.filter { it in existingDomains }
+                if (toDelete.isEmpty()) {
+                    return@synchronized DriverActionResult(
+                        success = true,
+                        message = "RouterControl QoS rules were already cleared.",
+                        qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                        diagCode = "ok",
+                        appliedOnRouter = true,
+                        ownedRules = emptyList()
+                    )
+                }
+                val deleted = deleteOntQosRulesLocked(base, credentials, toDelete, html)
+                if (deleted) {
+                    DriverActionResult(
+                        success = true,
+                        message = "Removed ${toDelete.size} RouterControl QoS rule(s); user rules untouched.",
+                        qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                        diagCode = "ok",
+                        appliedOnRouter = true,
+                        ownedRules = emptyList()
+                    )
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "Router did not confirm deleting RouterControl QoS rules.",
+                        qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                        diagCode = "delete_failed",
+                        appliedOnRouter = false,
+                        ownedRules = safeOwned
+                    )
+                }
+            }
+        } ?: DriverActionResult(
+            success = false,
+            message = "Timed out while clearing RouterControl QoS rules.",
+            qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+            diagCode = "timeout",
+            appliedOnRouter = false,
+            ownedRules = safeOwned
+        )
+    }
+
+    private fun applyOntSmartModeQosLocked(
+        base: String,
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        targetMacs: List<String>,
+        capMbps: Int,
+        knownOwnedRules: List<RouterQosRuleRef>
+    ): DriverActionResult {
+        val initialHtml = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+        if (initialHtml.isBlank()) {
+            return DriverActionResult(
+                success = false,
+                message = "QoS page (qosconfig.asp) is unavailable on this firmware — no changes made.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "qos_unavailable",
+                appliedOnRouter = false,
+                ownedRules = knownOwnedRules
+            )
+        }
+        val initialSnap = parseOntQosPage(initialHtml)
+        val probe = evaluateOntQosProbe(initialSnap)
+        if (!probe.supported) {
+            return DriverActionResult(
+                success = false,
+                message = probe.messageEn,
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = probe.diagCode,
+                appliedOnRouter = false,
+                ownedRules = knownOwnedRules
+            )
+        }
+
+        // Remove only our previously created rules before adding the new mode's rules.
+        val ownedDomainSet = knownOwnedRules
+            .map { it.domain }
+            .filter { it.startsWith(ONT_QOS_CLASS_PREFIX) }
+            .toSet()
+        val staleOwned = initialSnap.rules.map { it.domain }.filter { it in ownedDomainSet }
+        if (staleOwned.isNotEmpty()) {
+            val cleaned = deleteOntQosRulesLocked(base, credentials, staleOwned, initialHtml)
+            if (!cleaned) {
+                return DriverActionResult(
+                    success = false,
+                    message = "Could not clear previous RouterControl QoS rules — aborted safely.",
+                    qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                    diagCode = "cleanup_failed",
+                    appliedOnRouter = false,
+                    ownedRules = knownOwnedRules
+                )
+            }
+        }
+
+        if (targetMacs.isEmpty()) {
+            return DriverActionResult(
+                success = true,
+                message = "Mode $mode active — no other online devices needed speed capping.",
+                qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                diagCode = "ok",
+                appliedOnRouter = false,
+                ownedRules = emptyList()
+            )
+        }
+
+        // Never overwrite pre-existing user rules on the same MAC address.
+        val freshHtml0 = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+        if (freshHtml0.isBlank()) {
+            return DriverActionResult(
+                success = false,
+                message = "Failed to refresh qosconfig.asp before applying rules — aborted safely.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "qos_unavailable",
+                appliedOnRouter = false,
+                ownedRules = emptyList()
+            )
+        }
+        val freshSnap0 = parseOntQosPage(freshHtml0)
+        val userProtectedMacs = freshSnap0.rules
+            .flatMap { listOf(it.srcMac.uppercase(), it.destMac.uppercase()) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val safeMacs = targetMacs.filter { it.uppercase() !in userProtectedMacs }
+        if (safeMacs.isEmpty()) {
+            return DriverActionResult(
+                success = true,
+                message = "Existing router QoS rules already cover those devices — left untouched.",
+                qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+                diagCode = "user_rules_preserved",
+                appliedOnRouter = false,
+                ownedRules = emptyList()
+            )
+        }
+
+        val createdRefs = mutableListOf<RouterQosRuleRef>()
+        var currentHtml = freshHtml0
+        val bps = (capMbps.toLong() * 1_000_000L).coerceAtLeast(1_000_000L)
+
+        for (mac in safeMacs) {
+            val policerId = ensureOntPolicerLocked(base, credentials, bps, currentHtml)
+            if (policerId.isBlank()) {
+                // Roll back only rules we created in this call.
+                if (createdRefs.isNotEmpty()) {
+                    deleteOntQosRulesLocked(base, credentials, createdRefs.map { it.domain }, "")
+                }
+                return DriverActionResult(
+                    success = false,
+                    message = "Router did not allocate a QoS policer — rolled back safely.",
+                    qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    diagCode = "policer_failed",
+                    appliedOnRouter = false,
+                    ownedRules = emptyList()
+                )
+            }
+            currentHtml = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+            val beforeDomains = parseOntQosPage(currentHtml).rules.map { it.domain }.toSet()
+            val addedOk = addOntClassificationRuleLocked(
+                base = base,
+                credentials = credentials,
+                mac = mac.uppercase(),
+                policerId = policerId,
+                pageHtml = currentHtml
+            )
+            if (!addedOk) {
+                if (createdRefs.isNotEmpty()) {
+                    deleteOntQosRulesLocked(base, credentials, createdRefs.map { it.domain }, "")
+                }
+                return DriverActionResult(
+                    success = false,
+                    message = "Router rejected QoS rule for $mac — rolled back safely.",
+                    qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    diagCode = "class_add_failed",
+                    appliedOnRouter = false,
+                    ownedRules = emptyList()
+                )
+            }
+            val verifyHtml = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+            val verifySnap = parseOntQosPage(verifyHtml)
+            val newRule = verifySnap.rules.firstOrNull {
+                it.domain !in beforeDomains && it.destMac.equals(mac, ignoreCase = true)
+            }
+            if (newRule == null) {
+                if (createdRefs.isNotEmpty()) {
+                    deleteOntQosRulesLocked(base, credentials, createdRefs.map { it.domain }, verifyHtml)
+                }
+                return DriverActionResult(
+                    success = false,
+                    message = "Router did not confirm saving QoS rule for $mac — rolled back safely.",
+                    qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    diagCode = "verify_failed",
+                    appliedOnRouter = false,
+                    ownedRules = emptyList()
+                )
+            }
+            createdRefs += RouterQosRuleRef(
+                domain = newRule.domain,
+                policerId = policerId,
+                targetMac = mac.uppercase(),
+                direction = "inbound",
+                limitMbps = capMbps.toDouble()
+            )
+            currentHtml = verifyHtml
+        }
+
+        return DriverActionResult(
+            success = true,
+            message = "Applied ${createdRefs.size} verified QoS cap(s) (${capMbps} Mbps) on Huawei ONT for $mode.",
+            qosLevel = QosEnforcementLevel.POLICER_LIMIT,
+            diagCode = "ok",
+            appliedOnRouter = true,
+            ownedRules = createdRefs
+        )
+    }
+
+    private fun postOntQosCgiLocked(
+        base: String,
+        credentials: RouterCredentials,
+        cgiUrl: String,
+        formBuilder: (token: String) -> FormBody,
+        cachedHtml: String
+    ): Pair<Int, String> {
+        fun exec(tok: String): Pair<Int, String> = runCatching {
+            val req = Request.Builder()
+                .url(cgiUrl)
+                .header("Referer", "$base/$ONT_QOS_PAGE")
+                .header("Connection", "close")
+                .post(formBuilder(tok))
+                .build()
+            ontClient.newCall(req).execute().use { resp ->
+                resp.code to resp.body?.string().orEmpty()
+            }
+        }.getOrDefault(0 to "")
+
+        var token = if (cachedHtml.isNotBlank()) extractOntPageToken(cachedHtml) else ""
+        if (token.isBlank()) {
+            token = fetchOntPageTokenAuthenticated(base, ONT_QOS_PAGE, credentials)
+        }
+        if (token.isBlank()) return 403 to ""
+
+        val (code, body) = exec(token)
+        if (code == 403 || isOntSessionExpired(code, body)) {
+            val refreshed = fetchOntPageTokenAuthenticated(base, ONT_QOS_PAGE, credentials)
+            if (refreshed.isNotBlank()) {
+                return exec(refreshed)
+            }
+        }
+        return code to body
+    }
+
+    private fun ensureOntPolicerLocked(
+        base: String,
+        credentials: RouterCredentials,
+        bps: Long,
+        cachedHtml: String
+    ): String {
+        val snap = parseOntQosPage(cachedHtml)
+        val usedPolicers = snap.rules.map { it.policerId }.toSet()
+        snap.policers.firstOrNull { it.enabled && it.peakRateBps == bps && it.id !in usedPolicers }?.let {
+            return it.id
+        }
+        val b = bps.toString()
+        val (code, body) = postOntQosCgiLocked(
+            base = base,
+            credentials = credentials,
+            cgiUrl = "$base/html/bbsp/qosconfig/add.cgi?y=$ONT_QOS_POLICER_PATH&RequestFile=$ONT_QOS_PAGE",
+            formBuilder = { tok ->
+                FormBody.Builder()
+                    .add("y.CommittedRate", b)
+                    .add("y.CommittedBurstSize", b)
+                    .add("y.PeakRate", b)
+                    .add("y.PeakBurstSize", b)
+                    .add("y.PolicerEnable", "1")
+                    .add("x.X_HW_Token", tok)
+                    .build()
+            },
+            cachedHtml = cachedHtml
+        )
+        if (!isOntQosWriteAccepted(code, body)) return ""
+        val verifyHtml = fetchOntPageAuthenticated(base, ONT_QOS_PAGE, credentials)
+        val verifySnap = parseOntQosPage(verifyHtml)
+        val nowUsed = verifySnap.rules.map { it.policerId }.toSet()
+        return verifySnap.policers
+            .firstOrNull { it.enabled && it.peakRateBps == bps && it.id !in nowUsed }
+            ?.id.orEmpty()
+    }
+
+    private fun addOntClassificationRuleLocked(
+        base: String,
+        credentials: RouterCredentials,
+        mac: String,
+        policerId: String,
+        pageHtml: String
+    ): Boolean {
+        val (code, body) = postOntQosCgiLocked(
+            base = base,
+            credentials = credentials,
+            cgiUrl = "$base/html/bbsp/qosconfig/add.cgi?x=$ONT_QOS_CLASS_PATH&RequestFile=$ONT_QOS_PAGE",
+            formBuilder = { tok ->
+                FormBody.Builder()
+                    .add("x.X_HW_Dircetion", "inbound") // Huawei firmware's exact spelling
+                    .add("x.ClassInterface", "ALLLAN")
+                    .add("x.SourceMACAddress", "")
+                    .add("x.DestMACAddress", mac)
+                    .add("x.DestIP", "")
+                    .add("x.DestMask", "")
+                    .add("x.SourceIP", "")
+                    .add("x.SourceMask", "")
+                    .add("x.Protocol", "-1")
+                    .add("x.DestPort", "-1")
+                    .add("x.DestPortRangeMax", "-1")
+                    .add("x.SourcePort", "-1")
+                    .add("x.SourcePortRangeMax", "-1")
+                    .add("x.DSCPMark", "-1")
+                    .add("x.EthernetPriorityMark", "-1")
+                    .add("x.X_HW_OutHardwareQueue", "0")
+                    .add("x.ClassPolicer", policerId)
+                    .add("x.X_HW_Token", tok)
+                    .build()
+            },
+            cachedHtml = pageHtml
+        )
+        return isOntQosWriteAccepted(code, body)
+    }
+
+    private fun deleteOntQosRulesLocked(
+        base: String,
+        credentials: RouterCredentials,
+        domains: List<String>,
+        cachedHtml: String
+    ): Boolean {
+        val safeDomains = domains.filter { it.startsWith(ONT_QOS_CLASS_PREFIX) }
+        if (safeDomains.isEmpty()) return true
+        val (code, body) = postOntQosCgiLocked(
+            base = base,
+            credentials = credentials,
+            cgiUrl = "$base/html/bbsp/qosconfig/del.cgi?RequestFile=$ONT_QOS_PAGE",
+            formBuilder = { tok ->
+                val fb = FormBody.Builder()
+                safeDomains.forEach { fb.add(it, "") }
+                fb.add("x.X_HW_Token", tok)
+                fb.build()
+            },
+            cachedHtml = cachedHtml
+        )
+        return isOntQosWriteAccepted(code, body)
+    }
 
     override suspend fun setDnsServers(
         credentials: RouterCredentials,
@@ -3592,5 +4104,180 @@ class WeHuaweiDriver(
             MessageDigest.getInstance("SHA-256")
                 .digest(input.toByteArray())
                 .joinToString("") { "%02x".format(it) }
+
+        const val ONT_QOS_PAGE = "html/bbsp/qosconfig/qosconfig.asp"
+        const val ONT_QOS_POLICER_PATH = "InternetGatewayDevice.QueueManagement.Policer"
+        const val ONT_QOS_CLASS_PATH = "InternetGatewayDevice.QueueManagement.Classification"
+        const val ONT_QOS_CLASS_PREFIX = "InternetGatewayDevice.QueueManagement.Classification."
+        const val MAX_OWNED_ONT_QOS_RULES = 4
+
+        data class HuaweiOntPolicer(
+            val id: String,
+            val domain: String,
+            val peakRateBps: Long,
+            val enabled: Boolean
+        )
+
+        data class HuaweiOntQosRule(
+            val domain: String,
+            val policerId: String,
+            val srcMac: String,
+            val destMac: String
+        )
+
+        data class HuaweiOntQosSnapshot(
+            val schemaRecognized: Boolean,
+            val noGlobalCeiling: Boolean,
+            val qosEnabled: Boolean,
+            val upKbps: Long,
+            val downKbps: Long,
+            val policers: List<HuaweiOntPolicer>,
+            val rules: List<HuaweiOntQosRule>
+        )
+
+        fun parseOntQosPage(html: String): HuaweiOntQosSnapshot {
+            if (html.isBlank()) {
+                return HuaweiOntQosSnapshot(false, false, false, 0L, 0L, emptyList(), emptyList())
+            }
+            val noCeiling = Regex("""QosBandLimitFlag\s*=\s*['"]?1['"]?""").containsMatchIn(html)
+            val enableCall = Regex("""new\s+QosSmartEnableInfo\s*\(([^)]*)\)""")
+                .find(html)?.groupValues?.getOrNull(1)
+            val enableArgs = if (enableCall != null) extractQuotedJsArgs(enableCall) else emptyList()
+            val enableFlag = enableArgs.getOrNull(1)?.trim().orEmpty()
+            val schemaRecognized = enableFlag == "0" || enableFlag == "1" ||
+                html.contains("QosSmartItem") || html.contains("QosSmartRateItem")
+            val qosEnabled = enableFlag == "1" || (noCeiling && enableFlag.isBlank() && html.contains("QosSmartItem"))
+            val upKbps = enableArgs.getOrNull(2)?.toLongOrNull() ?: 0L
+            val downKbps = enableArgs.getOrNull(3)?.toLongOrNull() ?: 0L
+
+            val policers = Regex("""new\s+QosSmartRateItem\s*\(([^)]*)\)""")
+                .findAll(html)
+                .mapNotNull { m ->
+                    val a = extractQuotedJsArgs(m.groupValues[1])
+                    val domain = a.getOrNull(0)?.trim().orEmpty()
+                    if (domain.isBlank() || a.size < 4) return@mapNotNull null
+                    HuaweiOntPolicer(
+                        id = domain.substringAfterLast('.'),
+                        domain = domain,
+                        peakRateBps = a.getOrNull(2)?.toDoubleOrNull()?.toLong() ?: 0L,
+                        enabled = a.getOrNull(3)?.trim() == "1"
+                    )
+                }.toList()
+
+            val rules = Regex("""new\s+QosSmartItem\s*\(([^)]*)\)""")
+                .findAll(html)
+                .mapNotNull { m ->
+                    val a = extractQuotedJsArgs(m.groupValues[1])
+                    val domain = a.getOrNull(0)?.trim().orEmpty()
+                    if (domain.isBlank() || a.size < 19) return@mapNotNull null
+                    HuaweiOntQosRule(
+                        domain = domain,
+                        policerId = a.getOrNull(16)?.trim().orEmpty(),
+                        srcMac = a.getOrNull(17)?.trim()?.uppercase().orEmpty(),
+                        destMac = a.getOrNull(18)?.trim()?.uppercase().orEmpty()
+                    )
+                }.toList()
+
+            return HuaweiOntQosSnapshot(
+                schemaRecognized = schemaRecognized,
+                noGlobalCeiling = noCeiling,
+                qosEnabled = qosEnabled,
+                upKbps = upKbps,
+                downKbps = downKbps,
+                policers = policers,
+                rules = rules
+            )
+        }
+
+        fun evaluateOntQosProbe(snapshot: HuaweiOntQosSnapshot): RouterQosProbeResult {
+            if (!snapshot.schemaRecognized) {
+                return RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    diagCode = "unrecognized_schema",
+                    messageEn = "QoS page format was not recognized on this firmware — refusing writes to keep firmware safe.",
+                    messageAr = "تنسيق صفحة QoS غير معروف على هذا الفيرموير — تم منع أي تعديل لحماية الراوتر."
+                )
+            }
+            val activeRules = snapshot.rules.filter { (it.policerId.toIntOrNull() ?: -1) >= 0 }
+            if (!snapshot.qosEnabled && activeRules.isNotEmpty()) {
+                return RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    qosCurrentlyEnabled = false,
+                    hasExistingUserRules = true,
+                    hasGlobalBandwidthCeiling = !snapshot.noGlobalCeiling,
+                    existingRulesCount = activeRules.size,
+                    diagCode = "sleeping_limit",
+                    messageEn = "QoS is currently OFF but holds ${activeRules.size} old rule(s). Refusing to enable it so those devices are not slowed down.",
+                    messageAr = "الـ QoS مطفي حالياً لكنه يحتوي على ${activeRules.size} قاعدة قديمة. تم منع تفعيله لحماية الأجهزة الأخرى."
+                )
+            }
+            if (!snapshot.qosEnabled && !snapshot.noGlobalCeiling) {
+                return RouterQosProbeResult(
+                    supported = false,
+                    enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                    readOnlySafe = true,
+                    qosCurrentlyEnabled = false,
+                    hasExistingUserRules = false,
+                    hasGlobalBandwidthCeiling = true,
+                    existingRulesCount = 0,
+                    diagCode = "global_qos_off",
+                    messageEn = "Global QoS is OFF on this router. RouterControl will NOT force-enable global bandwidth limits — enable QoS manually in the router WebUI first, or stay in safe monitoring mode.",
+                    messageAr = "الـ QoS العام مطفي على الراوتر. التطبيق لن يجبر تفعيل سقف سرعة عام — فعّل QoS يدوياً من صفحة الراوتر أولاً أو استمر في وضع المراقبة الآمن."
+                )
+            }
+            return RouterQosProbeResult(
+                supported = true,
+                enforcementLevel = QosEnforcementLevel.POLICER_LIMIT,
+                readOnlySafe = true,
+                qosCurrentlyEnabled = snapshot.qosEnabled,
+                hasExistingUserRules = activeRules.isNotEmpty(),
+                hasGlobalBandwidthCeiling = !snapshot.noGlobalCeiling,
+                existingRulesCount = activeRules.size,
+                diagCode = "ok",
+                messageEn = "Compatible Huawei ONT QoS detected (${activeRules.size} existing rule(s)). Writes stay OFF until you enable them.",
+                messageAr = "تم اكتشاف دعم QoS متوافق على راوتر Huawei ONT (${activeRules.size} قاعدة حالية). التعديل يظل موقوفاً حتى تفعّله بنفسك."
+            )
+        }
+
+        fun selectHuaweiCapTargets(
+            mode: SmartModeType,
+            priorityMac: String?,
+            otherDeviceMacs: List<String>,
+            excludedMacs: Set<String>,
+            maxRules: Int = MAX_OWNED_ONT_QOS_RULES
+        ): List<String> {
+            if (mode == SmartModeType.NORMAL || maxRules <= 0) return emptyList()
+            val excluded = excludedMacs.map { DeviceDeduplicator.normalizeMac(it).uppercase() }.toSet()
+            val priority = priorityMac?.takeIf { it.isNotBlank() }
+                ?.let { DeviceDeduplicator.normalizeMac(it).uppercase() }
+            return otherDeviceMacs
+                .map { DeviceDeduplicator.normalizeMac(it).uppercase() }
+                .filter { it.matches(Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")) }
+                .filter { it != priority && it !in excluded }
+                .distinct()
+                .take(maxRules)
+        }
+
+        fun isOntQosWriteAccepted(statusCode: Int, body: String): Boolean {
+            if (statusCode !in 200..302) return false
+            if (body.contains("login.cgi", ignoreCase = true) || body.contains("txt_Password", ignoreCase = true)) {
+                return false
+            }
+            val errMatch = Regex("""ErrCode\s*=\s*['"]?(0x[0-9a-fA-F]+|\d+)['"]?""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.getOrNull(1)
+            if (errMatch != null) {
+                val parsed = if (errMatch.startsWith("0x", ignoreCase = true)) {
+                    errMatch.substring(2).toLongOrNull(16)
+                } else {
+                    errMatch.toLongOrNull()
+                }
+                return parsed == 0L
+            }
+            return true
+        }
     }
 }

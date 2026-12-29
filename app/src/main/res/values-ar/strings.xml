@@ -308,6 +308,35 @@
     <string name="mood_device_online">متصل</string>
     <string name="mood_device_offline">غير متصل</string>
     <string name="mood_device_paused">موقوف</string>
+    <string name="mood_ping_unknown">Ping —</string>
+    <string name="mood_measure_ping">قياس Ping</string>
+    <string name="mood_bufferbloat_check">فحص الاستجابة</string>
+    <string name="mood_bufferbloat_grade">تقييم الاستجابة %1$s (+%2$dms)</string>
+    <string name="mood_ping_compare">Ping %1$dms ← %2$dms • Jitter %3$dms</string>
+    <string name="mood_ping_live_stats">Ping %1$dms • Jitter %2$dms • Loss %3$.0f%%</string>
+    <string name="mood_status_applied_router">مطبّق على الراوتر (%1$d قاعدة)</string>
+    <string name="mood_status_safe_readonly">وضع حماية آمن (بدون تعديل)</string>
+    <string name="mood_status_rolled_back">تم التراجع تلقائياً</string>
+    <string name="mood_extend_30m">تمديد +30د</string>
+    <string name="mood_time_left">متبقي %1$dد</string>
+    <string name="mood_no_timer">بدون مؤقت</string>
+    <string name="mood_safety_title">أمان QoS للراوتر</string>
+    <string name="mood_safety_desc">افتراضياً الأوضاع بتشتغل في وضع قراءة ومراقبة آمن عشان فيرموير الراوتر ما يتغيرش فيه أي حاجة إلا بموافقتك.</string>
+    <string name="mood_probe_btn">فحص دعم QoS (قراءة فقط)</string>
+    <string name="mood_probe_checking">جاري فحص الراوتر (قراءة فقط)…</string>
+    <string name="mood_allow_writes_title">السماح بتعديل QoS على الراوتر</string>
+    <string name="mood_allow_writes_desc">يضيف قواعد محدودة ومُتتبعة فقط بدون لمس إعدادات الفيرموير العامة.</string>
+    <string name="mood_allow_writes_locked">شغّل فحص القراءة أولاً للتأكد إن الراوتر داعم بأمان.</string>
+    <string name="mood_autorollback_title">تراجع تلقائي عند ارتفاع Ping</string>
+    <string name="mood_autorollback_desc">يمسح قواعد التطبيق تلقائياً لو الـ Ping زاد فجأة.</string>
+    <string name="mood_duration_label">مدة التفعيل</string>
+    <string name="mood_cap_label">حد السرعة لباقي الأجهزة</string>
+    <string name="mood_cap_mbps">%1$d Mbps</string>
+    <string name="mood_excluded_label">أجهزة مستثناة (%1$d)</string>
+    <string name="mood_excluded_manage">تعديل الأجهزة المستثناة</string>
+    <string name="mood_excluded_title">عدم تحديد سرعة هذه الأجهزة</string>
+    <string name="mood_excluded_hint">أجهزة الشغل أو الكاميرات المهمة مش هيتطبق عليها أي حد للسرعة.</string>
+    <string name="mood_done">تم</string>
 
     <!-- Calm Home: الأجهزة -->
     <string name="filter_paused">متوقف</string>

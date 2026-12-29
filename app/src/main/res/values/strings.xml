@@ -311,6 +311,35 @@
     <string name="mood_device_online">Online</string>
     <string name="mood_device_offline">Offline</string>
     <string name="mood_device_paused">Paused</string>
+    <string name="mood_ping_unknown">Ping —</string>
+    <string name="mood_measure_ping">Measure Ping</string>
+    <string name="mood_bufferbloat_check">Bufferbloat Check</string>
+    <string name="mood_bufferbloat_grade">Lag Grade %1$s (+%2$dms)</string>
+    <string name="mood_ping_compare">Ping %1$dms → %2$dms • Jitter %3$dms</string>
+    <string name="mood_ping_live_stats">Ping %1$dms • Jitter %2$dms • Loss %3$.0f%%</string>
+    <string name="mood_status_applied_router">Applied on router (%1$d rules)</string>
+    <string name="mood_status_safe_readonly">Safe read-only mode</string>
+    <string name="mood_status_rolled_back">Auto-rolled back</string>
+    <string name="mood_extend_30m">Extend +30m</string>
+    <string name="mood_time_left">%1$dm left</string>
+    <string name="mood_no_timer">No timer</string>
+    <string name="mood_safety_title">Router QoS Safety</string>
+    <string name="mood_safety_desc">By default, Moods run in read-only safe mode so your router firmware is never modified without your approval.</string>
+    <string name="mood_probe_btn">Check QoS Support (Read-Only)</string>
+    <string name="mood_probe_checking">Checking router (read-only)…</string>
+    <string name="mood_allow_writes_title">Allow QoS writes on router</string>
+    <string name="mood_allow_writes_desc">Applies only small, tracked per-device caps and never touches global firmware settings.</string>
+    <string name="mood_allow_writes_locked">Run the read-only check first to confirm safe support.</string>
+    <string name="mood_autorollback_title">Auto-rollback on Ping spike</string>
+    <string name="mood_autorollback_desc">Automatically clears router rules if latency jumps sharply.</string>
+    <string name="mood_duration_label">Active duration</string>
+    <string name="mood_cap_label">Speed cap for other devices</string>
+    <string name="mood_cap_mbps">%1$d Mbps</string>
+    <string name="mood_excluded_label">Excluded devices (%1$d)</string>
+    <string name="mood_excluded_manage">Manage excluded devices</string>
+    <string name="mood_excluded_title">Never limit these devices</string>
+    <string name="mood_excluded_hint">Work laptops, smart cameras, or important devices stay untouched.</string>
+    <string name="mood_done">Done</string>
 
     <!-- Calm Home: devices -->
     <string name="filter_paused">Paused</string>

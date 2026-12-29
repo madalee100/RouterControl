@@ -26,7 +26,7 @@ class SmartModesEngine {
     ): SmartModeState {
         lowDownloadStreakSamples = 0
         val now = System.currentTimeMillis()
-        val expiresAt = durationMinutes?.let { now + it * 60_000L }
+        val expiresAt = durationMinutes?.takeIf { it > 0 }?.let { now + it * 60_000L }
 
         if (mode == SmartModeType.GAME) {
             val candidates = if (explicitTargetMac != null) {
@@ -47,8 +47,8 @@ class SmartModesEngine {
                     expiresAtMillis = expiresAt,
                     autoRestoreEnabled = true,
                     autoExitWhenIdle = false,
-                    statusNoteEn = "Detected console \"${onlineConsole.displayLabel}\" — Game Mode activated (Gaming QoS & Ping Guard active).$bandWarnEn",
-                    statusNoteAr = "تم اكتشاف الكونسول «${onlineConsole.displayLabel}» وتفعيل وضع الألعاب بنجاح (أولوية اللعب وحماية الـ Ping نشطة).$bandWarnAr",
+                    statusNoteEn = "Detected console \"${onlineConsole.displayLabel}\" — Game Mode activated.$bandWarnEn",
+                    statusNoteAr = "تم اكتشاف الكونسول «${onlineConsole.displayLabel}» وتفعيل وضع الألعاب.$bandWarnAr",
                     activationError = false,
                     isTargetOffline = false
                 )
@@ -113,24 +113,24 @@ class SmartModesEngine {
 
         val (noteEn, noteAr) = when (mode) {
             SmartModeType.STREAMING -> if (targetDevice != null) {
-                "Auto-detected ${targetDevice.displayLabel}. Guaranteed 4K/IPTV bandwidth slice active." to
-                    "تم اكتشاف ${targetDevice.displayLabel} تلقائياً وتخصيص سرعة مستقرة للبث 4K بدون تقطيع."
+                "Target ${targetDevice.displayLabel} selected for steady 4K/IPTV streaming." to
+                    "تم اختيار ${targetDevice.displayLabel} للحفاظ على بث 4K مستقر بدون تقطيع."
             } else {
-                "Streaming Mode active — stabilizing video throughput and limiting background downloads." to
-                    "وضع البث مفعّل — تثبيت سرعة المشاهدة ومنع التحميلات الخلفية من التقطيع."
+                "Streaming Mode active — watching video stability and background load." to
+                    "وضع البث مفعّل — متابعة استقرار المشاهدة وحمل التحميلات الخلفية."
             }
 
             SmartModeType.DOWNLOADING -> if (targetDevice != null) {
-                "Max Throughput unlocked for ${targetDevice.displayLabel}. Auto-exit enabled when download finishes." to
-                    "تم فتح أقصى سرعة للجهاز ${targetDevice.displayLabel} مع إيقاف تلقائي فور انتهاء التحميل."
+                "Download target: ${targetDevice.displayLabel}. Auto-exit enabled when download finishes (< 2 Mbps)." to
+                    "هدف التحميل: ${targetDevice.displayLabel} مع إيقاف تلقائي فور انتهاء التحميل (أقل من 2 Mbps)."
             } else {
-                "Downloading Mode active — maximizing line speed with auto-restore." to
-                    "وضع التحميل السريع مفعّل بأقصى سرعة متاحة مع استعادة تلقائية."
+                "Downloading Mode active — monitoring peak line usage with auto-restore." to
+                    "وضع التحميل السريع مفعّل مع استعادة تلقائية."
             }
 
             SmartModeType.BROWSING ->
-                "Fair-Share balanced QoS active for smooth video calls, work, and fast DNS browsing." to
-                    "توزيع عادل للسرعة بين كل الأجهزة لاستقرار التصفح ومكالمات الفيديو والعمل."
+                "Browsing & Video Calls profile active — fair bandwidth balance and low latency focus." to
+                    "وضع التصفح ومكالمات الفيديو مفعّل — توزيع عادل للسرعة واستقرار الاستجابة."
 
             SmartModeType.NORMAL ->
                 "Standard router profile restored." to
@@ -169,5 +169,37 @@ class SmartModesEngine {
             lowDownloadStreakSamples = 0
         }
         return lowDownloadStreakSamples >= 3
+    }
+
+    /**
+     * Returns true when latency or packet loss degraded significantly after applying router QoS rules,
+     * triggering an automatic safe rollback to NORMAL.
+     */
+    fun shouldAutoRollbackPing(
+        baselinePingMs: Int,
+        baselineLossPct: Double,
+        afterPingMs: Int,
+        afterLossPct: Double
+    ): Boolean {
+        if (baselinePingMs <= 0) return false
+        if (afterPingMs < 0 && afterLossPct >= 50.0) return true
+        val pingSpiked = afterPingMs > 0 && afterPingMs >= baselinePingMs + 40 && afterPingMs >= (baselinePingMs * 1.8).toInt()
+        val lossSpiked = afterLossPct >= baselineLossPct + 20.0
+        return pingSpiked || lossSpiked
+    }
+
+    fun gradeBufferbloat(deltaMs: Int): String = when {
+        deltaMs <= 5 -> "A+"
+        deltaMs <= 15 -> "A"
+        deltaMs <= 30 -> "B"
+        deltaMs <= 60 -> "C"
+        deltaMs <= 120 -> "D"
+        else -> "F"
+    }
+
+    fun recommendedModeForBufferbloat(grade: String): SmartModeType = when (grade) {
+        "A+", "A" -> SmartModeType.NORMAL
+        "B", "C" -> SmartModeType.BROWSING
+        else -> SmartModeType.GAME
     }
 }

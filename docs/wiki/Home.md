@@ -7,7 +7,7 @@
 **Router Control** is an open-source (GNU GPLv3), **100% offline-first** native Android application for managing home routers, secondary Access Points, connected devices, network modes, and family safety without cloud tracking.
 
 <!-- AUTO-SYNC:START -->
-> **Latest Release:** `v2.1.0` (Version Code `50` • `2026-12-29 — Multi-Place & Smart New-Router Detection, Per-Place WE Quota, Huawei ONT Channel Switch & Guest Wi-Fi Reliability`) • **Android:** `8.0+ (API 26–35)` • **Built-in Drivers:** `6`
+> **Latest Release:** `v2.2.0` (Version Code `51` • `2026-12-29 — Firmware-Safe Smart Moods & QoS Engine, Live Ping/Bufferbloat Check, Zero-Scroll Color Wheel & Flag Badges`) • **Android:** `8.0+ (API 26–35)` • **Built-in Drivers:** `6`
 > **Direct APK Download:** [RouterControl-latest.apk](https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk)
 <!-- AUTO-SYNC:END -->
 

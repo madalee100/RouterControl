@@ -13,8 +13,12 @@ import com.routercontrol.app.data.drivers.RouterHttpClientFactory
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DriverCapabilities
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -442,11 +446,40 @@ class WeZteDriver(
             }.getOrElse { DriverActionResult(false, "Open ZTE WebView to change channel", fallbackRequired = true) }
         }
 
+    override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
+        RouterQosProbeResult(
+            supported = false,
+            enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+            readOnlySafe = true,
+            diagCode = "unsupported_model",
+            messageEn = "ZTE WE firmware (H168N/H188A) does not expose a verified safe per-device QoS API — staying in read-only monitoring mode.",
+            messageAr = "فيرموير راوترات ZTE (H168N/H188A) لا يوفر واجهة QoS آمنة ومؤكدة — تم إبقاء المود في وضع المراقبة الآمن لحماية الراوتر."
+        )
+
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
         mode: SmartModeType,
         priorityMac: String?
-    ): DriverActionResult = DriverActionResult(true, "ZTE QoS / Guard active for $mode")
+    ): DriverActionResult = DriverActionResult(
+        success = true,
+        message = "Read-only monitoring active for $mode — no ZTE router QoS settings were changed.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = "unsupported_model",
+        appliedOnRouter = false
+    )
+
+    override suspend fun applySmartModeQos(
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        priorityMac: String?,
+        config: SmartModeApplyConfig
+    ): DriverActionResult = DriverActionResult(
+        success = true,
+        message = "Read-only monitoring active for $mode — no ZTE router QoS settings were changed.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = if (!config.allowRouterWrites) "safe_mode_off" else "unsupported_model",
+        appliedOnRouter = false
+    )
 
     override suspend fun setDnsServers(
         credentials: RouterCredentials,

@@ -285,6 +285,7 @@ private fun RouterControlRootScaffold(
     val routerConfig by repo.routerConfig.collectAsState()
     val auditReport by repo.auditReport.collectAsState()
     val smartMode by repo.smartMode.collectAsState()
+    val smartModePrefs by repo.smartModePrefs.collectAsState()
     val guestWifi by repo.guestWifi.collectAsState()
     val isTogglingGuestWifi by repo.isTogglingGuestWifi.collectAsState()
     val quota by repo.quota.collectAsState()
@@ -606,12 +607,50 @@ private fun RouterControlRootScaffold(
 
                             "moods" -> MoodsScreen(
                                 smartMode = smartMode,
+                                smartModePrefs = smartModePrefs,
                                 devices = devices,
                                 onSelectSmartMode = { mode ->
                                     scope.launch(Dispatchers.IO) { repo.activateSmartMode(mode) }
                                 },
                                 onSelectConsoleForGameMode = { mac ->
                                     scope.launch(Dispatchers.IO) { repo.selectConsoleForGameMode(mac) }
+                                },
+                                onProbeQosSupport = {
+                                    scope.launch(Dispatchers.IO) { repo.probeRouterQosSupport() }
+                                },
+                                onToggleAllowRouterWrites = { allow ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences { it.copy(allowRouterQosWrites = allow) }
+                                    }
+                                },
+                                onToggleAutoRollback = { enabled ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences { it.copy(autoRollbackOnHighPing = enabled) }
+                                    }
+                                },
+                                onSelectDurationMinutes = { mins ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences { it.copy(durationMinutes = mins) }
+                                    }
+                                },
+                                onSelectCapMbps = { mbps ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences {
+                                            it.copy(otherDevicesCapMbps = mbps, browsingCapMbps = mbps)
+                                        }
+                                    }
+                                },
+                                onToggleExcludedMac = { mac ->
+                                    scope.launch(Dispatchers.IO) { repo.toggleSmartModeExcludedMac(mac) }
+                                },
+                                onExtendSmartMode = {
+                                    scope.launch(Dispatchers.IO) { repo.extendSmartMode(30) }
+                                },
+                                onMeasurePing = {
+                                    scope.launch(Dispatchers.IO) { repo.measureMoodPingNow() }
+                                },
+                                onRunBufferbloatCheck = {
+                                    scope.launch(Dispatchers.IO) { repo.runMoodBufferbloatCheck() }
                                 }
                             )
 

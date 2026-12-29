@@ -377,6 +377,58 @@ data class DnsBenchmarkResult(
     val blocksAds: Boolean = false
 )
 
+enum class QosEnforcementLevel {
+    NATIVE_PRIORITY,
+    POLICER_LIMIT,
+    BAND_CAP,
+    ADVISORY_ONLY
+}
+
+@Serializable
+data class RouterQosRuleRef(
+    val domain: String,
+    val policerId: String = "",
+    val targetMac: String = "",
+    val direction: String = "",
+    val limitMbps: Double = 0.0
+)
+
+@Serializable
+data class RouterQosProbeResult(
+    val supported: Boolean = false,
+    val enforcementLevel: QosEnforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+    val readOnlySafe: Boolean = true,
+    val qosCurrentlyEnabled: Boolean = false,
+    val hasExistingUserRules: Boolean = false,
+    val hasGlobalBandwidthCeiling: Boolean = false,
+    val existingRulesCount: Int = 0,
+    val diagCode: String = "",
+    val messageEn: String = "",
+    val messageAr: String = ""
+)
+
+@Serializable
+data class SmartModePreferences(
+    val allowRouterQosWrites: Boolean = false,
+    val durationMinutes: Int = 120,
+    val otherDevicesCapMbps: Int = 5,
+    val browsingCapMbps: Int = 10,
+    val autoRollbackOnHighPing: Boolean = true,
+    val excludedMacs: Set<String> = emptySet()
+)
+
+data class SmartModeApplyConfig(
+    val allowRouterWrites: Boolean = false,
+    val targetMaxMbps: Int = 0,
+    val otherDevicesCapMbps: Int = 5,
+    val otherDeviceMacs: List<String> = emptyList(),
+    val excludedMacs: Set<String> = emptySet(),
+    val knownOwnedRules: List<RouterQosRuleRef> = emptyList(),
+    val lineMaxDownKbps: Int = 0,
+    val lineMaxUpKbps: Int = 0,
+    val durationMinutes: Int? = 120
+)
+
 data class SmartModeState(
     val activeMode: SmartModeType = SmartModeType.NORMAL,
     val targetDeviceMac: String? = null,
@@ -385,9 +437,23 @@ data class SmartModeState(
     val expiresAtMillis: Long? = null,
     val autoRestoreEnabled: Boolean = true,
     val autoExitWhenIdle: Boolean = true,
-    val pingMs: Int = 18,
-    val jitterMs: Int = 2,
+    val pingMs: Int = 0,
+    val jitterMs: Int = 0,
     val packetLossPercent: Double = 0.0,
+    val baselinePingMs: Int = 0,
+    val baselineJitterMs: Int = 0,
+    val baselinePacketLossPercent: Double = 0.0,
+    val hasLivePing: Boolean = false,
+    val bufferbloatGrade: String = "",
+    val bufferbloatDeltaMs: Int = 0,
+    val enforcementLevel: QosEnforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+    val appliedOnRouter: Boolean = false,
+    val routerDiagCode: String = "",
+    val appliedRulesCount: Int = 0,
+    val autoRolledBack: Boolean = false,
+    val isBusy: Boolean = false,
+    val isMeasuringPing: Boolean = false,
+    val qosProbe: RouterQosProbeResult? = null,
     val statusNoteEn: String = "",
     val statusNoteAr: String = "",
     val activationError: Boolean = false,

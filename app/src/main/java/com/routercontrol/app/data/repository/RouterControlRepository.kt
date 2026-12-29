@@ -91,6 +91,7 @@ import com.routercontrol.app.domain.model.IspQuotaBundle
 import com.routercontrol.app.domain.model.IspQuotaSnapshot
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.PlacePromptState
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.QuotaHistoryPoint
 import com.routercontrol.app.domain.model.QuotaSaverState
 import com.routercontrol.app.domain.model.QuotaState
@@ -101,8 +102,12 @@ import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.domain.model.RouterFingerprint
 import com.routercontrol.app.domain.model.RouterProfile
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
 import com.routercontrol.app.domain.model.RouterSchedule
 import com.routercontrol.app.domain.model.ScheduleType
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
+import com.routercontrol.app.domain.model.SmartModePreferences
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
@@ -269,6 +274,15 @@ class RouterControlRepository(
 
     private val _smartMode = MutableStateFlow(SmartModeState())
     val smartMode: StateFlow<SmartModeState> = _smartMode.asStateFlow()
+
+    private val _smartModePrefs = MutableStateFlow(SmartModePreferences())
+    val smartModePrefs: StateFlow<SmartModePreferences> = _smartModePrefs.asStateFlow()
+
+    private val _ownedQosRules = MutableStateFlow<List<RouterQosRuleRef>>(emptyList())
+    val ownedQosRules: StateFlow<List<RouterQosRuleRef>> = _ownedQosRules.asStateFlow()
+
+    private val _isApplyingSmartMode = MutableStateFlow(false)
+    val isApplyingSmartMode: StateFlow<Boolean> = _isApplyingSmartMode.asStateFlow()
 
     private val _guestWifi = MutableStateFlow(GuestWifiState())
     val guestWifi: StateFlow<GuestWifiState> = _guestWifi.asStateFlow()
@@ -440,6 +454,8 @@ class RouterControlRepository(
 
     private fun placeBundleKey(profileId: Long) = stringPreferencesKey("place_bundle_${profileId.coerceAtLeast(1L)}")
     private fun placeWeSessionKey(profileId: Long) = stringPreferencesKey("place_we_enc_session_${profileId.coerceAtLeast(1L)}")
+    private fun placeSmartModePrefsKey(profileId: Long) = stringPreferencesKey("place_smart_mode_prefs_${profileId.coerceAtLeast(1L)}")
+    private fun placeOwnedQosRulesKey(profileId: Long) = stringPreferencesKey("place_owned_qos_rules_${profileId.coerceAtLeast(1L)}")
 
     private fun hydrateQuotaFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): QuotaState {
         val savedBundles = prefs[KEY_QUOTA_ISP_BUNDLES_JSON]?.let { raw ->
@@ -570,6 +586,21 @@ class RouterControlRepository(
             FamilyShieldProvider.valueOf(rawBundle.adultShieldProvider)
         }.getOrDefault(FamilyShieldProvider.ADGUARD_FAMILY)
         _adultShield.value = adultShieldEngine.buildState(rawBundle.adultShieldEnabled, shieldProv, appliedNatively = true)
+
+        val smPrefsRaw = prefs[placeSmartModePrefsKey(profileId)].orEmpty()
+        _smartModePrefs.value = if (smPrefsRaw.isNotBlank()) {
+            runCatching { ispJson.decodeFromString<SmartModePreferences>(smPrefsRaw) }
+                .getOrDefault(SmartModePreferences())
+        } else {
+            SmartModePreferences()
+        }
+        val ownedRaw = prefs[placeOwnedQosRulesKey(profileId)].orEmpty()
+        _ownedQosRules.value = if (ownedRaw.isNotBlank()) {
+            runCatching { ispJson.decodeFromString<List<RouterQosRuleRef>>(ownedRaw) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
 
         if (migratedLegacy || didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
             persistCurrentPlaceBundle(profileId)
@@ -845,6 +876,7 @@ class RouterControlRepository(
             phase == NetworkStatusSummary.REBOOT_PHASE_REBOOTING ||
             _webViewFallbackRequest.value != null ||
             _isTogglingGuestWifi.value ||
+            _isApplyingSmartMode.value ||
             isExecutingSmartHomeCommand
         ) {
             return
@@ -1220,17 +1252,30 @@ class RouterControlRepository(
         // Speed & latency tests run strictly on-demand when the user taps "Run Speed Test".
         val currentMode = _smartMode.value
         if (currentMode.activeMode != SmartModeType.NORMAL) {
-            val targetMbps = mergedDevices.firstOrNull { it.mac == currentMode.targetDeviceMac }?.downloadMbps ?: 0.0
-            if (smartModesEngine.shouldAutoExitDownloading(currentMode, targetMbps)) {
+            val exp = currentMode.expiresAtMillis
+            if (exp != null && exp > 0L && System.currentTimeMillis() >= exp) {
                 activateSmartMode(SmartModeType.NORMAL)
                 logEvent(
                     category = "Modes",
-                    titleEn = "Downloading Mode Auto-Exited",
-                    titleAr = "تم إيقاف وضع التحميل تلقائياً",
-                    detailEn = "Download finished — restored normal network profile.",
-                    detailAr = "انتهى التحميل وتمت استعادة الوضع الطبيعي للشبكة.",
+                    titleEn = "${currentMode.activeMode.name} Mode Expired",
+                    titleAr = "انتهت مدة وضع ${currentMode.activeMode.name}",
+                    detailEn = "Timer finished — restored normal network profile safely.",
+                    detailAr = "انتهى المؤقت وتمت استعادة الوضع الطبيعي بأمان.",
                     severity = AuditSeverity.INFO
                 )
+            } else {
+                val targetMbps = mergedDevices.firstOrNull { it.mac == currentMode.targetDeviceMac }?.downloadMbps ?: 0.0
+                if (smartModesEngine.shouldAutoExitDownloading(currentMode, targetMbps)) {
+                    activateSmartMode(SmartModeType.NORMAL)
+                    logEvent(
+                        category = "Modes",
+                        titleEn = "Downloading Mode Auto-Exited",
+                        titleAr = "تم إيقاف وضع التحميل تلقائياً",
+                        detailEn = "Download finished — restored normal network profile.",
+                        detailAr = "انتهى التحميل وتمت استعادة الوضع الطبيعي للشبكة.",
+                        severity = AuditSeverity.INFO
+                    )
+                }
             }
         }
 
@@ -2945,9 +2990,144 @@ class RouterControlRepository(
     // =========================================================================
     // Smart Modes (Game, Streaming, Downloading, Browsing)
     // =========================================================================
+    suspend fun probeRouterQosSupport(): RouterQosProbeResult {
+        if (_isApplyingSmartMode.value || _isTogglingGuestWifi.value) {
+            return _smartMode.value.qosProbe ?: RouterQosProbeResult(
+                supported = false,
+                readOnlySafe = true,
+                diagCode = "busy",
+                messageEn = "Router is busy with another action — try again in a few seconds.",
+                messageAr = "الراوتر مشغول بعملية أخرى الآن — حاول بعد ثوانٍ."
+            )
+        }
+        _isApplyingSmartMode.value = true
+        _smartMode.value = _smartMode.value.copy(isBusy = true)
+        return try {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            val result = driver.probeQosSupport(creds)
+            _smartMode.value = _smartMode.value.copy(
+                qosProbe = result,
+                enforcementLevel = result.enforcementLevel,
+                routerDiagCode = result.diagCode,
+                isBusy = false
+            )
+            val isArabic = Locale.getDefault().language.startsWith("ar")
+            postBanner(if (isArabic) result.messageAr else result.messageEn)
+            result
+        } finally {
+            _isApplyingSmartMode.value = false
+            _smartMode.value = _smartMode.value.copy(isBusy = false)
+        }
+    }
+
+    suspend fun updateSmartModePreferences(transform: (SmartModePreferences) -> SmartModePreferences) {
+        val next = transform(_smartModePrefs.value)
+        _smartModePrefs.value = next
+        persistSmartModePrefs(activeProfileId(), next)
+    }
+
+    suspend fun toggleSmartModeExcludedMac(mac: String) {
+        val norm = DeviceDeduplicator.normalizeMac(mac).uppercase()
+        updateSmartModePreferences { cur ->
+            val updated = cur.excludedMacs.toMutableSet()
+            if (!updated.add(norm)) updated.remove(norm)
+            cur.copy(excludedMacs = updated)
+        }
+    }
+
+    suspend fun extendSmartMode(extraMinutes: Int = 30) {
+        val cur = _smartMode.value
+        if (cur.activeMode == SmartModeType.NORMAL) return
+        val base = (cur.expiresAtMillis ?: System.currentTimeMillis()).coerceAtLeast(System.currentTimeMillis())
+        _smartMode.value = cur.copy(expiresAtMillis = base + extraMinutes * 60_000L)
+        val isArabic = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (isArabic) "تم تمديد المود +$extraMinutes دقيقة"
+            else "Extended mood by +$extraMinutes min"
+        )
+    }
+
+    suspend fun measureMoodPingNow() {
+        if (_smartMode.value.isMeasuringPing) return
+        _smartMode.value = _smartMode.value.copy(isMeasuringPing = true)
+        try {
+            val ping = toolkit.runPingTest("1.1.1.1", count = 4)
+                .takeIf { it.avgMs > 0 }
+                ?: toolkit.runPingTest(_activeProfile.value.gatewayIp.ifBlank { "192.168.1.1" }, count = 4)
+            if (ping.avgMs > 0) {
+                _smartMode.value = _smartMode.value.copy(
+                    pingMs = ping.avgMs,
+                    jitterMs = ping.jitterMs,
+                    packetLossPercent = ping.packetLossPercent,
+                    hasLivePing = true,
+                    isMeasuringPing = false
+                )
+            } else {
+                _smartMode.value = _smartMode.value.copy(isMeasuringPing = false)
+            }
+        } catch (_: Throwable) {
+            _smartMode.value = _smartMode.value.copy(isMeasuringPing = false)
+        }
+    }
+
+    suspend fun runMoodBufferbloatCheck() {
+        if (_smartMode.value.isMeasuringPing) return
+        _smartMode.value = _smartMode.value.copy(isMeasuringPing = true)
+        try {
+            val baseline = toolkit.runPingTest("1.1.1.1", count = 5)
+            val loaded = toolkit.runPingTest("8.8.8.8", count = 5)
+            val baseMs = if (baseline.avgMs > 0) baseline.avgMs else 0
+            val delta = if (baseMs > 0 && loaded.maxMs > 0) {
+                (loaded.maxMs - baseMs).coerceAtLeast(0)
+            } else 0
+            val grade = smartModesEngine.gradeBufferbloat(delta)
+            _smartMode.value = _smartMode.value.copy(
+                pingMs = if (baseMs > 0) baseMs else _smartMode.value.pingMs,
+                jitterMs = if (baseMs > 0) baseline.jitterMs else _smartMode.value.jitterMs,
+                packetLossPercent = if (baseMs > 0) baseline.packetLossPercent else _smartMode.value.packetLossPercent,
+                baselinePingMs = if (baseMs > 0) baseMs else _smartMode.value.baselinePingMs,
+                hasLivePing = baseMs > 0,
+                bufferbloatGrade = if (baseMs > 0) grade else "",
+                bufferbloatDeltaMs = delta,
+                isMeasuringPing = false
+            )
+            val isArabic = Locale.getDefault().language.startsWith("ar")
+            if (baseMs > 0) {
+                postBanner(
+                    if (isArabic) "نتيجة فحص الاستجابة: $grade (+${delta}ms)"
+                    else "Bufferbloat grade: $grade (+${delta}ms)"
+                )
+            }
+        } catch (_: Throwable) {
+            _smartMode.value = _smartMode.value.copy(isMeasuringPing = false)
+        }
+    }
+
     suspend fun activateSmartMode(mode: SmartModeType, explicitMac: String? = null) {
+        if (_isApplyingSmartMode.value || _isTogglingGuestWifi.value) {
+            val isArabic = Locale.getDefault().language.startsWith("ar")
+            postBanner(
+                if (isArabic) "الراوتر مشغول بعملية أخرى — انتظر ثوانٍ وحاول مرة أخرى."
+                else "Router is busy with another operation — wait a moment and retry."
+            )
+            return
+        }
+        _isApplyingSmartMode.value = true
+        _smartMode.value = _smartMode.value.copy(isBusy = true, autoRolledBack = false)
+        try {
+            activateSmartModeInternal(mode, explicitMac)
+        } finally {
+            _isApplyingSmartMode.value = false
+            _smartMode.value = _smartMode.value.copy(isBusy = false)
+        }
+    }
+
+    private suspend fun activateSmartModeInternal(mode: SmartModeType, explicitMac: String? = null) {
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        val smPrefs = _smartModePrefs.value
+        val isArabic = Locale.getDefault().language.startsWith("ar")
 
         val evaluationDevices = if (mode == SmartModeType.GAME) {
             // Pull live online/offline status from the router first so we know immediately if the console is ON or OFF
@@ -3014,41 +3194,157 @@ class RouterControlRepository(
             _devices.value
         }
 
-        val state = smartModesEngine.activateMode(mode, evaluationDevices, explicitMac)
-        _smartMode.value = state
-        val isArabic = Locale.getDefault().language.startsWith("ar")
+        val duration = if (mode == SmartModeType.NORMAL) null else smPrefs.durationMinutes.takeIf { it > 0 }
+        val baseState = smartModesEngine.activateMode(mode, evaluationDevices, explicitMac, durationMinutes = duration)
 
-        if (state.activationError) {
+        if (baseState.activationError) {
+            _smartMode.value = baseState.copy(
+                qosProbe = _smartMode.value.qosProbe,
+                bufferbloatGrade = _smartMode.value.bufferbloatGrade,
+                bufferbloatDeltaMs = _smartMode.value.bufferbloatDeltaMs,
+                pingMs = _smartMode.value.pingMs,
+                jitterMs = _smartMode.value.jitterMs,
+                hasLivePing = _smartMode.value.hasLivePing
+            )
             logEvent(
                 category = "Smart Modes",
                 titleEn = "Game Mode Not Activated",
                 titleAr = "لم يتم تفعيل وضع الألعاب",
-                detailEn = state.statusNoteEn,
-                detailAr = state.statusNoteAr,
+                detailEn = baseState.statusNoteEn,
+                detailAr = baseState.statusNoteAr,
                 severity = AuditSeverity.WARNING
             )
-            postBanner(if (isArabic) state.statusNoteAr else state.statusNoteEn)
+            postBanner(if (isArabic) baseState.statusNoteAr else baseState.statusNoteEn)
             return
         }
 
-        driver.applySmartModeQos(creds, mode, state.targetDeviceMac)
+        // Measure fast live baseline ping before applying any router QoS rules (read-only).
+        val baselinePing = runCatching { toolkit.runPingTest("1.1.1.1", count = 3) }.getOrNull()
+        val hasBaseline = baselinePing != null && baselinePing.avgMs > 0
+
+        val capMbps = if (mode == SmartModeType.BROWSING) smPrefs.browsingCapMbps else smPrefs.otherDevicesCapMbps
+        val otherOnlineMacs = _devices.value
+            .filter { it.isOnline && !it.isBlocked && !it.mac.equals(baseState.targetDeviceMac, ignoreCase = true) }
+            .sortedByDescending { it.downloadMbps }
+            .map { it.mac }
+
+        val applyConfig = SmartModeApplyConfig(
+            allowRouterWrites = smPrefs.allowRouterQosWrites,
+            otherDevicesCapMbps = capMbps,
+            otherDeviceMacs = otherOnlineMacs,
+            excludedMacs = smPrefs.excludedMacs,
+            knownOwnedRules = _ownedQosRules.value,
+            durationMinutes = duration
+        )
+
+        val driverRes = if (mode == SmartModeType.NORMAL) {
+            driver.clearSmartModeQos(creds, _ownedQosRules.value)
+        } else {
+            driver.applySmartModeQos(creds, mode, baseState.targetDeviceMac, applyConfig)
+        }
+
+        // Persist ONLY RouterControl-owned rule references for safe future cleanup.
+        _ownedQosRules.value = driverRes.ownedRules
+        persistOwnedQosRules(activeProfileId(), driverRes.ownedRules)
+
+        // Optional post-apply ping check + automatic safe rollback if latency degraded sharply.
+        var afterPing = baselinePing
+        var rolledBack = false
+        if (mode != SmartModeType.NORMAL &&
+            driverRes.appliedOnRouter &&
+            smPrefs.autoRollbackOnHighPing &&
+            hasBaseline
+        ) {
+            val probeAfter = runCatching { toolkit.runPingTest("1.1.1.1", count = 3) }.getOrNull()
+            if (probeAfter != null && smartModesEngine.shouldAutoRollbackPing(
+                    baselinePingMs = baselinePing!!.avgMs,
+                    baselineLossPct = baselinePing.packetLossPercent,
+                    afterPingMs = probeAfter.avgMs,
+                    afterLossPct = probeAfter.packetLossPercent
+                )
+            ) {
+                driver.clearSmartModeQos(creds, driverRes.ownedRules)
+                _ownedQosRules.value = emptyList()
+                persistOwnedQosRules(activeProfileId(), emptyList())
+                rolledBack = true
+            }
+            if (probeAfter != null && probeAfter.avgMs > 0) afterPing = probeAfter
+        }
+
+        val finalMode = if (rolledBack) SmartModeType.NORMAL else mode
+        val finalNoteEn = when {
+            rolledBack -> "Auto-rolled back to Normal because Ping spiked after applying QoS rules (router restored safely)."
+            driverRes.diagCode == "safe_mode_off" -> "${baseState.statusNoteEn} (Safe read-only mode: no router settings changed.)"
+            driverRes.appliedOnRouter -> "${baseState.statusNoteEn} (${driverRes.message})"
+            driverRes.diagCode.isNotBlank() && driverRes.diagCode != "ok" && driverRes.diagCode != "noop" ->
+                "${baseState.statusNoteEn} (Read-only fallback: ${driverRes.message})"
+            else -> baseState.statusNoteEn
+        }
+        val finalNoteAr = when {
+            rolledBack -> "تم الرجوع التلقائي للوضع العادي بسبب ارتفاع الـ Ping بعد تطبيق القواعد (الراوتر عاد بأمان)."
+            driverRes.diagCode == "safe_mode_off" -> "${baseState.statusNoteAr} (وضع الحماية الآمن مفعّل: لم يتم تغيير أي إعداد في الراوتر.)"
+            driverRes.appliedOnRouter -> "${baseState.statusNoteAr} (تم تطبيق ${driverRes.ownedRules.size} قاعدة آمنة على الراوتر.)"
+            driverRes.diagCode.isNotBlank() && driverRes.diagCode != "ok" && driverRes.diagCode != "noop" ->
+                "${baseState.statusNoteAr} (وضع مراقبة آمن بدون تعديل: ${driverRes.diagCode})"
+            else -> baseState.statusNoteAr
+        }
+
+        val effectivePing = afterPing?.takeIf { it.avgMs > 0 }
+        _smartMode.value = baseState.copy(
+            activeMode = finalMode,
+            expiresAtMillis = if (finalMode == SmartModeType.NORMAL) null else baseState.expiresAtMillis,
+            pingMs = effectivePing?.avgMs ?: _smartMode.value.pingMs,
+            jitterMs = effectivePing?.jitterMs ?: _smartMode.value.jitterMs,
+            packetLossPercent = effectivePing?.packetLossPercent ?: _smartMode.value.packetLossPercent,
+            baselinePingMs = if (hasBaseline) baselinePing!!.avgMs else _smartMode.value.baselinePingMs,
+            baselineJitterMs = if (hasBaseline) baselinePing!!.jitterMs else _smartMode.value.baselineJitterMs,
+            baselinePacketLossPercent = if (hasBaseline) baselinePing!!.packetLossPercent else _smartMode.value.baselinePacketLossPercent,
+            hasLivePing = effectivePing != null || _smartMode.value.hasLivePing,
+            bufferbloatGrade = _smartMode.value.bufferbloatGrade,
+            bufferbloatDeltaMs = _smartMode.value.bufferbloatDeltaMs,
+            enforcementLevel = if (rolledBack) QosEnforcementLevel.ADVISORY_ONLY else driverRes.qosLevel,
+            appliedOnRouter = !rolledBack && driverRes.appliedOnRouter,
+            routerDiagCode = if (rolledBack) "auto_rollback" else driverRes.diagCode,
+            appliedRulesCount = if (rolledBack) 0 else driverRes.ownedRules.size,
+            autoRolledBack = rolledBack,
+            qosProbe = _smartMode.value.qosProbe,
+            statusNoteEn = finalNoteEn,
+            statusNoteAr = finalNoteAr
+        )
+
         logEvent(
             category = "Smart Modes",
-            titleEn = if (mode == SmartModeType.GAME && state.targetDeviceName != null) {
-                "Game Mode Active (${state.targetDeviceName})"
+            titleEn = if (rolledBack) {
+                "Auto-Rolled Back ${mode.name} Mode"
+            } else if (finalMode == SmartModeType.GAME && baseState.targetDeviceName != null) {
+                "Game Mode Active (${baseState.targetDeviceName})"
             } else {
-                "Activated ${mode.name} Mode"
+                "Activated ${finalMode.name} Mode"
             },
-            titleAr = if (mode == SmartModeType.GAME && state.targetDeviceName != null) {
-                "تفعيل وضع الألعاب (${state.targetDeviceName})"
+            titleAr = if (rolledBack) {
+                "تراجع تلقائي من وضع ${mode.name}"
+            } else if (finalMode == SmartModeType.GAME && baseState.targetDeviceName != null) {
+                "تفعيل وضع الألعاب (${baseState.targetDeviceName})"
             } else {
-                "تفعيل وضع ${mode.name}"
+                "تفعيل وضع ${finalMode.name}"
             },
-            detailEn = state.statusNoteEn,
-            detailAr = state.statusNoteAr,
-            severity = AuditSeverity.PASS
+            detailEn = finalNoteEn,
+            detailAr = finalNoteAr,
+            severity = if (rolledBack) AuditSeverity.WARNING else AuditSeverity.PASS
         )
-        postBanner(if (isArabic) state.statusNoteAr else state.statusNoteEn)
+        postBanner(if (isArabic) finalNoteAr else finalNoteEn)
+    }
+
+    private suspend fun persistSmartModePrefs(profileId: Long, prefs: SmartModePreferences) {
+        val raw = runCatching { ispJson.encodeToString(prefs) }.getOrDefault("")
+        if (raw.isNotBlank()) {
+            context.appPrefs.edit { it[placeSmartModePrefsKey(profileId)] = raw }
+        }
+    }
+
+    private suspend fun persistOwnedQosRules(profileId: Long, rules: List<RouterQosRuleRef>) {
+        val raw = runCatching { ispJson.encodeToString(rules) }.getOrDefault("[]")
+        context.appPrefs.edit { it[placeOwnedQosRulesKey(profileId)] = raw }
     }
 
     // =========================================================================
@@ -5448,15 +5744,29 @@ class RouterControlRepository(
                                 message = "Hardware QoS Smart Modes are not supported on this router."
                             )
                         }
+                        if (_isTogglingGuestWifi.value || _isApplyingSmartMode.value) {
+                            return@withLock CloudRelayCommandResult(
+                                commandId = cmd.commandId,
+                                ok = false,
+                                errorCode = "deviceBusy",
+                                message = "Router is busy with another operation."
+                            )
+                        }
                         val targetMode = runCatching {
                             SmartModeType.valueOf(cmd.mode.orEmpty().uppercase())
                         }.getOrDefault(SmartModeType.NORMAL)
                         activateSmartMode(targetMode)
-                        recordSmartHomeCommandSummary("Smart Mode -> ${targetMode.name} (${cmd.source})")
+                        val after = _smartMode.value
+                        val appliedOk = !after.activationError && !after.autoRolledBack
+                        recordSmartHomeCommandSummary(
+                            if (appliedOk) "Smart Mode -> ${targetMode.name} (${cmd.source})"
+                            else "Smart Mode failed -> ${targetMode.name} (${cmd.source})"
+                        )
                         CloudRelayCommandResult(
                             commandId = cmd.commandId,
-                            ok = true,
-                            message = "Mode set to ${targetMode.name}",
+                            ok = appliedOk,
+                            errorCode = if (appliedOk) null else "transientError",
+                            message = after.statusNoteEn.ifBlank { "Mode set to ${after.activeMode.name}" },
                             state = buildRouterLiveStateSnapshot(syncLiveFromRouter = false)
                         )
                     }

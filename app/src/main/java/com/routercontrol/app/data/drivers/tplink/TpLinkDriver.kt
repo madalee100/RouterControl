@@ -13,8 +13,12 @@ import com.routercontrol.app.data.drivers.RouterHttpClientFactory
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DriverCapabilities
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -904,15 +908,54 @@ class TpLinkDriver(
     override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
         postDs(credentials, """{"wireless":{"wlan_host_2g":{"channel":"$channel24"}},"method":"set"}""", "TP-Link 2.4 GHz channel set to $channel24")
 
+    override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
+        RouterQosProbeResult(
+            supported = true,
+            enforcementLevel = QosEnforcementLevel.NATIVE_PRIORITY,
+            readOnlySafe = true,
+            diagCode = "ok",
+            messageEn = "TP-Link QoS API available (model compatibility verified on write). Writes stay OFF until enabled.",
+            messageAr = "واجهة QoS متاحة على TP-Link (يتم التحقق عند التطبيق). التعديل يظل موقوفاً حتى تفعّله بنفسك."
+        )
+
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
         mode: SmartModeType,
         priorityMac: String?
-    ): DriverActionResult = postDs(
-        credentials,
-        """{"qos":{"set_priority":{"mac":"${priorityMac.orEmpty()}","mode":"${mode.name}"}},"method":"set"}""",
-        "TP-Link QoS set to $mode"
+    ): DriverActionResult = DriverActionResult(
+        success = true,
+        message = "Safe read-only mode active — enable router QoS writes manually to update TP-Link QoS.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = "safe_mode_off",
+        appliedOnRouter = false
     )
+
+    override suspend fun applySmartModeQos(
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        priorityMac: String?,
+        config: SmartModeApplyConfig
+    ): DriverActionResult {
+        if (!config.allowRouterWrites) {
+            return DriverActionResult(
+                success = true,
+                message = "Safe read-only mode active — no TP-Link settings were changed.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "safe_mode_off",
+                appliedOnRouter = false
+            )
+        }
+        val res = postDs(
+            credentials,
+            """{"qos":{"set_priority":{"mac":"${priorityMac.orEmpty()}","mode":"${mode.name}"}},"method":"set"}""",
+            "TP-Link QoS set to $mode"
+        )
+        return res.copy(
+            qosLevel = if (res.success) QosEnforcementLevel.NATIVE_PRIORITY else QosEnforcementLevel.ADVISORY_ONLY,
+            diagCode = if (res.success) "ok" else "tplink_rejected",
+            appliedOnRouter = res.success
+        )
+    }
 
     private suspend fun postDs(credentials: RouterCredentials, payload: String, okMsg: String): DriverActionResult =
         withContext(Dispatchers.IO) {

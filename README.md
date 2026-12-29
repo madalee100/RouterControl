@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.1.0` (Build `50` • Released `2026-12-29 — Multi-Place & Smart New-Router Detection, Per-Place WE Quota, Huawei ONT Channel Switch & Guest Wi-Fi Reliability`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.2.0` (Build `51` • Released `2026-12-29 — Firmware-Safe Smart Moods & QoS Engine, Live Ping/Bufferbloat Check, Zero-Scroll Color Wheel & Flag Badges`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.1.0`:**
-> - **Multi-Place & Smart New-Router Detection (`RouterFingerprintCollector`, `PlaceMatchEngine`, `PlaceSheets`, `CalmTopBar`):**
-> - Unauthenticated hardware fingerprinting (gateway TLS certificate SHA-256, unicast SSDP UUID, known BSSID & 5-octet prefix matching, opportunistic ARP MAC, and subnet) identifies whether you are at your active home, a different saved place, or an unknown router **before** sending any admin credentials.
-> - **Strict Credential Gate:** saved router passwords are never sent to an unrecognized or ignored router, and a 1-strike auth-rejection guard prompts you to update the password instead of triggering router login lockouts.
-> - **Always Ask Before Switching:** when connecting to another saved place or a new router, RouterControl always asks you first — switch places, add as a new place, link a new Access Point/extender to the same home, replace your home router (preserving devices & WE quota), or ignore the network (cafe/work/friend).
+> **What's New in `v2.2.0`:**
+> - **Firmware-Safe Smart Moods & Hardware QoS (`RouterDriver`, `WeHuaweiDriver`, `OpenWrtDriver`, `MikroTikDriver`, `TpLinkDriver`, `WeZteDriver`):**
+> - **Safe Read-Only Mode by default (`allowRouterQosWrites = false`):** Moods never send write commands to your router firmware unless you first run the **Check QoS Support (Read-Only)** probe and explicitly enable QoS writes.
+> - **Huawei EchoLife ONT (`HG8145V5` / `TEDATA2`) Safety Guards:** parses `html/bbsp/qosconfig/qosconfig.asp` read-only first, refuses writes on hidden/unrecognized schemas, refuses to force-enable global QoS or sleeping pre-existing user rules, caps tracked rules at `4`, allocates dedicated non-shared policers (`x.X_HW_Dircetion`), verifies after write, rolls back on partial failure, omits `Origin`, and pauses `refreshAll()` polling during probes/writes.
+> - **OpenWrt SQM/CAKE & MikroTik Simple Queue Support:** OpenWrt switches `diffserv4` profiles only on pre-configured `sqm` sections (with section-name sanitization); MikroTik creates/removes only queues tagged `comment="RouterControl-Mood"`; TP-Link gates QoS writes behind explicit opt-in; ZTE stays transparently `ADVISORY_ONLY`.
 <!-- AUTO-SYNC:END -->
 
 ---

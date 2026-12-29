@@ -5,6 +5,23 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-29 — Firmware-Safe Smart Moods & QoS Engine, Live Ping/Bufferbloat Check, Zero-Scroll Color Wheel & Flag Badges
+
+### Added
+- **Firmware-Safe Smart Moods & Hardware QoS (`RouterDriver`, `WeHuaweiDriver`, `OpenWrtDriver`, `MikroTikDriver`, `TpLinkDriver`, `WeZteDriver`):**
+  - **Safe Read-Only Mode by default (`allowRouterQosWrites = false`):** Moods never send write commands to your router firmware unless you first run the **Check QoS Support (Read-Only)** probe and explicitly enable QoS writes.
+  - **Huawei EchoLife ONT (`HG8145V5` / `TEDATA2`) Safety Guards:** parses `html/bbsp/qosconfig/qosconfig.asp` read-only first, refuses writes on hidden/unrecognized schemas, refuses to force-enable global QoS or sleeping pre-existing user rules, caps tracked rules at `4`, allocates dedicated non-shared policers (`x.X_HW_Dircetion`), verifies after write, rolls back on partial failure, omits `Origin`, and pauses `refreshAll()` polling during probes/writes.
+  - **OpenWrt SQM/CAKE & MikroTik Simple Queue Support:** OpenWrt switches `diffserv4` profiles only on pre-configured `sqm` sections (with section-name sanitization); MikroTik creates/removes only queues tagged `comment="RouterControl-Mood"`; TP-Link gates QoS writes behind explicit opt-in; ZTE stays transparently `ADVISORY_ONLY`.
+- **Live Telemetry, Customization & Auto-Rollback (`SmartModesEngine`, `RouterControlRepository`, `MoodsScreen`, `MoodUi`):**
+  - Replaced hardcoded fallback ping values with real on-demand **Ping / Jitter / Packet Loss** measurements and a **Bufferbloat Check (`A+`–`F`)**.
+  - Added per-place saved preferences (`SmartModePreferences`), owned rule persistence (`RouterQosRuleRef`), timed durations (`30m`/`1h`/`2h`/`4h`/unlimited) with `Extend +30m`, speed cap chips (`2`/`5`/`8`/`12 Mbps`), **Excluded devices** picker, and **Auto-Rollback on Ping spike**.
+  - Added EN/AR strings for all Moods safety controls and hardened SmartHome `SET_SMART_MODE` responses.
+  - Added unit tests in `SmartModeQosSafetyTest` covering Huawei ONT parsing/guards, OpenWrt sanitization, MikroTik queue payloads, auto-rollback, and bufferbloat grading.
+
+### Changed & Improved
+- **Zero-Scroll Custom Color Wheel (`PreferencesSheet`):** opening the custom color wheel now switches into a dedicated compact view with Back arrow, live `#HEX` preview, color wheel, brightness slider, and an always-visible **Apply color** button (no scrolling required).
+- **Language Flag Badges (`PreferencesSheet`):** replaced generic icons with crisp Canvas-drawn circular **US** (for US English) and **Egypt** (for Arabic) flags that render consistently across all Android devices.
+
 ## [2.1.0] - 2026-12-29 — Multi-Place & Smart New-Router Detection, Per-Place WE Quota, Huawei ONT Channel Switch & Guest Wi-Fi Reliability
 
 ### Added

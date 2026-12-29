@@ -101,8 +101,6 @@ fun consoleNameFor(smartMode: SmartModeState, devices: List<ClientDevice>): Stri
     return null
 }
 
-/** Effective ping shown for the active mood. */
-fun moodPingMs(smartMode: SmartModeState): Int {
-    val spec = moodSpecFor(smartMode.activeMode)
-    return if (smartMode.pingMs > 0) smartMode.pingMs else spec.referencePingMs
-}
+/** Real measured ping for the active mood, or null when not yet measured. */
+fun moodPingMs(smartMode: SmartModeState): Int? =
+    if (smartMode.hasLivePing && smartMode.pingMs > 0) smartMode.pingMs else null

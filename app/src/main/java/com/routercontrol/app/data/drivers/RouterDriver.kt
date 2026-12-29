@@ -6,8 +6,12 @@ package com.routercontrol.app.data.drivers
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DriverCapabilities
+import com.routercontrol.app.domain.model.QosEnforcementLevel
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterQosProbeResult
+import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 
 data class RouterCredentials(
@@ -20,7 +24,11 @@ data class RouterCredentials(
 data class DriverActionResult(
     val success: Boolean,
     val message: String = "",
-    val fallbackRequired: Boolean = false
+    val fallbackRequired: Boolean = false,
+    val qosLevel: QosEnforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+    val diagCode: String = "",
+    val appliedOnRouter: Boolean = false,
+    val ownedRules: List<RouterQosRuleRef> = emptyList()
 )
 
 data class GuestWifiRouterStatus(
@@ -61,11 +69,62 @@ interface RouterDriver {
         maxSpeedMbps: Int
     ): DriverActionResult
 
+    /**
+     * Strict read-only check of whether the connected router firmware safely exposes QoS controls.
+     * Implementations MUST NOT perform any POST/PUT/DELETE/UCI-write calls inside this method.
+     */
+    suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
+        RouterQosProbeResult(
+            supported = false,
+            enforcementLevel = QosEnforcementLevel.ADVISORY_ONLY,
+            readOnlySafe = true,
+            diagCode = "unsupported_model",
+            messageEn = "Read-only monitoring mode — this driver does not expose verified hardware QoS rules.",
+            messageAr = "وضع مراقبة آمن فقط — هذا الراوتر لا يوفر قواعد QoS مؤكدة للتطبيق."
+        )
+
     suspend fun applySmartModeQos(
         credentials: RouterCredentials,
         mode: SmartModeType,
         priorityMac: String?
     ): DriverActionResult
+
+    /**
+     * Config-aware, firmware-safe QoS application.
+     * Implementations MUST respect config.allowRouterWrites == false (dry-run / zero router writes).
+     */
+    suspend fun applySmartModeQos(
+        credentials: RouterCredentials,
+        mode: SmartModeType,
+        priorityMac: String?,
+        config: SmartModeApplyConfig
+    ): DriverActionResult {
+        if (!config.allowRouterWrites) {
+            return DriverActionResult(
+                success = true,
+                message = "Safe read-only mode active — no router settings were changed.",
+                qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+                diagCode = "safe_mode_off",
+                appliedOnRouter = false
+            )
+        }
+        return applySmartModeQos(credentials, mode, priorityMac)
+    }
+
+    /**
+     * Removes ONLY rules previously created and tracked by RouterControl.
+     * Never deletes pre-existing user rules or resets router-wide QoS configuration.
+     */
+    suspend fun clearSmartModeQos(
+        credentials: RouterCredentials,
+        ownedRules: List<RouterQosRuleRef> = emptyList()
+    ): DriverActionResult = DriverActionResult(
+        success = true,
+        message = "No router QoS rules to remove.",
+        qosLevel = QosEnforcementLevel.ADVISORY_ONLY,
+        diagCode = "noop",
+        appliedOnRouter = false
+    )
 
     suspend fun setDnsServers(
         credentials: RouterCredentials,
