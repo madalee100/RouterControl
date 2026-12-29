@@ -205,9 +205,10 @@ class WeHuaweiDriver(
             }
         }
 
-        // Graceful offline LAN scanner fallback if firmware restricts host endpoints
+        // Graceful offline LAN scanner fallback if firmware restricts host endpoints (local Wi-Fi only)
+        if (!credentials.allowLanFallback) return@withContext emptyList()
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
-        val subnet = hostIp.substringBeforeLast('.', "192.168.1")
+        val subnet = hostIp.substringBeforeLast('.', "")
         lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 

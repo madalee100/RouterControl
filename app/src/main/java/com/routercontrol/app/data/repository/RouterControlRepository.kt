@@ -568,10 +568,21 @@ class RouterControlRepository(
         if (_isScanningDevices.value) return
         _isScanningDevices.value = true
         try {
+            val gw = gatewayDiscovery.discover()
+            val profile = _activeProfile.value
+            val resolved = remoteSwitcher.resolveEndpoint(profile, gw.ssid, gw.isOnWifi, gw.isOnWifi)
+            val isAr = Locale.getDefault().language.startsWith("ar")
+            if (!gw.isOnWifi && !resolved.isRemote) {
+                refreshAllInternal(includeLanSweep = false, pruneUncustomizedOffline = false)
+                postBanner(
+                    if (isAr) "اتصل بشبكة Wi-Fi لفحص أجهزة الراوتر (أنت على بيانات الهاتف حالياً)"
+                    else "Connect to Wi-Fi to scan local router devices (currently on mobile data)"
+                )
+                return
+            }
             refreshAllInternal(includeLanSweep = true, pruneUncustomizedOffline = true)
             val total = _devices.value.size
             val online = _devices.value.count { it.isOnline && !it.isBlocked }
-            val isAr = Locale.getDefault().language.startsWith("ar")
             postBanner(
                 if (isAr) "تم تحديث الشبكة الموحدة: $online متصل الآن (إجمالي $total جهاز)"
                 else "Unified network scan complete: $online online ($total total)"
@@ -678,8 +689,51 @@ class RouterControlRepository(
         includeLanSweep: Boolean,
         pruneUncustomizedOffline: Boolean = false
     ) {
-        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val gw = gatewayDiscovery.discover()
+        val initialProfile = _activeProfile.value
+        val initialResolved = remoteSwitcher.resolveEndpoint(
+            profile = initialProfile,
+            currentWifiSsid = gw.ssid,
+            isOnWifi = gw.isOnWifi,
+            isLocalGatewayReachable = gw.isOnWifi
+        )
+
+        // Never probe 192.168.1.x, local AP IPs, or run LAN sweeps over cellular/mobile data
+        // when Remote Access is disabled — doing so can hit carrier CGNAT/internal nodes and
+        // wipe or pollute the user's cached home devices with false alerts.
+        if (!gw.isOnWifi && !initialResolved.isRemote) {
+            val cachedDevices = db.deviceDao().getAll().map { it.toDomain().copy(isOnline = false) }
+            if (cachedDevices.isNotEmpty() || _devices.value.isEmpty()) {
+                _devices.value = cachedDevices
+            }
+            val guest = _guestWifi.value
+            if (guest.isEnabled && guest.expiresAtMillis > 0L) {
+                val rem = guest.remainingMinutes()
+                if (System.currentTimeMillis() >= guest.expiresAtMillis) {
+                    disableGuestWifi()
+                } else if (rem <= 5) {
+                    notifications.notifyGuestWifiExpiring(rem)
+                }
+            }
+            if (isPairedController()) {
+                runCatching { syncGuestWifiFromCloudBridge(queryLive = false, respectLocalGraceWindow = true) }
+            }
+            _networkStatus.value = _networkStatus.value.copy(
+                connectionMode = "OFFLINE",
+                gatewayIp = initialProfile.gatewayIp,
+                ssid = "",
+                activeDriverName = initialProfile.driverType.name,
+                isRouterAuthenticated = false,
+                routerAuthMessage = "Connect to Wi-Fi to reach your router"
+            )
+            return
+        }
+
+        val (profile, driver) = if (gw.isOnWifi) {
+            ensureBestDriverForProfile(initialProfile)
+        } else {
+            initialProfile to driverRegistry.getDriver(initialProfile.driverType)
+        }
         val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
 
         val loginResult = if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) {
@@ -697,7 +751,11 @@ class RouterControlRepository(
                 runCatching { driver.getConnectedDevices(creds) }.getOrDefault(emptyList())
             }
             val apDeferred = async(Dispatchers.IO) {
-                fetchAccessPointDevices(profile, gw.gatewayIp)
+                if (gw.isOnWifi) {
+                    fetchAccessPointDevices(profile, gw.gatewayIp)
+                } else {
+                    emptyList()
+                }
             }
             val lanDeferred = async(Dispatchers.IO) {
                 if (gw.isOnWifi && gw.subnetPrefix.isNotBlank() && (includeLanSweep || _accessPoints.value.isNotEmpty())) {
@@ -720,12 +778,16 @@ class RouterControlRepository(
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .replaceFirstChar { it.uppercase() }
-        val fetchedDevices = lanScanner.enrichDevicesWithNames(
-            devices = rawDevices,
-            localIp = gw.localIp,
-            localDeviceName = selfName,
-            context = context
-        )
+        val fetchedDevices = if (gw.isOnWifi) {
+            lanScanner.enrichDevicesWithNames(
+                devices = rawDevices,
+                localIp = gw.localIp,
+                localDeviceName = selfName,
+                context = context
+            )
+        } else {
+            DeviceDeduplicator.deduplicate(rawDevices)
+        }
         // Ensure any expired timed pauses are reconnected right away
         runCatching { checkAndResumeExpiredPauses() }
 
@@ -793,8 +855,16 @@ class RouterControlRepository(
             }
         }
 
-        val newUnknowns = anomalyDetector.detectNewUnknownDevices(recognizedKnownMacs, mergedDevices)
+        val hasRealMacHistory = hasAuthoritativeRouterDevices ||
+            knownDomain.any { !OfflineLanScanner.isSyntheticMac(it.mac) }
+        val newUnknowns = anomalyDetector.detectNewUnknownDevices(
+            knownMacs = recognizedKnownMacs,
+            currentDevices = mergedDevices,
+            hasKnownBaseline = knownDomain.isNotEmpty(),
+            ignoreSyntheticMacs = hasRealMacHistory
+        )
         newUnknowns.forEach { intruder ->
+            if (gw.localIp.isNotBlank() && intruder.ip == gw.localIp) return@forEach
             val normMac = DeviceDeduplicator.normalizeMac(intruder.mac)
             if (normMac !in notifiedThisCycle) {
                 notifications.notifyNewUnknownDevice(normMac, intruder.displayLabel, intruder.ip)
@@ -976,8 +1046,8 @@ class RouterControlRepository(
         val encUser = if (username.isNotBlank()) crypto.encrypt(username) else _activeProfile.value.encryptedUsername
         val encPass = if (password.isNotBlank()) crypto.encrypt(password) else _activeProfile.value.encryptedPassword
 
-        val targetIp = gatewayIp.ifBlank { gw.gatewayIp }
-        val (resolvedDriver, resolvedUseHttps) = if (driverType == RouterDriverType.AUTO) {
+        val targetIp = gatewayIp.ifBlank { gw.gatewayIp.ifBlank { "192.168.1.1" } }
+        val (resolvedDriver, resolvedUseHttps) = if (driverType == RouterDriverType.AUTO && gw.isOnWifi) {
             val detected = driverRegistry.autoDetect(targetIp, _activeProfile.value.useHttps)
             detected.driver.type to detected.useHttps
         } else {
@@ -991,7 +1061,7 @@ class RouterControlRepository(
             port = if (resolvedUseHttps) 443 else 80,
             useHttps = resolvedUseHttps,
             driverType = resolvedDriver,
-            wifiSsid = gw.ssid,
+            wifiSsid = if (gw.isOnWifi && gw.ssid.isNotBlank()) gw.ssid else _activeProfile.value.wifiSsid,
             encryptedUsername = encUser,
             encryptedPassword = encPass,
             remoteMode = remoteMode,
@@ -1000,6 +1070,16 @@ class RouterControlRepository(
         )
         val id = db.routerProfileDao().upsert(updated.toEntity())
         _activeProfile.value = updated.copy(id = id)
+
+        val resolvedEndpoint = remoteSwitcher.resolveEndpoint(_activeProfile.value, gw.ssid, gw.isOnWifi, gw.isOnWifi)
+        if (!gw.isOnWifi && !resolvedEndpoint.isRemote) {
+            val isAr = Locale.getDefault().language.startsWith("ar")
+            val msg = if (isAr) "تم حفظ إعدادات الراوتر — اتصل بـ Wi-Fi لتسجيل الدخول"
+            else "Router settings saved — connect to Wi-Fi to log in"
+            postBanner(msg)
+            refreshAll()
+            return DriverActionResult(false, msg)
+        }
 
         val driver = driverRegistry.getDriver(resolvedDriver)
         val result = driver.login(buildCredentials(_activeProfile.value, gw.ssid, gw.isOnWifi))
@@ -1010,6 +1090,14 @@ class RouterControlRepository(
 
     suspend fun autoDetectGatewayIp(): String {
         val gw = gatewayDiscovery.discover()
+        if (!gw.isOnWifi) {
+            val isAr = Locale.getDefault().language.startsWith("ar")
+            postBanner(
+                if (isAr) "اتصل بشبكة Wi-Fi لاكتشاف عنوان الراوتر تلقائياً"
+                else "Connect to Wi-Fi to auto-detect your router IP"
+            )
+            return _activeProfile.value.gatewayIp.ifBlank { "192.168.1.1" }
+        }
         postBanner("Gateway detected: ${gw.gatewayIp} (${gw.ssid})")
         return gw.gatewayIp
     }
@@ -2797,7 +2885,8 @@ class RouterControlRepository(
         _auditReport.value = current.copy(recommendations = updated)
     }
     suspend fun runFullAudit(): AuditReport {
-        val scanResults = gatewayDiscovery.getWifiScanResults()
+        val gw = gatewayDiscovery.discover()
+        val scanResults = if (gw.isOnWifi) gatewayDiscovery.getWifiScanResults() else emptyList()
         val channelCounts = if (scanResults.isNotEmpty()) {
             scanResults.filter { it.frequency in 2400..2500 }
                 .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
@@ -2809,7 +2898,7 @@ class RouterControlRepository(
             gatewayIp = _activeProfile.value.gatewayIp,
             config = _routerConfig.value,
             nearbyChannelCounts = channelCounts,
-            probeLiveNetwork = true,
+            probeLiveNetwork = gw.isOnWifi,
             ispPlanDownMbps = _quota.value.ispPlanSpeedDownMbps,
             measuredDownMbps = _bandwidth.value.downloadMbps.takeIf { it > 0.0 }
         )
@@ -3815,11 +3904,12 @@ class RouterControlRepository(
     }
 
     private fun buildCredentials(profile: RouterProfile, currentSsid: String, isOnWifi: Boolean): RouterCredentials {
-        val resolved = remoteSwitcher.resolveEndpoint(profile, currentSsid, isOnWifi, true)
+        val resolved = remoteSwitcher.resolveEndpoint(profile, currentSsid, isOnWifi, isOnWifi)
         return RouterCredentials(
             baseUrl = resolved.baseUrl,
             username = crypto.decrypt(profile.encryptedUsername).ifBlank { "admin" },
-            password = crypto.decrypt(profile.encryptedPassword)
+            password = crypto.decrypt(profile.encryptedPassword),
+            allowLanFallback = isOnWifi && !resolved.isRemote
         )
     }
 

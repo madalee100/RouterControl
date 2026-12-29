@@ -96,9 +96,10 @@ class MikroTikDriver(
         )
 
         if (parsed.isNotEmpty()) parsed
+        else if (!credentials.allowLanFallback) emptyList()
         else {
             val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
-            lanScanner.scanSubnet(hostIp.substringBeforeLast('.', "192.168.88"), hostIp, 64)
+            lanScanner.scanSubnet(hostIp.substringBeforeLast('.', ""), hostIp, 64)
         }
     }
 

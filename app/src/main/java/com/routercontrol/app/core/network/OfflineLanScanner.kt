@@ -28,6 +28,7 @@ class OfflineLanScanner {
         gatewayIp: String,
         maxHosts: Int = 254
     ): List<ClientDevice> = withContext(Dispatchers.IO) {
+        if (!isPrivateLanSubnetPrefix(subnetPrefix)) return@withContext emptyList()
         coroutineScope {
             val arpDeferred = async { readArpTableBestEffort() }
             val ssdpDeferred = async { LanNameResolver.discoverSsdpDevices(listenWindowMs = 700L) }
@@ -322,5 +323,24 @@ class OfflineLanScanner {
 
     companion object {
         fun isSyntheticMac(mac: String): Boolean = mac.uppercase().startsWith("02:A1:")
+
+        /**
+         * Returns true only for valid 3-octet RFC1918 private LAN /24 prefixes
+         * (`192.168.x`, `10.x.y`, `172.16..31.x`), rejecting blank strings, DDNS hostnames,
+         * carrier CGNAT (`100.64.0.0/10`), and public IP ranges.
+         */
+        fun isPrivateLanSubnetPrefix(prefix: String): Boolean {
+            val parts = prefix.trim().split(".")
+            if (parts.size != 3) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            val (a, b, _) = octets
+            return when {
+                a == 192 && b == 168 -> true
+                a == 10 -> true
+                a == 172 && b in 16..31 -> true
+                else -> false
+            }
+        }
     }
 }

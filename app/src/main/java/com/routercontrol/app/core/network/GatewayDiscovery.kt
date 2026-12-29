@@ -34,27 +34,48 @@ class GatewayDiscovery(private val context: Context) {
         val activeNetwork = cm.activeNetwork
         val caps = cm.getNetworkCapabilities(activeNetwork)
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val isEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val isLocalLan = isWifi || isEthernet
+
+        if (!isLocalLan) {
+            return DiscoveredGateway(
+                gatewayIp = "192.168.1.1",
+                localIp = "",
+                subnetPrefix = "",
+                ssid = "",
+                bssid = "",
+                rssiDbm = -127,
+                linkSpeedMbps = 0,
+                frequencyMhz = 0,
+                isOnWifi = false
+            )
+        }
+
         val linkProps = cm.getLinkProperties(activeNetwork)
 
         val localV4 = linkProps?.linkAddresses
             ?.map { it.address }
             ?.filterIsInstance<Inet4Address>()
             ?.firstOrNull { !it.isLoopbackAddress }
-            ?.hostAddress ?: "192.168.1.100"
+            ?.hostAddress.orEmpty()
 
         val gatewayV4 = linkProps?.routes
             ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
             ?.gateway?.hostAddress
-            ?: deriveGatewayFromLocalIp(localV4)
+            ?: if (localV4.isNotBlank()) deriveGatewayFromLocalIp(localV4) else "192.168.1.1"
 
-        val wifiInfo: WifiInfo? = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                (caps?.transportInfo as? WifiInfo) ?: @Suppress("DEPRECATION") wm.connectionInfo
-            } else {
-                @Suppress("DEPRECATION")
-                wm.connectionInfo
-            }
-        }.getOrNull()
+        val wifiInfo: WifiInfo? = if (isWifi) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    (caps?.transportInfo as? WifiInfo) ?: @Suppress("DEPRECATION") wm.connectionInfo
+                } else {
+                    @Suppress("DEPRECATION")
+                    wm.connectionInfo
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
         val rawSsid = wifiInfo?.ssid?.trim('"').orEmpty()
         val ssid = if (rawSsid == "<unknown ssid>" || rawSsid.isBlank()) "Wi-Fi Network" else rawSsid
         val bssid = wifiInfo?.bssid.orEmpty()
@@ -62,7 +83,7 @@ class GatewayDiscovery(private val context: Context) {
         val linkSpeed = wifiInfo?.linkSpeed ?: 150
         val freq = wifiInfo?.frequency ?: 2437
 
-        val subnet = localV4.substringBeforeLast('.', "192.168.1")
+        val subnet = if (localV4.isNotBlank()) localV4.substringBeforeLast('.', "") else ""
 
         return DiscoveredGateway(
             gatewayIp = gatewayV4,
@@ -73,7 +94,7 @@ class GatewayDiscovery(private val context: Context) {
             rssiDbm = rssi,
             linkSpeedMbps = linkSpeed,
             frequencyMhz = freq,
-            isOnWifi = isWifi
+            isOnWifi = isLocalLan
         )
     }
 

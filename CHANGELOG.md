@@ -5,6 +5,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-29 — Block Mobile-Data LAN Scans, Fix First-Scan Alert Flood & Clean Up Device Notifications
+
+### Fixed
+- **Prevented Local Router/LAN Scanning Over Mobile Data (`RouterControlRepository`, `GatewayDiscovery`, `OfflineLanScanner`, All 6 Drivers):**
+  - Short-circuited `refreshAllInternal()`, `scanDevicesUnified()`, `saveRouterProfile()`, `autoDetectGatewayIp()`, and `runFullAudit()` whenever the phone is on cellular/mobile data (`isOnWifi == false`) with no Remote Access enabled, preventing false scans against carrier internal/CGNAT `192.168.1.x` nodes and preserving cached home devices cleanly as offline instead of wiping or polluting Room DB.
+  - Updated `GatewayDiscovery.discover()` so cellular link properties (`10.x.x.x` / `100.64.x.x`) and placeholder SSIDs are never captured as a home router profile when not on Wi-Fi/Ethernet.
+  - Added `RouterCredentials.allowLanFallback` (disabled off Wi-Fi and on remote endpoints) across all 6 router drivers (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `GenericRouterDriver`, `OpenWrtDriver`, `MikroTikDriver`) plus RFC1918 private-subnet validation (`isPrivateLanSubnetPrefix`) in `OfflineLanScanner.scanSubnet()`.
+- **Eliminated First-Scan `New Device Connected` Notification Flood (`AnomalyDetector`, `RouterControlRepository`):**
+  - Guarded `AnomalyDetector.detectNewUnknownDevices()` with `hasKnownBaseline` so fresh installs silently establish the home device baseline instead of firing an alert for every existing device, and added `ignoreSyntheticMacs` protection when real router MAC history exists plus self-device IP exclusion.
+- **Fixed Duplicate IP & Placeholder MAC Text in Device Alerts (`NotificationHelper`):**
+  - Added `stripDuplicateIpSuffix()` and `formatUnknownDeviceBody()` so alerts no longer repeat the IP twice (e.g., `Wi-Fi Device (192.168.1.169) (192.168.1.169 • 02:...)`) or expose synthetic `02:A1:...` placeholder MACs.
+- **Unit Tests (`RouterControlEnginesTest`):**
+  - Added unit tests covering RFC1918 subnet prefix validation, `GenericRouterDriver` LAN-fallback gating, baseline & synthetic-MAC alert suppression, and notification body formatting.
+
 ## [2.0.1] - 2026-12-29 — Complete Quota Hub Redesign, Smooth Animations, Zero Text Clipping & Cleaner WE-First Sync
 
 ### Changed & Improved

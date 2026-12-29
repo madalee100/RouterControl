@@ -126,7 +126,7 @@ class NotificationHelper(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_SECURITY)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(context.getString(R.string.notif_new_device_title))
-            .setContentText("$deviceName ($ip • $mac)")
+            .setContentText(formatUnknownDeviceBody(deviceName, ip, mac))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .addAction(0, context.getString(R.string.notif_action_block), blockIntent)
@@ -147,6 +147,7 @@ class NotificationHelper(private val context: Context) {
         ensureChannelsCreated()
 
         val netLabel = networkName.ifBlank { "Wi-Fi" }
+        val cleanName = stripDuplicateIpSuffix(deviceName, ip)
         val openIntent = PendingIntent.getActivity(
             context,
             mac.hashCode() + 3,
@@ -166,7 +167,7 @@ class NotificationHelper(private val context: Context) {
         val builder = NotificationCompat.Builder(context, CHANNEL_SECURITY)
             .setSmallIcon(if (isTrusted) android.R.drawable.stat_sys_data_bluetooth else android.R.drawable.ic_dialog_alert)
             .setContentTitle(context.getString(R.string.notif_device_connected_title, netLabel))
-            .setContentText(context.getString(R.string.notif_device_connected_body, deviceName, netLabel, ip))
+            .setContentText(context.getString(R.string.notif_device_connected_body, cleanName, netLabel, ip))
             .setPriority(if (isTrusted) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openIntent)
@@ -290,5 +291,39 @@ class NotificationHelper(private val context: Context) {
         const val ACTION_TRUST_DEVICE = "com.routercontrol.app.ACTION_TRUST_DEVICE"
         const val ACTION_EXTEND_GUEST_30M = "com.routercontrol.app.ACTION_EXTEND_GUEST_30M"
         const val EXTRA_MAC = "extra_mac"
+
+        /**
+         * Removes a trailing `(<ip>)` already embedded inside `ClientDevice.displayLabel`
+         * so notification text never duplicates the IP address twice.
+         */
+        fun stripDuplicateIpSuffix(deviceName: String, ip: String): String {
+            val trimmedName = deviceName.trim()
+            val trimmedIp = ip.trim()
+            if (trimmedIp.isBlank()) return trimmedName
+            val suffix = " ($trimmedIp)"
+            return if (trimmedName.endsWith(suffix)) {
+                trimmedName.removeSuffix(suffix).trim().ifBlank { trimmedName }
+            } else {
+                trimmedName
+            }
+        }
+
+        /**
+         * Formats the body of a New Device Connected alert without duplicating the IP
+         * or exposing synthetic `02:A1:...` LAN-scanner placeholder MACs.
+         */
+        fun formatUnknownDeviceBody(deviceName: String, ip: String, mac: String): String {
+            val cleanName = stripDuplicateIpSuffix(deviceName, ip)
+            val cleanIp = ip.trim()
+            val cleanMac = mac.trim().uppercase()
+            val showMac = cleanMac.isNotBlank() &&
+                !com.routercontrol.app.core.network.OfflineLanScanner.isSyntheticMac(cleanMac)
+            return when {
+                cleanIp.isNotBlank() && showMac -> "$cleanName ($cleanIp • $cleanMac)"
+                cleanIp.isNotBlank() -> "$cleanName • $cleanIp"
+                showMac -> "$cleanName ($cleanMac)"
+                else -> cleanName
+            }
+        }
     }
 }

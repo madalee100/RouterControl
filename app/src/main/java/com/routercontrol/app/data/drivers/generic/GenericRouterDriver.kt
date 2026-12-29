@@ -44,8 +44,9 @@ class GenericRouterDriver(
         DriverActionResult(true, "Universal offline mode connected")
 
     override suspend fun getConnectedDevices(credentials: RouterCredentials): List<ClientDevice> = withContext(Dispatchers.IO) {
+        if (!credentials.allowLanFallback) return@withContext emptyList()
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
-        val subnet = hostIp.substringBeforeLast('.', "192.168.1")
+        val subnet = hostIp.substringBeforeLast('.', "")
         lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 

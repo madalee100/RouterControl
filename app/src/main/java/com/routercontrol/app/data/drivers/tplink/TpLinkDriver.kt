@@ -677,8 +677,9 @@ class TpLinkDriver(
             if (apiDevices.isNotEmpty()) return@withContext apiDevices
         }
 
+        if (!credentials.allowLanFallback) return@withContext emptyList()
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
-        val subnet = hostIp.substringBeforeLast('.', "192.168.0")
+        val subnet = hostIp.substringBeforeLast('.', "")
         lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 

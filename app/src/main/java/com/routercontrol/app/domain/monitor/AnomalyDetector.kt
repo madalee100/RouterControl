@@ -65,12 +65,23 @@ class AnomalyDetector(
         return alerts
     }
 
+    /**
+     * Returns online, untrusted devices whose MAC has never been seen in Room before.
+     * Skips firing on the initial baseline scan (when [hasKnownBaseline] is false) so a
+     * fresh install does not flood the user with one intruder alert per home device.
+     */
     fun detectNewUnknownDevices(
         knownMacs: Set<String>,
-        currentDevices: List<ClientDevice>
+        currentDevices: List<ClientDevice>,
+        hasKnownBaseline: Boolean = knownMacs.isNotEmpty(),
+        ignoreSyntheticMacs: Boolean = false
     ): List<ClientDevice> {
+        if (!hasKnownBaseline) return emptyList()
         return currentDevices.filter { dev ->
-            dev.isOnline && !dev.isTrusted && dev.mac.uppercase() !in knownMacs
+            dev.isOnline &&
+                !dev.isTrusted &&
+                (!ignoreSyntheticMacs || !com.routercontrol.app.core.network.OfflineLanScanner.isSyntheticMac(dev.mac)) &&
+                dev.mac.uppercase() !in knownMacs
         }
     }
 

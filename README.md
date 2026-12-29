@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.1` (Build `44` • Released `2026-12-29 — Complete Quota Hub Redesign, Smooth Animations, Zero Text Clipping & Cleaner WE-First Sync`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.2` (Build `45` • Released `2026-12-29 — Block Mobile-Data LAN Scans, Fix First-Scan Alert Flood & Clean Up Device Notifications`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.1`:**
-> - **Complete Quota Hub Redesign (`QuotaHubScreen`, `strings.xml` EN & AR):**
-> - Replaced the flat summary card with a full-bleed **Spatial Glass Gradient Hero Card** featuring ambient light orbs, a pulsing live WE status pill (`CalmPulseDot`), smoothly animated Remaining GB counter, and an animated sweep-gradient circular gauge showing `% Left`.
-> - Replaced cramped 3-column mini-tiles with a spacious **2×2 Glass Bento Metric Grid** (**Daily Budget**, **Next Renewal**, **Forecast**, **Daily Average**) with distinctive icons (`Gauge`, `CalendarDays`, `CircleCheck`/`TriangleAlert`, `Activity`) so Arabic (RTL) and English text never clip or truncate.
-> - Added a tactile full-width glass **Sync WE** button with continuous spinning animation while syncing.
+> **What's New in `v2.0.2`:**
+> - **Prevented Local Router/LAN Scanning Over Mobile Data (`RouterControlRepository`, `GatewayDiscovery`, `OfflineLanScanner`, All 6 Drivers):**
+> - Short-circuited `refreshAllInternal()`, `scanDevicesUnified()`, `saveRouterProfile()`, `autoDetectGatewayIp()`, and `runFullAudit()` whenever the phone is on cellular/mobile data (`isOnWifi == false`) with no Remote Access enabled, preventing false scans against carrier internal/CGNAT `192.168.1.x` nodes and preserving cached home devices cleanly as offline instead of wiping or polluting Room DB.
+> - Updated `GatewayDiscovery.discover()` so cellular link properties (`10.x.x.x` / `100.64.x.x`) and placeholder SSIDs are never captured as a home router profile when not on Wi-Fi/Ethernet.
+> - Added `RouterCredentials.allowLanFallback` (disabled off Wi-Fi and on remote endpoints) across all 6 router drivers (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `GenericRouterDriver`, `OpenWrtDriver`, `MikroTikDriver`) plus RFC1918 private-subnet validation (`isPrivateLanSubnetPrefix`) in `OfflineLanScanner.scanSubnet()`.
 <!-- AUTO-SYNC:END -->
 
 ---

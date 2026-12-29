@@ -1412,4 +1412,103 @@ class RouterControlEnginesTest {
         assertFalse(AccessPointSanitizer.isLikelyNetworkingVendor("TP-Link Tapo"))
         assertTrue(AccessPointSanitizer.isCandidateLanDeviceForAp(re315))
     }
+
+    @Test
+    fun offlineLanScanner_rejectsNonPrivateOrMalformedSubnetPrefixes() {
+        assertTrue(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("192.168.1"))
+        assertTrue(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("192.168.100"))
+        assertTrue(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("10.0.0"))
+        assertTrue(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("172.16.0"))
+        assertTrue(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("172.31.255"))
+
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix(""))
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("100.64.1"))
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("8.8.8"))
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("172.15.0"))
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("172.32.0"))
+        assertFalse(com.routercontrol.app.core.network.OfflineLanScanner.isPrivateLanSubnetPrefix("myrouter.duckdns"))
+    }
+
+    @Test
+    fun genericRouterDriver_skipsLanScanWhenAllowLanFallbackIsFalse() = kotlinx.coroutines.test.runTest {
+        val driver = com.routercontrol.app.data.drivers.generic.GenericRouterDriver()
+        val creds = com.routercontrol.app.data.drivers.RouterCredentials(
+            baseUrl = "http://192.168.1.1",
+            username = "admin",
+            password = "",
+            allowLanFallback = false
+        )
+        val devices = driver.getConnectedDevices(creds)
+        assertTrue(devices.isEmpty())
+    }
+
+    @Test
+    fun anomalyDetector_detectNewUnknownDevices_skipsBaselineFloodAndSyntheticFallbackNoise() {
+        val detector = AnomalyDetector()
+        val synth1 = ClientDevice(mac = "02:A1:C0:A8:01:A9", ip = "192.168.1.169", vendor = "Wi-Fi Device")
+        val realKnown = ClientDevice(mac = "AA:BB:CC:11:22:33", ip = "192.168.1.10", hostname = "Pixel")
+        val realIntruder = ClientDevice(mac = "DD:EE:FF:44:55:66", ip = "192.168.1.50", hostname = "Unknown-Phone")
+
+        // First launch baseline (empty knownMacs / hasKnownBaseline = false): NEVER flood alerts
+        assertTrue(
+            detector.detectNewUnknownDevices(
+                knownMacs = emptySet(),
+                currentDevices = listOf(synth1, realKnown, realIntruder),
+                hasKnownBaseline = false
+            ).isEmpty()
+        )
+
+        // After baseline with real router history: real intruder alerts, synthetic fallback does NOT
+        val alerted = detector.detectNewUnknownDevices(
+            knownMacs = setOf("AA:BB:CC:11:22:33"),
+            currentDevices = listOf(realKnown, synth1, realIntruder),
+            hasKnownBaseline = true,
+            ignoreSyntheticMacs = true
+        )
+        assertEquals(listOf("DD:EE:FF:44:55:66"), alerted.map { it.mac })
+
+        // Generic LAN-only mode (no real MAC history): new synthetic IP after baseline still alerts
+        val genericAlerted = detector.detectNewUnknownDevices(
+            knownMacs = setOf("02:A1:C0:A8:01:65"),
+            currentDevices = listOf(synth1),
+            hasKnownBaseline = true,
+            ignoreSyntheticMacs = false
+        )
+        assertEquals(listOf("02:A1:C0:A8:01:A9"), genericAlerted.map { it.mac })
+    }
+
+    @Test
+    fun notificationHelper_formatsDeviceBodyWithoutDuplicateIpOrSyntheticMac() {
+        assertEquals(
+            "Wi-Fi Device • 192.168.1.169",
+            com.routercontrol.app.core.notifications.NotificationHelper.formatUnknownDeviceBody(
+                deviceName = "Wi-Fi Device (192.168.1.169)",
+                ip = "192.168.1.169",
+                mac = "02:A1:C0:A8:01:A9"
+            )
+        )
+        assertEquals(
+            "Samsung (192.168.1.22 • AA:BB:CC:DD:EE:FF)",
+            com.routercontrol.app.core.notifications.NotificationHelper.formatUnknownDeviceBody(
+                deviceName = "Samsung (192.168.1.22)",
+                ip = "192.168.1.22",
+                mac = "AA:BB:CC:DD:EE:FF"
+            )
+        )
+        assertEquals(
+            "Galaxy S24 (192.168.1.22 • AA:BB:CC:DD:EE:FF)",
+            com.routercontrol.app.core.notifications.NotificationHelper.formatUnknownDeviceBody(
+                deviceName = "Galaxy S24",
+                ip = "192.168.1.22",
+                mac = "aa:bb:cc:dd:ee:ff"
+            )
+        )
+        assertEquals(
+            "Wi-Fi Device",
+            com.routercontrol.app.core.notifications.NotificationHelper.stripDuplicateIpSuffix(
+                "Wi-Fi Device (192.168.1.169)",
+                "192.168.1.169"
+            )
+        )
+    }
 }

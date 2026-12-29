@@ -143,8 +143,9 @@ class WeZteDriver(
         val deduped = DeviceDeduplicator.deduplicate(collected)
         if (deduped.isNotEmpty()) return@withContext deduped
 
+        if (!credentials.allowLanFallback) return@withContext emptyList()
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
-        val subnet = hostIp.substringBeforeLast('.', "192.168.1")
+        val subnet = hostIp.substringBeforeLast('.', "")
         lanScanner.scanSubnet(subnet, hostIp, maxHosts = 254)
     }
 

@@ -85,8 +85,9 @@ class OpenWrtDriver(
         if (leases.isNotBlank()) {
             return@withContext parseDhcpLeases(leases)
         }
+        if (!credentials.allowLanFallback) return@withContext emptyList()
         val hostIp = credentials.baseUrl.substringAfter("://").substringBefore(":").substringBefore("/")
-        lanScanner.scanSubnet(hostIp.substringBeforeLast('.', "192.168.1"), hostIp, 64)
+        lanScanner.scanSubnet(hostIp.substringBeforeLast('.', ""), hostIp, 64)
     }
 
     override suspend fun blockDevice(credentials: RouterCredentials, mac: String): DriverActionResult = withContext(Dispatchers.IO) {
