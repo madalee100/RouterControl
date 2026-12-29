@@ -171,17 +171,15 @@ class TpLinkDriver(
         val key = baseKey(base)
 
         // 1. Try MER/GDPR protocol first (TP-Link RE315 & modern extenders)
-        val merResult = loginMerGdpr(base, credentials.password)
-        if (merResult.first.success && merResult.second != null) {
-            sessions[key] = merResult.second!!
-            return@withContext merResult.first
+        val merOutcome = loginMerGdpr(base, credentials.password)
+        if (merOutcome.result.success && merOutcome.session != null) {
+            sessions[key] = merOutcome.session
+            return@withContext merOutcome.result
         }
-        // If this device is confirmed to speak MER/GDPR (e.g. RE315) and rejected auth or is locked out,
+        // If this device is genuinely confirmed to speak MER/GDPR (e.g. RE315) and rejected auth or is locked out,
         // stop immediately instead of probing other protocols or burning more lockout attempts!
-        if (merResult.first.message.contains("MER", true) &&
-            !merResult.first.message.contains("not found", true)
-        ) {
-            return@withContext merResult.first
+        if (merOutcome.isConfirmedMerDevice) {
+            return@withContext merOutcome.result
         }
 
         // 2. Try TP-Link LuCI (RE200 v2–v5, RE305, Archer C/AX)
@@ -206,13 +204,18 @@ class TpLinkDriver(
         }
 
         when {
-            merResult.first.message.contains("MER", true) && !merResult.first.message.contains("not found", true) ->
-                merResult.first
+            merOutcome.isConfirmedMerDevice -> merOutcome.result
             luciResult.first.message.contains("LuCI", true) && !luciResult.first.message.contains("not found", true) ->
                 luciResult.first
             else -> tddpResult.first
         }
     }
+
+    private data class MerLoginOutcome(
+        val result: DriverActionResult,
+        val session: TpLinkSession? = null,
+        val isConfirmedMerDevice: Boolean = false
+    )
 
     // =========================================================================
     // Protocol 1: TP-Link RE315 MERProxy + GDPR AES/RSA (`/?code=<op>&asyn=..`)
@@ -220,9 +223,9 @@ class TpLinkDriver(
     private fun loginMerGdpr(
         base: String,
         password: String
-    ): Pair<DriverActionResult, TpLinkSession?> = runCatching {
+    ): MerLoginOutcome = runCatching {
         if (password.isBlank()) {
-            return DriverActionResult(false, "TP-Link MER password is empty") to null
+            return MerLoginOutcome(DriverActionResult(false, "TP-Link MER password is empty"))
         }
 
         val textPlain = "text/plain;charset=UTF-8".toMediaType()
@@ -241,7 +244,7 @@ class TpLinkDriver(
 
         val gdprEnabled = gdprEnableResp != null &&
             gdprEnableResp.first in 200..299 &&
-            gdprEnableResp.second.trim().startsWith("00000")
+            isMerStatusOk(gdprEnableResp.second)
 
         // Step 2: Check auth & retrieve authInfo challenge (`POST /?code=7&asyn=1`)
         val checkResp = runCatching {
@@ -256,18 +259,24 @@ class TpLinkDriver(
         }.getOrNull()
 
         if (checkResp == null || (checkResp.first == 404 && !gdprEnabled)) {
-            return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+            return MerLoginOutcome(DriverActionResult(false, "TP-Link MER endpoint not found"))
         }
 
         val challenge = parseMerAuthChallenge(checkResp.second)
         if (challenge.isLockedOut) {
-            return DriverActionResult(
-                false,
-                "TP-Link MER locked for 2 hours after failed logins — unplug & replug the extender for 5s to reset"
-            ) to null
+            return MerLoginOutcome(
+                result = DriverActionResult(
+                    false,
+                    "TP-Link MER locked for 2 hours after failed logins — unplug & replug the extender for 5s to reset"
+                ),
+                isConfirmedMerDevice = true
+            )
         }
-        if (checkResp.first !in 200..299 && !gdprEnabled && challenge.challengeKey.isBlank()) {
-            return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+        // Only treat this host as a MER/GDPR device when GDPR enable succeeded with exact `00000`
+        // OR the `code=7&asyn=1` body matches MERProxy's wire format. Non-MER devices like RE200
+        // often return HTTP 200 HTML or 403 error pages on `/?code=7&asyn=1` and must fall through to LuCI!
+        if (!gdprEnabled && !challenge.isConfirmedMer) {
+            return MerLoginOutcome(DriverActionResult(false, "TP-Link MER endpoint not found"))
         }
 
         val challengeKey = challenge.challengeKey.ifBlank { DEFAULT_TP_XOR_KEY }
@@ -298,25 +307,31 @@ class TpLinkDriver(
             .build()
         val authOk = client.newCall(authReq).execute().use { resp ->
             val body = resp.body?.string().orEmpty().trim()
-            if (resp.isSuccessful && body.startsWith("00000")) {
+            if (resp.isSuccessful && isMerStatusOk(body)) {
                 true
             } else if (!gdprEnabled && resp.code == 404) {
-                return DriverActionResult(false, "TP-Link MER endpoint not found") to null
+                return MerLoginOutcome(DriverActionResult(false, "TP-Link MER endpoint not found"))
             } else {
                 val failInfo = parseMerAuthChallenge(body)
                 val msg = when {
                     failInfo.isLockedOut ->
                         "TP-Link MER locked for 2 hours — unplug & replug the extender for 5s to unlock immediately"
-                    failInfo.statusCode == 0 ->
+                    failInfo.isConfirmedMer && failInfo.statusCode == 0 ->
                         "TP-Link MER session busy (another browser is logged in)"
                     else ->
                         "TP-Link MER auth rejected (HTTP ${resp.code})"
                 }
-                return DriverActionResult(false, msg) to null
+                return MerLoginOutcome(
+                    result = DriverActionResult(false, msg),
+                    isConfirmedMerDevice = true
+                )
             }
         }
         if (!authOk) {
-            return DriverActionResult(false, "TP-Link MER auth rejected") to null
+            return MerLoginOutcome(
+                result = DriverActionResult(false, "TP-Link MER auth rejected"),
+                isConfirmedMerDevice = true
+            )
         }
 
         // Step 4: If GDPR encryption is enabled, sync AES key via RSA (`code=16` `set`)
@@ -331,14 +346,20 @@ class TpLinkDriver(
                     if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
                 }
                 parseMerGdprParams(paramsBody)
-            } ?: return DriverActionResult(false, "TP-Link MER GDPR params parse failed") to null
+            } ?: return MerLoginOutcome(
+                result = DriverActionResult(false, "TP-Link MER GDPR params parse failed"),
+                isConfirmedMerDevice = true
+            )
             val (ee, nn, seq) = resolvedParams
 
             val aesKey = randomDigits(16)
             val aesIv = randomDigits(16)
             val keyString = "k=$aesKey&i=$aesIv"
             val encodedAesKey = encryptRsaPkcs1Hex(keyString, nn, ee)
-                ?: return DriverActionResult(false, "TP-Link MER RSA key wrap failed") to null
+                ?: return MerLoginOutcome(
+                    result = DriverActionResult(false, "TP-Link MER RSA key wrap failed"),
+                    isConfirmedMerDevice = true
+                )
 
             val setReq = Request.Builder()
                 .url("$base/?code=16&asyn=0&id=$encodedId")
@@ -347,30 +368,46 @@ class TpLinkDriver(
                 .build()
             val setOk = client.newCall(setReq).execute().use { resp ->
                 val body = resp.body?.string().orEmpty().trim()
-                resp.isSuccessful && body.startsWith("00000")
+                resp.isSuccessful && isMerStatusOk(body)
             }
             if (!setOk) {
-                return DriverActionResult(false, "TP-Link MER GDPR key sync rejected") to null
+                return MerLoginOutcome(
+                    result = DriverActionResult(false, "TP-Link MER GDPR key sync rejected"),
+                    isConfirmedMerDevice = true
+                )
             }
 
-            return DriverActionResult(true, "Logged in to TP-Link Extender (MER/GDPR)") to TpLinkSession(
-                protocol = TpLinkProtocol.MER_GDPR,
-                sessionId = sessionId,
-                gdprEnabled = true,
-                aesKey = aesKey,
-                aesIv = aesIv,
-                signModulusHex = nn,
-                signExponentHex = ee,
-                seq = seq
+            return MerLoginOutcome(
+                result = DriverActionResult(true, "Logged in to TP-Link Extender (MER/GDPR)"),
+                session = TpLinkSession(
+                    protocol = TpLinkProtocol.MER_GDPR,
+                    sessionId = sessionId,
+                    gdprEnabled = true,
+                    aesKey = aesKey,
+                    aesIv = aesIv,
+                    signModulusHex = nn,
+                    signExponentHex = ee,
+                    seq = seq
+                ),
+                isConfirmedMerDevice = true
             )
         }
 
-        DriverActionResult(true, "Logged in to TP-Link Extender (MER)") to TpLinkSession(
-            protocol = TpLinkProtocol.MER_GDPR,
-            sessionId = sessionId,
-            gdprEnabled = false
+        MerLoginOutcome(
+            result = DriverActionResult(true, "Logged in to TP-Link Extender (MER)"),
+            session = TpLinkSession(
+                protocol = TpLinkProtocol.MER_GDPR,
+                sessionId = sessionId,
+                gdprEnabled = false
+            ),
+            isConfirmedMerDevice = true
         )
-    }.getOrElse { DriverActionResult(false, it.message ?: "TP-Link MER login failed") to null }
+    }.getOrElse {
+        MerLoginOutcome(
+            result = DriverActionResult(false, it.message ?: "TP-Link MER login failed"),
+            isConfirmedMerDevice = false
+        )
+    }
 
     private fun rebootMerGdpr(base: String, session: TpLinkSession): DriverActionResult {
         val textPlain = "text/plain;charset=UTF-8".toMediaType()
@@ -1016,13 +1053,28 @@ class TpLinkDriver(
                 "wygtc0F10a0Dg70TOoouyFhdysuRMO51yY5ZlOZZLEal1h0t9YQW0Ko7oBwmCAHoic4HYbUyVeU3" +
                 "sfQ1xtXcPcf1aT303wAQhv66qzW"
 
+        fun isMerStatusOk(rawBody: String): Boolean =
+            rawBody.trim().lineSequence().firstOrNull()?.trim() == "00000"
+
         data class MerAuthChallenge(
             val statusCode: Int? = null,
             val attemptsOrInfo: Int? = null,
             val challengeKey: String = "",
-            val challengeDict: String = ""
+            val challengeDict: String = "",
+            val hasMerPrefix: Boolean = false
         ) {
-            val isLockedOut: Boolean get() = statusCode == 1
+            /**
+             * True only when the response body matches TP-Link MERProxy's wire format,
+             * preventing HTML/JSON responses from non-MER devices (e.g. RE200 LuCI) from
+             * being misidentified as MER auth challenges or lockouts.
+             */
+            val isConfirmedMer: Boolean
+                get() = statusCode != null && (
+                    (hasMerPrefix && statusCode in 0..99) ||
+                        (attemptsOrInfo != null && challengeKey.isNotBlank() && challengeDict.length >= 64)
+                    )
+
+            val isLockedOut: Boolean get() = isConfirmedMer && statusCode == 1
         }
 
         /**
@@ -1039,13 +1091,10 @@ class TpLinkDriver(
             if (rawLines.isEmpty() || rawLines.all { it.isEmpty() }) return MerAuthChallenge()
 
             // Strip leading 5-digit MER error code (e.g. "00007") when present before status/challenge lines
-            val payload = if (rawLines.size >= 4 && rawLines[0].matches(Regex("""\d{5}""")) &&
+            val hasMerPrefix = rawLines.size >= 2 &&
+                rawLines[0].matches(Regex("""\d{5}""")) &&
                 rawLines[1].matches(Regex("""\d{1,5}"""))
-            ) {
-                rawLines.drop(1)
-            } else {
-                rawLines
-            }
+            val payload = if (hasMerPrefix) rawLines.drop(1) else rawLines
 
             val statusCode = payload.getOrNull(0)?.toIntOrNull()
             val attempts = payload.getOrNull(1)?.toIntOrNull()
@@ -1055,7 +1104,8 @@ class TpLinkDriver(
                 statusCode = statusCode,
                 attemptsOrInfo = attempts,
                 challengeKey = key,
-                challengeDict = dict
+                challengeDict = dict,
+                hasMerPrefix = hasMerPrefix
             )
         }
 

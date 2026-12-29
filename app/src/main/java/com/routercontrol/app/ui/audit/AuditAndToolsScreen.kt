@@ -285,8 +285,19 @@ fun AuditAndToolsScreen(
                             color = p.text
                         )
                         Spacer(modifier = Modifier.height(8.dp))
+                        val fastestPrimaryIp = com.routercontrol.app.domain.audit.RouterAuditorEngine
+                            .pickFastestStandardDns(auditReport.dnsBenchmarks)
+                            ?.primaryIp
                         auditReport.dnsBenchmarks.forEachIndexed { idx, dns ->
                             if (idx > 0) HorizontalDivider(color = p.border, modifier = Modifier.padding(vertical = 4.dp))
+                            val reachable = dns.latencyMs > 0
+                            val isFastest = reachable && dns.primaryIp == fastestPrimaryIp
+                            val latencyTone = when {
+                                !reachable -> p.danger
+                                dns.latencyMs <= 30 -> p.green
+                                dns.latencyMs <= 65 -> p.blue
+                                else -> p.orange
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -304,15 +315,24 @@ fun AuditAndToolsScreen(
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                     CalmLtrText(
-                                        text = "${dns.primaryIp} / ${dns.secondaryIp}",
+                                        text = if (dns.secondaryIp.isNotBlank()) {
+                                            "${dns.primaryIp} / ${dns.secondaryIp}"
+                                        } else {
+                                            dns.primaryIp
+                                        },
                                         style = TextStyle(fontSize = 11.sp),
                                         color = p.muted
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (isFastest) CalmPill(stringResource(R.string.audit_dns_fastest_badge), p.green)
                                     if (dns.isFamilySafe) CalmPill(stringResource(R.string.audit_family_safe_badge), p.green)
-                                    CalmPill("${dns.latencyMs} ms", p.blue, ltrText = true)
+                                    CalmPill(
+                                        text = if (reachable) "${dns.latencyMs} ms" else stringResource(R.string.audit_dns_unreachable),
+                                        tone = latencyTone,
+                                        ltrText = reachable
+                                    )
                                 }
                             }
                         }

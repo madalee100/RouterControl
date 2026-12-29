@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.2.0` (Build `51` • Released `2026-12-29 — Firmware-Safe Smart Moods & QoS Engine, Live Ping/Bufferbloat Check, Zero-Scroll Color Wheel & Flag Badges`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.2.1` (Build `52` • Released `2026-12-29 — RE200 Login Fix, Coverage Map Radar Layout, Huawei HG8145V5 Native DNS & Real UDP DNS Benchmark`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.2.0`:**
-> - **Firmware-Safe Smart Moods & Hardware QoS (`RouterDriver`, `WeHuaweiDriver`, `OpenWrtDriver`, `MikroTikDriver`, `TpLinkDriver`, `WeZteDriver`):**
-> - **Safe Read-Only Mode by default (`allowRouterQosWrites = false`):** Moods never send write commands to your router firmware unless you first run the **Check QoS Support (Read-Only)** probe and explicitly enable QoS writes.
-> - **Huawei EchoLife ONT (`HG8145V5` / `TEDATA2`) Safety Guards:** parses `html/bbsp/qosconfig/qosconfig.asp` read-only first, refuses writes on hidden/unrecognized schemas, refuses to force-enable global QoS or sleeping pre-existing user rules, caps tracked rules at `4`, allocates dedicated non-shared policers (`x.X_HW_Dircetion`), verifies after write, rolls back on partial failure, omits `Origin`, and pauses `refreshAll()` polling during probes/writes.
-> - **OpenWrt SQM/CAKE & MikroTik Simple Queue Support:** OpenWrt switches `diffserv4` profiles only on pre-configured `sqm` sections (with section-name sanitization); MikroTik creates/removes only queues tagged `comment="RouterControl-Mood"`; TP-Link gates QoS writes behind explicit opt-in; ZTE stays transparently `ADVISORY_ONLY`.
+> **What's New in `v2.2.1`:**
+> - **TP-Link `RE200` Login Fix:** explicit `isConfirmedMerDevice` + strict MER wire-format validation lets RE200 fall through cleanly to LuCI while preserving RE315 lockout protection.
+> - **Coverage Map Radar & AP Labels:** outward AP labels (`compactMapLabel`) with exact `absoluteOffset` alignment (LTR & RTL) — never covers the center Router or overlaps.
+> - **Huawei `HG8145V5` Native DNS:** upgraded `setOntDnsServers` to authenticated root `/set.cgi` with token reuse, 403 re-auth, read-back verification, and `parseHuaweiOntDhcpDns`.
+> - **Real Live UDP DNS Benchmark:** parallel 3-sample RFC 1035 UDP:53 test (median RTT, current DNS comparison, Quad9/OpenDNS, no fake `45 ms` timeouts) runs automatically before switching DNS.
 <!-- AUTO-SYNC:END -->
 
 ---

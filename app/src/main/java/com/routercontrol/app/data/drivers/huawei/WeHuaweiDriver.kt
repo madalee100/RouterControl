@@ -3124,26 +3124,122 @@ class WeHuaweiDriver(
         secondaryDns: String
     ): DriverActionResult = runCatching {
         val base = credentials.baseUrl.trimEnd('/')
-        if (credentials.password.isNotBlank()) loginOnt(credentials)
-        val page = "html/bbsp/dhcpservercfg/dhcp2.asp"
-        val token = fetchOntPageToken(base, page)
-        if (token.isBlank()) {
-            return@runCatching DriverActionResult(false, "Set DNS $primaryDns / $secondaryDns in router WebView", fallbackRequired = true)
+        val cleanPrimary = primaryDns.trim()
+        val cleanSecondary = secondaryDns.trim()
+        val dnsList = listOf(cleanPrimary, cleanSecondary).filter { it.isNotBlank() }.joinToString(",")
+        if (dnsList.isBlank()) {
+            return@runCatching DriverActionResult(
+                success = false,
+                message = "Primary DNS address is empty",
+                fallbackRequired = false
+            )
         }
-        val form = FormBody.Builder()
-            .add("x.DNSServers", "$primaryDns,$secondaryDns")
-            .add("x.X_HW_Token", token)
-            .build()
-        val req = Request.Builder()
-            .url("$base/html/bbsp/dhcpservercfg/set.cgi?x=InternetGatewayDevice.LANDevice.1.LANHostConfigManagement&RequestFile=$page")
-            .header("Referer", "$base/$page")
-            .post(form)
-            .build()
-        ontClient.newCall(req).execute().use { resp ->
-            val ok = resp.isSuccessful && !resp.body?.string().orEmpty().contains("login.cgi", ignoreCase = true)
-            DriverActionResult(ok, "Huawei HG8145V5 DNS set to $primaryDns / $secondaryDns", fallbackRequired = !ok)
+
+        val pageCandidates = listOf(
+            "html/bbsp/dhcpservercfg/dhcp2.asp",
+            "html/bbsp/dhcp/dhcp.asp"
+        )
+        var tokenPage = ""
+        var pageHtml = ""
+        for (candidate in pageCandidates) {
+            val html = fetchOntPageAuthenticated(base, candidate, credentials)
+            if (html.isNotBlank() && (extractOntPageToken(html).isNotBlank() || html.contains("LANHostConfigManagement", true))) {
+                tokenPage = candidate
+                pageHtml = html
+                break
+            }
         }
-    }.getOrElse { DriverActionResult(false, "Set DNS $primaryDns / $secondaryDns in router WebView", fallbackRequired = true) }
+        if (pageHtml.isBlank()) {
+            return@runCatching DriverActionResult(
+                success = false,
+                message = "Could not open Huawei ONT DHCP/DNS page — set DNS $cleanPrimary / $cleanSecondary in WebView",
+                fallbackRequired = true
+            )
+        }
+
+        // Reuse the one-time hwonttoken from dhcp2.asp and from each set.cgi redirect response
+        var cachedToken = extractOntPageToken(pageHtml)
+
+        fun postDnsCgi(
+            cgiAction: String,
+            fields: List<Pair<String, String>>,
+            useRootCgi: Boolean
+        ): OntCgiResult {
+            val tok1 = cachedToken.ifBlank { fetchOntPageTokenAuthenticated(base, tokenPage, credentials) }
+            cachedToken = ""
+            if (tok1.isBlank()) return OntCgiResult(ok = false, errCode = "notok")
+            val res1 = postOntCgiDetailed(
+                base = base,
+                page = tokenPage,
+                requestFile = tokenPage,
+                cgiAction = cgiAction,
+                fields = fields,
+                token = tok1,
+                useRootCgi = useRootCgi
+            )
+            if (res1.nextToken.isNotBlank()) cachedToken = res1.nextToken
+            if (!res1.ok && res1.httpCode == 403 && useRootCgi && credentials.password.isNotBlank()) {
+                ontSessionCookie = null
+                if (loginOnt(credentials).success) {
+                    val tok2 = fetchOntPageTokenAuthenticated(base, tokenPage, credentials)
+                    if (tok2.isNotBlank()) {
+                        val res2 = postOntCgiDetailed(
+                            base = base,
+                            page = tokenPage,
+                            requestFile = tokenPage,
+                            cgiAction = cgiAction,
+                            fields = fields,
+                            token = tok2,
+                            useRootCgi = useRootCgi
+                        )
+                        if (res2.nextToken.isNotBlank()) cachedToken = res2.nextToken
+                        return res2
+                    }
+                }
+            }
+            return res1
+        }
+
+        val lanCfgDomain = "InternetGatewayDevice.LANDevice.1.LANHostConfigManagement"
+        val attempts = buildList {
+            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.DNSServers" to dnsList), true))
+            add(Triple("set.cgi?y=$lanCfgDomain", listOf("y.DNSServers" to dnsList), true))
+            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.DNSServers" to dnsList), false))
+            if (pageHtml.contains("X_HW_DNSList", ignoreCase = true)) {
+                add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), true))
+                add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), false))
+            }
+            if (pageHtml.contains("X_HW_DHCPPool.1", ignoreCase = true)) {
+                add(Triple("set.cgi?x=$lanCfgDomain.X_HW_DHCPPool.1", listOf("x.DNSServers" to dnsList), true))
+            }
+        }
+
+        val diags = mutableListOf<String>()
+        for ((idx, attempt) in attempts.withIndex()) {
+            val (cgiAction, fields, rootCgi) = attempt
+            val res = postDnsCgi(cgiAction, fields, rootCgi)
+            diags += "d${idx + 1}=${res.diagTag}"
+            if (res.ok) {
+                runCatching { Thread.sleep(400L) }
+                val verifyHtml = fetchOntPageAuthenticated(base, tokenPage, credentials)
+                val verified = parseHuaweiOntDhcpDns(verifyHtml)
+                if (verified == null || verified.first.equals(cleanPrimary, ignoreCase = true)) {
+                    return@runCatching DriverActionResult(
+                        success = true,
+                        message = "Huawei HG8145V5 DNS set to $cleanPrimary / $cleanSecondary"
+                    )
+                }
+            }
+        }
+
+        DriverActionResult(
+            success = false,
+            message = "Could not apply Huawei DNS automatically (${diags.joinToString("+")}) — set DNS $cleanPrimary / $cleanSecondary in WebView",
+            fallbackRequired = true
+        )
+    }.getOrElse {
+        DriverActionResult(false, "Set DNS $primaryDns / $secondaryDns in router WebView", fallbackRequired = true)
+    }
 
     private fun fetchOntRouterConfig(base: String): RouterConfigSnapshot {
         val raw = runCatching {
@@ -3174,10 +3270,27 @@ class WeHuaweiDriver(
         } else {
             null
         }
+        val dhcpDns = if (!ontSessionCookie.isNullOrBlank()) {
+            val dhcpRaw = runCatching {
+                ontClient.newCall(
+                    Request.Builder()
+                        .url("$base/html/bbsp/dhcpservercfg/dhcp2.asp")
+                        .header("Referer", "$base/index.asp")
+                        .build()
+                ).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                }
+            }.getOrDefault("")
+            parseHuaweiOntDhcpDns(dhcpRaw)
+        } else {
+            null
+        }
         return RouterConfigSnapshot(
             modelName = model,
             firmwareVersion = fw,
-            wifiChannel24 = ch24 ?: 6
+            wifiChannel24 = ch24 ?: 6,
+            currentDnsPrimary = dhcpDns?.first ?: "192.168.100.1",
+            currentDnsSecondary = dhcpDns?.second ?: ""
         )
     }
 
@@ -3633,6 +3746,54 @@ class WeHuaweiDriver(
                 .mapNotNull { it.groupValues[1].toIntOrNull() }
                 .firstOrNull { it in 1..13 }
                 ?.let { return it }
+
+            return null
+        }
+
+        /**
+         * Parses primary & secondary DNS server IPs from Huawei EchoLife ONT `dhcp2.asp` / `dhcp.asp`.
+         * Handles JS hex-escaped strings (`\x2e`, `\x2c`), `DNSServers` / `X_HW_DNSList`,
+         * `dnsMainPri`/`dnsMainSec` form inputs, and `stDhcp` constructor arrays.
+         */
+        fun parseHuaweiOntDhcpDns(rawHtml: String): Pair<String, String>? {
+            if (rawHtml.isBlank()) return null
+            val html = unescapeHuaweiJsHex(rawHtml)
+            val ipv4 = """\d{1,3}(?:\.\d{1,3}){3}"""
+
+            fun splitPair(raw: String): Pair<String, String>? {
+                val ips = raw.split(',', ';', ' ')
+                    .map { it.trim() }
+                    .filter { it.matches(Regex("^$ipv4$")) && it != "0.0.0.0" }
+                if (ips.isEmpty()) return null
+                return ips[0] to ips.getOrElse(1) { "" }
+            }
+
+            // 1. Named JS assignment (`DNSServers`, `X_HW_DNSList`, `X_HW_DnsServer`)
+            Regex(
+                """(?:DNSServers|X_HW_DNSList|X_HW_DnsServer)\s*["']?\s*[:=]\s*["']($ipv4(?:\s*,\s*$ipv4)?)["']""",
+                RegexOption.IGNORE_CASE
+            ).find(html)?.groupValues?.getOrNull(1)?.let { raw ->
+                splitPair(raw)?.let { return it }
+            }
+
+            // 2. HTML input fields (`dnsMainPri` / `dnsMainSec`)
+            val pri = Regex(
+                """(?:id|name)=["'](?:dnsMainPri|MainPriDNS|PriDNS)["'][^>]*value=["']($ipv4)["']""",
+                RegexOption.IGNORE_CASE
+            ).find(html)?.groupValues?.getOrNull(1)?.takeIf { it != "0.0.0.0" }
+            if (pri != null) {
+                val sec = Regex(
+                    """(?:id|name)=["'](?:dnsMainSec|MainSecDNS|SecDNS)["'][^>]*value=["']($ipv4)["']""",
+                    RegexOption.IGNORE_CASE
+                ).find(html)?.groupValues?.getOrNull(1)?.takeIf { it != "0.0.0.0" }.orEmpty()
+                return pri to sec
+            }
+
+            // 3. `stDhcp` / `MainDhcpRange` comma-separated DNS pair
+            Regex("""(?:stDhcp|MainDhcpRange)[^;]*?["']($ipv4\s*,\s*$ipv4)["']""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)?.let { raw ->
+                    splitPair(raw)?.let { return it }
+                }
 
             return null
         }

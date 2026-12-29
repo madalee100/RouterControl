@@ -3857,17 +3857,48 @@ class RouterControlRepository(
 
         val res = when (rec.fixType) {
             AuditFixType.APPLY_FASTEST_DNS -> {
-                val parts = rec.fixValue.split(",")
-                val primary = parts.getOrNull(0)?.ifBlank { "1.1.1.1" } ?: "1.1.1.1"
-                val secondary = parts.getOrNull(1)?.ifBlank { "1.0.0.1" } ?: "1.0.0.1"
+                val currentPrimary = _routerConfig.value.currentDnsPrimary
+                val freshBenchmarks = auditor.benchmarkDnsServers(currentDnsPrimary = currentPrimary)
+                _auditReport.value = _auditReport.value?.copy(dnsBenchmarks = freshBenchmarks)
+
+                val winner = RouterAuditorEngine.pickFastestStandardDns(freshBenchmarks, excludePrimaryIp = currentPrimary)
+                val (primary, secondary, winnerLabel) = if (winner != null) {
+                    Triple(winner.primaryIp, winner.secondaryIp, "${winner.name} (${winner.latencyMs} ms)")
+                } else {
+                    val parts = rec.fixValue.split(",")
+                    val pIp = parts.getOrNull(0)?.trim().orEmpty()
+                    val sIp = parts.getOrNull(1)?.trim().orEmpty()
+                    if (pIp.isBlank()) {
+                        return DriverActionResult(
+                            success = false,
+                            message = if (isAr) "تعذّر الوصول لأي خادم DNS أثناء الاختبار" else "No DNS server responded during benchmark"
+                        )
+                    }
+                    Triple(pIp, sIp, pIp)
+                }
+
                 val r = driver.setDnsServers(creds, primary, secondary)
                 if (r.success) {
                     _routerConfig.value = _routerConfig.value.copy(
                         currentDnsPrimary = primary,
                         currentDnsSecondary = secondary
                     )
+                    r.copy(
+                        message = if (isAr) {
+                            "تم الاختبار والتبديل إلى الأسرع: $winnerLabel"
+                        } else {
+                            "Tested live & switched to fastest DNS: $winnerLabel"
+                        }
+                    )
+                } else {
+                    r.copy(
+                        message = if (isAr) {
+                            "الأسرع حالياً: $winnerLabel — ${r.message}"
+                        } else {
+                            "Fastest DNS: $winnerLabel — ${r.message}"
+                        }
+                    )
                 }
-                r
             }
             AuditFixType.DISABLE_WPS -> {
                 val r = driver.setWpsEnabled(creds, false)
@@ -3940,6 +3971,7 @@ class RouterControlRepository(
             postBanner(res.message)
             runCatching { runFullAudit() }
         } else if (res.fallbackRequired) {
+            if (res.message.isNotBlank()) postBanner(res.message)
             openRouterAdminWebView(
                 titleEn = rec.titleEn,
                 titleAr = rec.titleAr,

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -763,6 +766,31 @@ fun AccessPointsScreen(
     }
 }
 
+/**
+ * Shortens verbose AP names for the concentric coverage map so labels stay readable
+ * without ugly mid-word or unclosed-parenthesis truncation.
+ * Examples:
+ *  - "Access Point Corridor" -> "Corridor"
+ *  - "TP-Link (192.168.100.12)" -> "TP-Link .12"
+ */
+internal fun compactMapLabel(displayLabel: String): String {
+    val trimmed = displayLabel.trim()
+    if (trimmed.isBlank()) return "AP"
+
+    val ipParenMatch = Regex("""^(.+?)\s*\(\s*\d{1,3}\.\d{1,3}\.\d{1,3}\.(\d{1,3})\s*\)\s*$""")
+        .matchEntire(trimmed)
+    if (ipParenMatch != null) {
+        val base = ipParenMatch.groupValues[1].trim()
+        val lastOctet = ipParenMatch.groupValues[2]
+        return if (base.isNotBlank()) "$base .$lastOctet" else ".$lastOctet"
+    }
+
+    val withoutPrefix = trimmed
+        .replace(Regex("""^(?:access\s*point|ap)\s+""", RegexOption.IGNORE_CASE), "")
+        .trim()
+    return withoutPrefix.ifBlank { trimmed }
+}
+
 private data class MapApPlacement(
     val ap: AccessPointNode,
     val tier: SimpleSignalTier,
@@ -775,7 +803,7 @@ private data class MapApPlacement(
  * - Main router sits at the center emitting gentle Wi-Fi waves.
  * - Concentric colored rings represent Excellent (inner), Good (middle), and Poor (outer) zones.
  * - Every discovered Access Point (and optional live phone dot) sits closer or farther from the
- *   router according to its real signal quality, labeled with only a simple status badge.
+ *   router according to its real signal quality, with compact outward labels that never cover the router.
  */
 @Composable
 private fun CoveragePlacementMap(
@@ -786,6 +814,7 @@ private fun CoveragePlacementMap(
     onApClick: (AccessPointNode) -> Unit
 ) {
     val p = calm()
+    val density = LocalDensity.current
     val transition = rememberInfiniteTransition(label = "coverageWaves")
     val wave1 by transition.animateFloat(
         initialValue = 0.16f,
@@ -806,7 +835,7 @@ private fun CoveragePlacementMap(
         label = "wave2"
     )
     val liveRadius by animateFloatAsState(
-        targetValue = liveTier.radiusFraction,
+        targetValue = liveTier.radiusFraction.coerceAtLeast(0.54f),
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 220f),
         label = "livePhoneRadius"
     )
@@ -823,18 +852,22 @@ private fun CoveragePlacementMap(
             val tier = if (ap.isOnline) signalTierFromVerdict(ap.placementVerdict) else SimpleSignalTier.POOR
             val tierIndex = tierSeenCounts.getOrDefault(tier, 0)
             tierSeenCounts[tier] = tierIndex + 1
-            // Spread nodes evenly around the full 360° circle, offsetting slightly from 90°/270°
+            // Spread nodes evenly around the router while keeping bottom-center clear for the Router label
             val angleDeg = when (n) {
                 1 -> -35.0
-                2 -> if (idx == 0) -145.0 else -35.0
-                3 -> -150.0 + (idx * 120.0)
-                else -> -135.0 + (idx * (360.0 / n))
+                2 -> if (idx == 0) -150.0 else -30.0
+                3 -> when (idx) {
+                    0 -> -150.0
+                    1 -> -30.0
+                    else -> 130.0
+                }
+                else -> -150.0 + (idx * (360.0 / n))
             }
-            // Gently stagger radii when multiple nodes share the same signal tier so badges stay legible
+            // Match ring radii with generous clearance from the 52dp center Router icon
             val staggeredRadius = when (tier) {
-                SimpleSignalTier.EXCELLENT -> if (tierIndex % 2 == 0) 0.44f else 0.54f
-                SimpleSignalTier.GOOD -> if (tierIndex % 2 == 0) 0.65f else 0.74f
-                SimpleSignalTier.POOR -> if (tierIndex % 2 == 0) 0.84f else 0.91f
+                SimpleSignalTier.EXCELLENT -> if (tierIndex % 2 == 0) 0.52f else 0.60f
+                SimpleSignalTier.GOOD -> if (tierIndex % 2 == 0) 0.72f else 0.80f
+                SimpleSignalTier.POOR -> if (tierIndex % 2 == 0) 0.88f else 0.94f
             }
             MapApPlacement(
                 ap = ap,
@@ -848,7 +881,7 @@ private fun CoveragePlacementMap(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1.18f)
+            .aspectRatio(1.14f)
             .clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.radialGradient(
@@ -863,6 +896,9 @@ private fun CoveragePlacementMap(
         val mapW = constraints.maxWidth.toFloat()
         val mapH = constraints.maxHeight.toFloat()
         val maxR = minOf(mapW, mapH) * 0.44f
+        val apPillOffsetPx = with(density) { 30.dp.roundToPx() }
+        val routerPillOffsetPx = with(density) { 38.dp.roundToPx() }
+        val phonePillOffsetPx = with(density) { 29.dp.roundToPx() }
 
         // Animated waves + 3 coverage zones + dashed link lines to APs
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -885,12 +921,12 @@ private fun CoveragePlacementMap(
             // Middle Good zone
             drawCircle(
                 color = p.orange.text.copy(alpha = 0.065f),
-                radius = outerR * 0.70f,
+                radius = outerR * 0.74f,
                 center = c
             )
             drawCircle(
                 color = p.orange.text.copy(alpha = 0.24f),
-                radius = outerR * 0.70f,
+                radius = outerR * 0.74f,
                 center = c,
                 style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
             )
@@ -898,12 +934,12 @@ private fun CoveragePlacementMap(
             // Inner Excellent zone
             drawCircle(
                 color = p.sage.copy(alpha = 0.14f),
-                radius = outerR * 0.46f,
+                radius = outerR * 0.50f,
                 center = c
             )
             drawCircle(
                 color = p.sage.copy(alpha = 0.36f),
-                radius = outerR * 0.46f,
+                radius = outerR * 0.50f,
                 center = c,
                 style = Stroke(width = 1.5.dp.toPx())
             )
@@ -964,48 +1000,44 @@ private fun CoveragePlacementMap(
             }
         }
 
-        // Center Main Router Hub Badge
-        Column(
+        // Center Main Router Icon (exact origin of dashed lines & expanding waves)
+        Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(y = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .size(52.dp)
+                .shadow(8.dp, CircleShape, ambientColor = p.sageDeep.copy(alpha = 0.35f))
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(p.sage, p.sageDeep)))
+                .border(2.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .shadow(8.dp, CircleShape, ambientColor = p.sageDeep.copy(alpha = 0.35f))
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(p.sage, p.sageDeep)))
-                    .border(2.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Lucide.Router,
-                    contentDescription = mainRouterName,
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(p.card.copy(alpha = 0.92f))
-                    .border(1.dp, p.sageBorder, CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.ap_map_router_label),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.sageText,
-                    maxLines = 1
-                )
-            }
+            Icon(
+                imageVector = Lucide.Router,
+                contentDescription = mainRouterName,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .absoluteOffset { IntOffset(0, routerPillOffsetPx) }
+                .clip(CircleShape)
+                .background(p.card.copy(alpha = 0.94f))
+                .border(1.dp, p.sageBorder, CircleShape)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.ap_map_router_label),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.sageText,
+                maxLines = 1
+            )
         }
 
-        // Access Point Nodes positioned closer/farther based on signal quality
+        // Access Point Nodes: icon centered strictly on the dashed line endpoint;
+        // compact label pill placed radially outward (above upper nodes, below lower nodes)
         apPositions.forEach { placement ->
             val ap = placement.ap
             val tier = placement.tier
@@ -1013,53 +1045,58 @@ private fun CoveragePlacementMap(
             val r = maxR * placement.radiusFraction
             val offsetX = (r * cos(rad)).roundToInt()
             val offsetY = (r * sin(rad)).roundToInt()
+            val labelAbove = sin(rad) < 0.0
+            val labelOffsetY = if (labelAbove) offsetY - apPillOffsetPx else offsetY + apPillOffsetPx
             val nodeTone = if (ap.isOnline) signalTierTone(tier, p) else p.danger
-            val shortName = ap.displayLabel.ifBlank { "AP" }.take(12)
+            val shortName = compactMapLabel(ap.displayLabel)
 
-            Column(
+            Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset { IntOffset(offsetX, offsetY) }
+                    .absoluteOffset { IntOffset(offsetX, offsetY) }
+                    .size(36.dp)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(p.card)
+                    .border(2.dp, nodeTone.text, CircleShape)
                     .clickable { onApClick(ap) },
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = resolveAccessPointIcon(ap),
+                    contentDescription = ap.displayLabel,
+                    tint = nodeTone.text,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .absoluteOffset { IntOffset(offsetX, labelOffsetY) }
+                    .widthIn(max = 106.dp)
+                    .clip(CircleShape)
+                    .background(p.card.copy(alpha = 0.94f))
+                    .border(1.dp, nodeTone.border, CircleShape)
+                    .clickable { onApClick(ap) }
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .shadow(4.dp, CircleShape)
+                        .size(6.dp)
                         .clip(CircleShape)
-                        .background(p.card)
-                        .border(2.dp, nodeTone.text, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = resolveAccessPointIcon(ap),
-                        contentDescription = shortName,
-                        tint = nodeTone.text,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(nodeTone.soft)
-                        .border(1.dp, nodeTone.border, CircleShape)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = if (ap.isOnline) {
-                            "$shortName • ${stringResource(tier.labelRes)}"
-                        } else {
-                            shortName
-                        },
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = nodeTone.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                        .background(nodeTone.text)
+                )
+                Text(
+                    text = shortName,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = nodeTone.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -1070,44 +1107,40 @@ private fun CoveragePlacementMap(
             val phoneY = (maxR * liveRadius * sin(liveAngle)).roundToInt()
             val liveTone = signalTierTone(liveTier, p)
 
-            Column(
+            Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset { IntOffset(phoneX, phoneY) },
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .absoluteOffset { IntOffset(phoneX, phoneY) }
+                    .size(34.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(liveTone.text)
+                    .border(2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(liveTone.text)
-                        .border(2.dp, Color.White, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Lucide.Smartphone,
-                        contentDescription = stringResource(liveTier.labelRes),
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(p.card)
-                        .border(1.dp, liveTone.border, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = stringResource(liveTier.labelRes),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        color = liveTone.text,
-                        maxLines = 1
-                    )
-                }
+                Icon(
+                    imageVector = Lucide.Smartphone,
+                    contentDescription = stringResource(liveTier.labelRes),
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .absoluteOffset { IntOffset(phoneX, phoneY + phonePillOffsetPx) }
+                    .clip(CircleShape)
+                    .background(p.card.copy(alpha = 0.94f))
+                    .border(1.dp, liveTone.border, CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = stringResource(liveTier.labelRes),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = liveTone.text,
+                    maxLines = 1
+                )
             }
         }
     }

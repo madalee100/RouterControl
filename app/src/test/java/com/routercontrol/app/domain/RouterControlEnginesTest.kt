@@ -21,8 +21,10 @@ import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.mesh.AccessPointSanitizer
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.AccessPointNode
+import com.routercontrol.app.domain.model.AuditFixType
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.domain.model.DnsBenchmarkResult
 import com.routercontrol.app.domain.model.PlacementVerdict
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.RemoteAccessMode
@@ -1632,5 +1634,68 @@ class RouterControlEnginesTest {
         assertEquals(1, WeHuaweiDriver.parseHuaweiOntWifiChannel24(autoChannelWithCurrent))
 
         assertEquals(null, WeHuaweiDriver.parseHuaweiOntWifiChannel24("<html>empty</html>"))
+    }
+
+    @Test
+    fun huaweiOnt_parseDhcpDns_handlesJsHexInputsAndArrays() {
+        val hexEscaped = """var DNSServers = "8\x2e8\x2e8\x2e8\x2c8\x2e8\x2e4\x2e4";"""
+        assertEquals("8.8.8.8" to "8.8.4.4", WeHuaweiDriver.parseHuaweiOntDhcpDns(hexEscaped))
+
+        val inputsHtml = """
+            <input id="dnsMainPri" type="text" value="1.1.1.1" />
+            <input id="dnsMainSec" type="text" value="1.0.0.1" />
+        """.trimIndent()
+        assertEquals("1.1.1.1" to "1.0.0.1", WeHuaweiDriver.parseHuaweiOntDhcpDns(inputsHtml))
+
+        val stDhcpHtml = """
+            var MainDhcpRange = new Array(new stDhcp("InternetGatewayDevice.LANDevice.1.LANHostConfigManagement","1","192.168.100.2","192.168.100.254","8.8.8.8,1.1.1.1"), null);
+        """.trimIndent()
+        assertEquals("8.8.8.8" to "1.1.1.1", WeHuaweiDriver.parseHuaweiOntDhcpDns(stDhcpHtml))
+
+        assertEquals(null, WeHuaweiDriver.parseHuaweiOntDhcpDns("<html>no dns here</html>"))
+    }
+
+    @Test
+    fun dnsBenchmark_packetValidationAndSelectionWorkAccurately() {
+        val packet = RouterAuditorEngine.buildDnsQueryPacket("example.com", 0x1234)
+        assertEquals(0x12, packet[0].toInt() and 0xFF)
+        assertEquals(0x34, packet[1].toInt() and 0xFF)
+        assertEquals(0x01, packet[2].toInt() and 0xFF) // RD=1
+        assertEquals(0x01, packet[5].toInt() and 0xFF) // QDCOUNT=1
+        assertEquals(7, packet[12].toInt() and 0xFF) // "example"
+
+        val goodResp = byteArrayOf(0x12, 0x34, 0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0)
+        val wrongId = byteArrayOf(0x99.toByte(), 0x34, 0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0)
+        val servFail = byteArrayOf(0x12, 0x34, 0x81.toByte(), 0x82.toByte(), 0, 1, 0, 0, 0, 0, 0, 0)
+        val notResponse = byteArrayOf(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0)
+        assertTrue(RouterAuditorEngine.isValidDnsResponse(goodResp, goodResp.size, 0x1234))
+        assertFalse(RouterAuditorEngine.isValidDnsResponse(wrongId, wrongId.size, 0x1234))
+        assertFalse(RouterAuditorEngine.isValidDnsResponse(servFail, servFail.size, 0x1234))
+        assertFalse(RouterAuditorEngine.isValidDnsResponse(notResponse, notResponse.size, 0x1234))
+
+        val benchmarks = listOf(
+            DnsBenchmarkResult("Dead Server", "9.9.9.9", "", -1),
+            DnsBenchmarkResult("AdGuard Ad-Block", "94.140.14.14", "94.140.15.15", 10, blocksAds = true),
+            DnsBenchmarkResult("Cloudflare Family Safe", "1.1.1.3", "1.0.0.3", 12, isFamilySafe = true),
+            DnsBenchmarkResult("Google Public DNS", "8.8.8.8", "8.8.4.4", 15),
+            DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 22),
+            DnsBenchmarkResult("Current DNS", "192.168.100.1", "", 40)
+        )
+        val winner = RouterAuditorEngine.pickFastestStandardDns(benchmarks, excludePrimaryIp = "192.168.100.1")
+        assertEquals("8.8.8.8", winner?.primaryIp)
+
+        val engine = RouterAuditorEngine()
+        val config = RouterConfigSnapshot(currentDnsPrimary = "192.168.100.1")
+        val reportUpgrade = engine.evaluateAudit(config, listOf(53, 80), emptyMap(), benchmarks)
+        val dnsRec = reportUpgrade.recommendations.firstOrNull { it.fixType == AuditFixType.APPLY_FASTEST_DNS }
+        assertTrue(dnsRec != null && dnsRec.fixValue == "8.8.8.8,8.8.4.4")
+        assertTrue(dnsRec!!.detailEn.contains("15ms vs 40ms"))
+
+        // If current DNS is already faster than public DNS, do not recommend switching to a slower one
+        val fasterLocal = benchmarks.map {
+            if (it.name == "Current DNS") it.copy(latencyMs = 12) else it
+        }
+        val reportNoUpgrade = engine.evaluateAudit(config, listOf(53, 80), emptyMap(), fasterLocal)
+        assertTrue(reportNoUpgrade.recommendations.none { it.fixType == AuditFixType.APPLY_FASTEST_DNS })
     }
 }

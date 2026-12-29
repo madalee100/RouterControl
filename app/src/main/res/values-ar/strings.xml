@@ -761,6 +761,8 @@
     <string name="audit_health_title">تقييم أمان وأداء الراوتر</string>
     <string name="audit_best_channel">أفضل قناة 2.4 GHz: %1$d</string>
     <string name="audit_family_safe_badge">آمن للعائلة</string>
+    <string name="audit_dns_fastest_badge">الأسرع</string>
+    <string name="audit_dns_unreachable">غير متاح</string>
     <string name="audit_target_host_label">العنوان المستهدف (IP / DNS)</string>
     <string name="audit_ping_btn">Ping &amp; Jitter</string>
     <string name="audit_port_scan_btn">فحص البورتات</string>

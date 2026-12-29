@@ -11,7 +11,15 @@ import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.DnsBenchmarkResult
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 100% Offline Router Security, Wi-Fi Congestion, DNS & VDSL Line Auditor.
@@ -37,7 +45,7 @@ class RouterAuditorEngine(
         }
 
         val dnsResults = if (probeLiveNetwork) {
-            benchmarkDnsServers()
+            benchmarkDnsServers(currentDnsPrimary = config.currentDnsPrimary)
         } else {
             defaultMockDnsBenchmarks()
         }
@@ -224,12 +232,27 @@ class RouterAuditorEngine(
             )
         }
 
-        // 6. DNS Optimization Recommendation
-        val fastestDns = dnsBenchmarks.filter { it.latencyMs > 0 }.minByOrNull { it.latencyMs }
+        // 6. DNS Optimization Recommendation (pick fastest reachable standard DNS vs current DNS)
+        val fastestDns = pickFastestStandardDns(dnsBenchmarks, excludePrimaryIp = config.currentDnsPrimary)
+        val currentDnsLatency = dnsBenchmarks
+            .firstOrNull { it.primaryIp == config.currentDnsPrimary && it.latencyMs > 0 }
+            ?.latencyMs
         val isIspOrLocalDns = config.currentDnsPrimary.startsWith("192.168.") ||
             config.currentDnsPrimary.startsWith("197.") ||
             config.currentDnsPrimary.startsWith("163.")
-        if (isIspOrLocalDns && fastestDns != null) {
+        val isMeaningfullyFaster = currentDnsLatency == null ||
+            (fastestDns != null && fastestDns.latencyMs + 2 < currentDnsLatency)
+        if (isIspOrLocalDns && fastestDns != null && isMeaningfullyFaster) {
+            val comparisonEn = if (currentDnsLatency != null) {
+                " (${fastestDns.latencyMs}ms vs ${currentDnsLatency}ms)"
+            } else {
+                " (${fastestDns.latencyMs}ms)"
+            }
+            val comparisonAr = if (currentDnsLatency != null) {
+                " (${fastestDns.latencyMs}ms مقابل ${currentDnsLatency}ms)"
+            } else {
+                " (${fastestDns.latencyMs}ms)"
+            }
             score -= 6
             recs += AuditRecommendation(
                 id = "dns_upgrade",
@@ -237,8 +260,8 @@ class RouterAuditorEngine(
                 severity = AuditSeverity.INFO,
                 titleEn = "Faster DNS Available (${fastestDns.name})",
                 titleAr = "يتوفر DNS أسرع (${fastestDns.name})",
-                detailEn = "Your router uses ISP DNS (${config.currentDnsPrimary}). ${fastestDns.name} responded in ${fastestDns.latencyMs}ms.",
-                detailAr = "الراوتر يستخدم DNS مزود الخدمة. خادم ${fastestDns.name} استجاب في ${fastestDns.latencyMs}ms فقط.",
+                detailEn = "Tested live: ${fastestDns.name} responded fastest$comparisonEn vs your current DNS (${config.currentDnsPrimary}).",
+                detailAr = "نتيجة الاختبار: خادم ${fastestDns.name} هو الأسرع$comparisonAr مقارنة بـ DNS الحالي (${config.currentDnsPrimary}).",
                 actionHintEn = "Set Primary DNS to ${fastestDns.primaryIp} (or 1.1.1.3 for Family Safe).",
                 actionHintAr = "اضبط DNS الأساسي على ${fastestDns.primaryIp} (أو 1.1.1.3 لحماية العائلة).",
                 fixType = AuditFixType.APPLY_FASTEST_DNS,
@@ -342,25 +365,156 @@ class RouterAuditorEngine(
         )
     }
 
-    private fun benchmarkDnsServers(): List<DnsBenchmarkResult> {
-        val presets = listOf(
+    /**
+     * Benchmarks major public DNS servers (and optionally the router's current DNS) in parallel
+     * using 3 real RFC 1035 UDP:53 A-record queries per server (taking the median RTT).
+     * Falls back to TCP:53 handshake if UDP:53 is blocked, and marks unreachable servers as `-1`
+     * so a blocked/dead DNS can never be chosen as "fastest".
+     */
+    suspend fun benchmarkDnsServers(
+        currentDnsPrimary: String? = null
+    ): List<DnsBenchmarkResult> = withContext(Dispatchers.IO) {
+        val basePresets = listOf(
             DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 0),
-            DnsBenchmarkResult("Cloudflare Family Safe", "1.1.1.3", "1.0.0.3", 0, isFamilySafe = true),
             DnsBenchmarkResult("Google Public DNS", "8.8.8.8", "8.8.4.4", 0),
+            DnsBenchmarkResult("Quad9", "9.9.9.9", "149.112.112.112", 0),
+            DnsBenchmarkResult("OpenDNS", "208.67.222.222", "208.67.220.220", 0),
+            DnsBenchmarkResult("Cloudflare Family Safe", "1.1.1.3", "1.0.0.3", 0, isFamilySafe = true),
             DnsBenchmarkResult("AdGuard Ad-Block", "94.140.14.14", "94.140.15.15", 0, blocksAds = true),
             DnsBenchmarkResult("AdGuard Family Safe", "94.140.14.15", "94.140.15.16", 0, isFamilySafe = true, blocksAds = true)
         )
-        return presets.map { preset ->
-            val ms = lanScanner.measureTcpLatencyMs(preset.primaryIp, 53, 600)
-            preset.copy(latencyMs = if (ms > 0) ms else 45)
-        }.sortedBy { it.latencyMs }
+        val cleanCurrent = currentDnsPrimary?.trim().orEmpty()
+        val presets = if (cleanCurrent.matches(IPV4_REGEX) && basePresets.none { it.primaryIp == cleanCurrent }) {
+            basePresets + DnsBenchmarkResult("Current DNS", cleanCurrent, "", 0)
+        } else {
+            basePresets
+        }
+
+        val measured = coroutineScope {
+            presets.map { preset ->
+                async(Dispatchers.IO) {
+                    val ms = measureDnsMedianLatencyMs(preset.primaryIp, port = 53, timeoutMs = 550)
+                    preset.copy(latencyMs = ms)
+                }
+            }.awaitAll()
+        }
+
+        measured.sortedWith(
+            compareBy<DnsBenchmarkResult> { it.latencyMs <= 0 }
+                .thenBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+        )
     }
+
+    internal fun measureDnsMedianLatencyMs(
+        ip: String,
+        port: Int = 53,
+        timeoutMs: Int = 550,
+        domains: List<String> = PROBE_DOMAINS
+    ): Int {
+        val samples = mutableListOf<Int>()
+        for (domain in domains) {
+            val rtt = probeUdpDnsQueryMs(ip, port, domain, timeoutMs)
+            if (rtt > 0) samples += rtt
+        }
+        if (samples.isNotEmpty()) {
+            val sorted = samples.sorted()
+            return sorted[sorted.size / 2]
+        }
+        // Fallback to TCP:53 only when all UDP queries fail (e.g. restrictive networks)
+        val tcpMs = lanScanner.measureTcpLatencyMs(ip, port, timeoutMs)
+        return if (tcpMs > 0) tcpMs else -1
+    }
+
+    private fun probeUdpDnsQueryMs(ip: String, port: Int, domain: String, timeoutMs: Int): Int =
+        runCatching {
+            val txId = TX_ID_GEN.incrementAndGet() and 0xFFFF
+            val query = buildDnsQueryPacket(domain, txId)
+            val address = InetAddress.getByName(ip)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs
+                val reqPacket = DatagramPacket(query, query.size, address, port)
+                val respBuf = ByteArray(512)
+                val respPacket = DatagramPacket(respBuf, respBuf.size)
+                val startNs = System.nanoTime()
+                socket.send(reqPacket)
+                socket.receive(respPacket)
+                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+                if (isValidDnsResponse(respBuf, respPacket.length, txId)) elapsedMs else -1
+            }
+        }.getOrDefault(-1)
 
     private fun defaultMockDnsBenchmarks(): List<DnsBenchmarkResult> = listOf(
         DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 16),
         DnsBenchmarkResult("Cloudflare Family Safe", "1.1.1.3", "1.0.0.3", 18, isFamilySafe = true),
         DnsBenchmarkResult("Google Public DNS", "8.8.8.8", "8.8.4.4", 24),
+        DnsBenchmarkResult("Quad9", "9.9.9.9", "149.112.112.112", 26),
+        DnsBenchmarkResult("OpenDNS", "208.67.222.222", "208.67.220.220", 28),
         DnsBenchmarkResult("AdGuard Ad-Block", "94.140.14.14", "94.140.15.15", 29, blocksAds = true),
         DnsBenchmarkResult("AdGuard Family Safe", "94.140.14.15", "94.140.15.16", 31, isFamilySafe = true, blocksAds = true)
     )
+
+    companion object {
+        private val TX_ID_GEN = AtomicInteger(1)
+        private val IPV4_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
+        private val PROBE_DOMAINS = listOf("example.com", "iana.org", "wikipedia.org")
+
+        /**
+         * Selects the fastest reachable standard DNS server (avoiding ad-block/family-safe filtering
+         * profiles for automatic switching unless explicitly requested).
+         */
+        fun pickFastestStandardDns(
+            benchmarks: List<DnsBenchmarkResult>,
+            excludePrimaryIp: String? = null
+        ): DnsBenchmarkResult? {
+            val reachable = benchmarks.filter {
+                it.latencyMs > 0 &&
+                    it.name != "Current DNS" &&
+                    it.primaryIp != excludePrimaryIp
+            }
+            return reachable
+                .filter { !it.isFamilySafe && !it.blocksAds }
+                .minByOrNull { it.latencyMs }
+                ?: reachable.minByOrNull { it.latencyMs }
+        }
+
+        /** Builds a minimal RFC 1035 DNS A-record query packet with Recursion Desired (RD=1). */
+        fun buildDnsQueryPacket(domain: String, txId: Int): ByteArray {
+            val out = ByteArrayOutputStream(64)
+            // Header: ID, Flags (0x0100 RD=1), QDCOUNT=1, ANCOUNT=0, NSCOUNT=0, ARCOUNT=0
+            out.write((txId ushr 8) and 0xFF)
+            out.write(txId and 0xFF)
+            out.write(0x01)
+            out.write(0x00)
+            out.write(0x00)
+            out.write(0x01)
+            out.write(0x00)
+            out.write(0x00)
+            out.write(0x00)
+            out.write(0x00)
+            out.write(0x00)
+            out.write(0x00)
+            for (label in domain.trim('.').split('.')) {
+                val bytes = label.toByteArray(Charsets.US_ASCII)
+                out.write(bytes.size and 0xFF)
+                out.write(bytes)
+            }
+            out.write(0x00) // Root label terminator
+            out.write(0x00)
+            out.write(0x01) // QTYPE = A
+            out.write(0x00)
+            out.write(0x01) // QCLASS = IN
+            return out.toByteArray()
+        }
+
+        /** Checks that a UDP DNS response matches the query txId, has QR=1, and returned NOERROR (RCODE=0). */
+        fun isValidDnsResponse(bytes: ByteArray, length: Int, expectedTxId: Int): Boolean {
+            if (length < 12) return false
+            val id = ((bytes[0].toInt() and 0xFF) shl 8) or (bytes[1].toInt() and 0xFF)
+            if (id != (expectedTxId and 0xFFFF)) return false
+            val flags = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
+            val isResponse = (flags and 0x8000) != 0
+            val rcode = flags and 0x000F
+            return isResponse && rcode == 0
+        }
+    }
 }

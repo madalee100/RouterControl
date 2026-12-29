@@ -764,6 +764,8 @@
     <string name="audit_health_title">Router Security &amp; Health</string>
     <string name="audit_best_channel">Best 2.4 GHz Channel: %1$d</string>
     <string name="audit_family_safe_badge">Family Safe</string>
+    <string name="audit_dns_fastest_badge">Fastest</string>
+    <string name="audit_dns_unreachable">Unreachable</string>
     <string name="audit_target_host_label">Target Host / IP</string>
     <string name="audit_ping_btn">Ping &amp; Jitter</string>
     <string name="audit_port_scan_btn">Port Scan</string>

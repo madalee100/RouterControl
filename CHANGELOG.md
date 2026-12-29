@@ -5,6 +5,27 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-29 — RE200 Login Fix, Coverage Map Radar Layout, Huawei HG8145V5 Native DNS & Real UDP DNS Benchmark
+
+### Fixed
+- **TP-Link `RE200` Login Rejection Regression (`TpLinkDriver`, `TpLinkDriverTest`):**
+  - Replaced fragile substring short-circuiting (`message.contains("MER")`) with explicit `MerLoginOutcome.isConfirmedMerDevice` verification.
+  - Tightened `MerAuthChallenge.isConfirmedMer` and `isMerStatusOk` so non-MER HTTP 200 HTML / 403 error responses from **RE200** cleanly fall through to **LuCI** (without sending a wasted `code=7&asyn=0` request), while confirmed **RE315** MER/GDPR rejections and `00001` lockouts still stop immediately to protect against the 2-hour lockout.
+- **Wi-Fi Coverage Map Radar & AP Labels (`AccessPointsScreen`):**
+  - Centered the main **Router** icon and every Access Point icon strictly on their dashed-line endpoints using `absoluteOffset` (aligned in both LTR and Arabic RTL).
+  - Placed AP label pills radially outward (above upper nodes, below lower nodes) so names never cover the center Router or collide with each other.
+  - Added `compactMapLabel` (`Access Point Corridor` → `Corridor`, `TP-Link (192.168.100.12)` → `TP-Link .12`) and replaced redundant inline tier text with a compact colored status dot.
+- **Huawei EchoLife `HG8145V5` Native DNS (`WeHuaweiDriver`, `RouterControlRepository`, `RouterControlEnginesTest`):**
+  - Upgraded `setOntDnsServers` to use `fetchOntPageAuthenticated` (`dhcp2.asp` / `dhcp.asp`), one-time `hwonttoken` reuse, root `/set.cgi` (`useRootCgi = true`) with 403 re-authentication, alternate parameter/path fallbacks (`x.DNSServers`, `y.DNSServers`, subdir CGI, `X_HW_DNSList`, `X_HW_DHCPPool.1`), read-back verification, and diagnostic banner reporting on fallback.
+  - Added `parseHuaweiOntDhcpDns` and populated `currentDnsPrimary` / `currentDnsSecondary` inside `fetchOntRouterConfig`.
+
+### Added & Improved
+- **Real Live UDP DNS Benchmark Before Switching (`RouterAuditorEngine`, `RouterControlRepository`, `AuditAndToolsScreen`, EN/AR strings):**
+  - Replaced the single TCP:53 handshake (and fake `45 ms` timeout value) with parallel **3-sample RFC 1035 UDP:53** queries (median RTT, `txId`/`QR=1`/`RCODE=0` validation, TCP:53 fallback, `-1` for unreachable).
+  - Added **Quad9 (`9.9.9.9`)**, **OpenDNS (`208.67.222.222`)**, and **Current DNS** comparison; `pickFastestStandardDns` avoids auto-switching to `Family Safe` / `Ad-Block` profiles or slower DNS servers.
+  - `APPLY_FASTEST_DNS` now always runs a fresh live benchmark before updating the router and reports the winning server and latency.
+  - Added bilingual **Fastest / الأسرع** and **Unreachable / غير متاح** badges with speed-colored latency pills.
+
 ## [2.2.0] - 2026-12-29 — Firmware-Safe Smart Moods & QoS Engine, Live Ping/Bufferbloat Check, Zero-Scroll Color Wheel & Flag Badges
 
 ### Added
