@@ -7,6 +7,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.9] - 2026-12-29 — Hybrid Guest Wi-Fi Status & QR Password Sync, Validations & MADA Attribution
+
+### Added & Improved
+- **Hybrid Guest Wi-Fi Multi-Device Sync (`SmartHomeProtocol`, `RouterControlRepository`, `SmartHomeRelayService`, `SmartHomeCloudBridgeTest`):**
+  - Added backward-compatible `guestPassword` & `guestClientIsolation` to `RouterLiveStateSnapshot` and `ssid`/`password`/`clientIsolation` to `CloudRelayCommand` (zero Cloudflare Worker changes required). When Guest Wi-Fi is OFF, `guestPassword` is automatically cleared to `""` in outbound snapshots while preserving saved local settings in DataStore.
+  - Added status-only `SYNC_GUEST_STATE` command (restricted to paired `controller` devices): after a Controller toggles Guest Wi-Fi directly on the local router, it pushes the new ON/OFF state, SSID, password, and isolation to the Active Home Relay Hub without making the Hub touch the router a second time (with automatic `QUERY` fallback if the Hub is on an older APK).
+  - When Google Home / Alexa turns Guest Wi-Fi ON via the Relay Hub, any Controller opening the app automatically syncs the live state, SSID, password, and Client Isolation so the **QR Code** stays accurate.
+  - Added **Check-Before-Act Idempotency** on the Relay Hub (`SET_GUEST_WIFI`): if Google Home / Alexa requests a state that appears already active, the Hub verifies live router status first and returns `OK` immediately without overwriting the Controller's password or restarting the radio.
+  - Added **SSID sanitization** (trimmed, control-char stripped, clamped to 32 chars), **WPA2-PSK password validation** (8–63 chars, automatic strong password fallback if Hub password is unset), a **15s local-write grace window** against stale passive Bridge snapshots, automatic self-healing when router ground truth diverges from Cloud `lastState`, and non-blocking live `STATE_PUSH` immediately after Relay Hub `HELLO`.
+- **Cleaner Guest Wi-Fi UI (`SecondaryFeatureSheets`, EN/AR strings):**
+  - Removed the temporary `"Already on? Turn off on router"` button now that bidirectional Controller ↔ Relay Hub synchronization keeps the main switch accurate.
+- **License & Privacy Cleanup:**
+  - Updated all copyright headers, `NOTICE`, `BuildConfig.COPYRIGHT_HOLDER`, README, Wiki docs, and test fixtures to **`MADA`** only, with zero personal identity or email references.
+
 ## [1.8.8] - 2026-12-28 — Fix Guest Wi-Fi False-Disabled Relay Response & Infinite Loading Stall
 
 ### Fixed
