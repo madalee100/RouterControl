@@ -976,4 +976,22 @@
     <string name="ap_icon_hallway">Hallway</string>
     <string name="ap_icon_server">Server</string>
     <string name="ap_icon_outdoor">Outdoor</string>
+
+    <!-- Devices Tab Redesign & Trust All -->
+    <string name="trust_all_devices">Trust All</string>
+    <string name="trust_all_devices_count">Trust All (%1$d)</string>
+    <string name="device_hero_live_wifi">Live on Wi-Fi</string>
+    <string name="device_hero_offline_cache">Mobile Data • Cached</string>
+    <string name="device_hero_online_label">Online now</string>
+    <string name="device_hero_total_sub">%1$d total devices on your network</string>
+    <string name="device_hero_offline_sub">Connect to Wi-Fi to scan live devices</string>
+    <string name="filter_ethernet">Wired</string>
+    <string name="filter_guest">Guest</string>
+    <string name="device_spec_ip">IP Address</string>
+    <string name="device_spec_mac">MAC Address</string>
+    <string name="device_spec_vendor">Manufacturer</string>
+    <string name="device_spec_band">Connection</string>
+    <string name="device_spec_host">Hostname</string>
+    <string name="device_spec_network">Wi-Fi Network</string>
+    <string name="device_mac_private_short">Hidden / Private</string>
 </resources>

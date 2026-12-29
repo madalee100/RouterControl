@@ -85,6 +85,7 @@ import com.composables.icons.lucide.WandSparkles
 import com.composables.icons.lucide.WashingMachine
 import com.composables.icons.lucide.Watch
 import com.composables.icons.lucide.Webcam
+import com.composables.icons.lucide.Wifi
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
@@ -135,8 +136,111 @@ val deviceIconOptions: List<DeviceIconOption> = listOf(
     DeviceIconOption("server", Lucide.Server, R.string.device_icon_server),
     DeviceIconOption("iot", Lucide.Cpu, R.string.device_icon_iot),
     DeviceIconOption("car", Lucide.Car, R.string.device_icon_car),
-    DeviceIconOption("generic", Lucide.MonitorSmartphone, R.string.device_icon_generic)
+    DeviceIconOption("generic", Lucide.Wifi, R.string.device_icon_generic)
 )
+
+private val NETWORK_SWITCH_REGEX =
+    Regex("""(?i)(?:^|[^a-z0-9])switch[0-9a-f]{4,}(?:$|[^a-z0-9])|(?:poe|managed|cisco|netgear|network)[-_ ]?switch""")
+private val TAPO_CAM_REGEX = Regex("""(?i)\btapo[\s_-]*c\d""")
+private val TAPO_PLUG_REGEX = Regex("""(?i)\btapo[\s_-]*p\d""")
+private val WORD_TV_REGEX = Regex("""(?i)(?:^|[^a-z0-9])(?:smart[\s_-]?tv|tv|bravia|webos|tizen|qled|oled)(?:$|[^a-z0-9])""")
+private val WORD_AC_REGEX = Regex("""(?i)(?:^|[^a-z0-9])(?:ac|hvac|air[\s_-]?cond\w*)(?:$|[^a-z0-9])""")
+
+/**
+ * Infers the most accurate icon key for a [ClientDevice] using its custom name, hostname,
+ * vendor, and category — fixing misclassifications (e.g. tablets, watches, CCTV, smart plugs,
+ * desktop PCs, and network switches like `switch0baaca`).
+ */
+fun inferAutoIconKey(device: ClientDevice): String {
+    val text = "${device.customName} ${device.hostname} ${device.vendor}".lowercase().trim()
+    val nameText = "${device.customName} ${device.hostname}".lowercase().trim()
+
+    return when {
+        // 1. Tablets & Wearables & Audio
+        nameText.contains("ipad") || nameText.contains("galaxy tab") || nameText.contains("matepad") ||
+            nameText.contains("mi pad") || nameText.contains("tablet") || nameText.contains("تابلت") -> "tablet"
+        nameText.contains("watch") || nameText.contains("fitbit") || nameText.contains("garmin") ||
+            nameText.contains("ساعة") -> "watch"
+        nameText.contains("airpods") || nameText.contains("earbud") || nameText.contains("headphone") ||
+            nameText.contains("galaxy buds") || nameText.contains("سماعة") -> "headphones"
+        nameText.contains("homepod") || nameText.contains("echo") || nameText.contains("alexa") ||
+            nameText.contains("sonos") || nameText.contains("google home") || nameText.contains("nest audio") ||
+            nameText.contains("soundbar") || nameText.contains("speaker") -> "speaker"
+
+        // 2. Network Infrastructure (switches, APs, routers, servers/NAS)
+        NETWORK_SWITCH_REGEX.containsMatchIn(nameText) ||
+            nameText.contains("repeater") || nameText.contains("extender") ||
+            nameText.contains("mesh") || nameText.contains("unifi") || nameText.contains("router") ||
+            nameText.contains("access point") || device.category == DeviceCategory.ACCESS_POINT -> "router"
+        nameText.contains("synology") || nameText.contains("qnap") || nameText.contains("proxmox") ||
+            nameText.contains("raspberry") || nameText.contains("nas") || nameText.contains("server") ||
+            nameText.contains("homelab") -> "server"
+
+        // 3. Gaming Consoles (explicitly excludes network/light switches via updated regex)
+        ClientDevice.matchesConsoleName(nameText) ||
+            (device.category == DeviceCategory.CONSOLE && !NETWORK_SWITCH_REGEX.containsMatchIn(nameText)) -> "console"
+
+        // 4. Smart Home & Appliances (specific icons instead of generic Plug)
+        TAPO_CAM_REGEX.containsMatchIn(nameText) || nameText.contains("cctv") ||
+            text.contains("hikvision") || text.contains("dahua") || text.contains("ezviz") ||
+            text.contains("reolink") || text.contains("wyze") || nameText.contains("ipcam") ||
+            nameText.contains("cam-") || nameText.contains("camera") || nameText.contains("كاميرا") -> "cctv"
+        nameText.contains("doorbell") || text.contains("ring ") || nameText.contains("جرس") -> "doorbell"
+        nameText.contains("smart lock") || nameText.contains("nuki") || nameText.contains("قفل") -> "smart_lock"
+        nameText.contains("vacuum") || nameText.contains("roborock") || nameText.contains("roomba") ||
+            nameText.contains("dreame") || nameText.contains("مكنسة") -> "vacuum"
+        nameText.contains("dishwasher") || nameText.contains("dish wash") || nameText.contains("غسالة أطباق") -> "dishwasher"
+        nameText.contains("washer") || nameText.contains("washing") || nameText.contains("غسالة") -> "washer"
+        nameText.contains("fridge") || nameText.contains("refrigerator") || nameText.contains("ثلاجة") -> "fridge"
+        nameText.contains("microwave") || nameText.contains("ميكروويف") -> "microwave"
+        nameText.contains("coffee") || nameText.contains("قهوة") -> "coffee"
+        WORD_AC_REGEX.containsMatchIn(nameText) || nameText.contains("تكييف") -> "ac"
+        nameText.contains("thermostat") -> "thermostat"
+        nameText.contains("bulb") || nameText.contains("yeelight") || text.contains("philips lighting") ||
+            text.contains("signify") || nameText.contains("hue") || nameText.contains("light") ||
+            nameText.contains("لمبة") -> "smart_bulb"
+        nameText.contains("lamp") -> "lamp"
+        nameText.contains("fan") || nameText.contains("مروحة") -> "fan"
+        TAPO_PLUG_REGEX.containsMatchIn(nameText) || nameText.contains("plug") ||
+            text.contains("tapo") || text.contains("kasa") || text.contains("shelly") ||
+            text.contains("sonoff") || nameText.contains("smart switch") || nameText.contains("wall switch") ||
+            nameText.contains("فيشة") -> "smart_plug"
+
+        // 5. TVs & Streaming
+        nameText.contains("chromecast") || nameText.contains("apple tv") || nameText.contains("apple-tv") ||
+            nameText.contains("appletv") || nameText.contains("fire tv") || nameText.contains("firetv") ||
+            nameText.contains("mibox") || nameText.contains("mi box") || nameText.contains("roku") ||
+            nameText.contains("shield") || nameText.contains("ريسيفر") ||
+            device.category == DeviceCategory.STREAMING_BOX -> "streaming"
+        WORD_TV_REGEX.containsMatchIn(nameText) || nameText.contains("تلفزيون") ||
+            nameText.contains("شاشة") || device.category == DeviceCategory.SMART_TV -> "tv"
+
+        // 6. Printers
+        nameText.contains("printer") || nameText.contains("laserjet") || nameText.contains("deskjet") ||
+            text.contains("epson") || text.contains("brother") || nameText.contains("طابعة") ||
+            device.category == DeviceCategory.PRINTER -> "printer"
+
+        // 7. Desktops & Laptops
+        nameText.contains("imac") || nameText.contains("mac mini") || nameText.contains("mac studio") ||
+            nameText.contains("desktop") || nameText.contains("workstation") || nameText.contains("كمبيوتر") -> "desktop"
+        nameText.contains("macbook") || nameText.contains("laptop") || nameText.contains("thinkpad") ||
+            nameText.contains("surface") || nameText.contains("windows pc") || nameText.contains("لابتوب") ||
+            device.category == DeviceCategory.LAPTOP -> "laptop"
+
+        // 8. Phones
+        nameText.contains("iphone") || nameText.contains("android") || nameText.contains("galaxy") ||
+            nameText.contains("redmi") || nameText.contains("poco") || nameText.contains("pixel") ||
+            nameText.contains("oneplus") || nameText.contains("oppo") || nameText.contains("realme") ||
+            nameText.contains("honor") || nameText.contains("infinix") || nameText.contains("tecno") ||
+            nameText.contains("this phone") || nameText.contains("موبايل") ||
+            device.category == DeviceCategory.PHONE -> "phone"
+
+        // 9. Generic IoT & Wi-Fi Client
+        device.category == DeviceCategory.IOT || text.contains("espressif") || text.contains("tuya") ||
+            text.contains("aqara") || nameText.contains("esp_") -> "iot"
+        else -> "generic"
+    }
+}
 
 fun categoryDefaultIcon(category: DeviceCategory): ImageVector = when (category) {
     DeviceCategory.CONSOLE -> Lucide.Gamepad2
@@ -146,8 +250,8 @@ fun categoryDefaultIcon(category: DeviceCategory): ImageVector = when (category)
     DeviceCategory.LAPTOP -> Lucide.Laptop
     DeviceCategory.ACCESS_POINT -> Lucide.Router
     DeviceCategory.PRINTER -> Lucide.Printer
-    DeviceCategory.IOT -> Lucide.Plug
-    else -> Lucide.MonitorSmartphone
+    DeviceCategory.IOT -> Lucide.Cpu
+    else -> Lucide.Wifi
 }
 
 fun resolveDeviceIcon(customIcon: String?, category: DeviceCategory): ImageVector {
@@ -158,8 +262,12 @@ fun resolveDeviceIcon(customIcon: String?, category: DeviceCategory): ImageVecto
     return categoryDefaultIcon(category)
 }
 
-fun resolveDeviceIcon(device: ClientDevice): ImageVector =
-    resolveDeviceIcon(device.customIcon, device.category)
+fun resolveDeviceIcon(device: ClientDevice): ImageVector {
+    val customKey = device.customIcon?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    val resolvedKey = customKey ?: inferAutoIconKey(device)
+    return deviceIconOptions.firstOrNull { it.key == resolvedKey }?.icon
+        ?: categoryDefaultIcon(device.category)
+}
 
 /** Animated grid picker for choosing a persistent custom icon for a device. */
 @Composable
@@ -167,12 +275,18 @@ fun DeviceIconPickerGrid(
     selectedKey: String?,
     fallbackCategory: DeviceCategory,
     onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    deviceForAutoPreview: ClientDevice? = null
 ) {
     val p = calm()
     val haptics = LocalHapticFeedback.current
     val normalizedSelected = selectedKey?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
     val rows = remember { deviceIconOptions.chunked(4) }
+    val previewIcon = if (normalizedSelected == null && deviceForAutoPreview != null) {
+        resolveDeviceIcon(deviceForAutoPreview.copy(customIcon = null))
+    } else {
+        resolveDeviceIcon(normalizedSelected, fallbackCategory)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -185,7 +299,7 @@ fun DeviceIconPickerGrid(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CalmIconBox(
-                icon = resolveDeviceIcon(normalizedSelected, fallbackCategory),
+                icon = previewIcon,
                 tone = p.green,
                 size = 40.dp,
                 corner = 13.dp,
@@ -337,7 +451,8 @@ fun DeviceIconPickerDialog(
                 DeviceIconPickerGrid(
                     selectedKey = pickedKey,
                     fallbackCategory = device.category,
-                    onSelect = { pickedKey = it }
+                    onSelect = { pickedKey = it },
+                    deviceForAutoPreview = device
                 )
             }
         },

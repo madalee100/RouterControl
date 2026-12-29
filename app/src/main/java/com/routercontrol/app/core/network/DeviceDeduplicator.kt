@@ -573,6 +573,14 @@ object DeviceDeduplicator {
                     }
                 }
             }
+        } else if (pruneUncustomizedOffline) {
+            normalizedKnown.forEach { old ->
+                if (old.mac !in finalMacsSet && !hasUserCustomization(old) && !old.isBlocked &&
+                    OfflineLanScanner.isSyntheticMac(old.mac)
+                ) {
+                    obsoleteMacs += old.mac
+                }
+            }
         }
 
         val staleIpsToClear = LinkedHashMap<String, String>()
@@ -588,6 +596,35 @@ object DeviceDeduplicator {
             obsoleteMacsToDelete = obsoleteMacs,
             staleIpsToClear = staleIpsToClear
         )
+    }
+
+    /**
+     * Identifies stale/polluted cached rows that can be safely auto-pruned on upgrade or
+     * network change without requiring the user to clear app data.
+     *
+     * Never removes trusted, blocked, or user-customized devices (custom name, icon, or group).
+     */
+    fun findPollutedCacheMacsToPrune(
+        knownDevices: List<ClientDevice>,
+        activeSubnetPrefix: String = ""
+    ): Set<String> {
+        val validActiveSubnet = activeSubnetPrefix.trim()
+            .takeIf { OfflineLanScanner.isPrivateLanSubnetPrefix(it) }
+            .orEmpty()
+
+        val toDelete = mutableSetOf<String>()
+        knownDevices.forEach { dev ->
+            if (dev.isBlocked || hasUserCustomization(dev)) return@forEach
+            val normMac = normalizeMac(dev.mac)
+            val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
+            val wrongSubnet = validActiveSubnet.isNotBlank() &&
+                isValidIp(dev.ip) &&
+                !dev.ip.trim().startsWith("$validActiveSubnet.")
+            if (isSynthetic || wrongSubnet) {
+                toDelete += dev.mac
+            }
+        }
+        return toDelete
     }
 
     private fun hasUserCustomization(d: ClientDevice): Boolean =

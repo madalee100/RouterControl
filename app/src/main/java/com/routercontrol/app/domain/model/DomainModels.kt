@@ -179,7 +179,7 @@ data class ClientDevice(
 
     companion object {
         private val CONSOLE_NAME_REGEX = Regex(
-            """(?i)(?:^|[^a-z0-9])(?:ps\s*[345]|psp|ps\s*vita|playstation|xbox|nintendo|switch|steam\s*deck|rog\s*ally|legion\s*go|console)(?:[^a-z0-9]|$)|بلاي\s*ستيشن|بلاى\s*ستيشن|بلايستيشن|اكس\s*بوكس|إكس\s*بوكس|نينتندو|كونسول"""
+            """(?i)(?:^|[^a-z0-9])(?:ps\s*[345]|psp|ps\s*vita|playstation|xbox|nintendo(?:\s*switch)?|steam\s*deck|rog\s*ally|legion\s*go|console)(?:[^a-z0-9]|$)|بلاي\s*ستيشن|بلاى\s*ستيشن|بلايستيشن|اكس\s*بوكس|إكس\s*بوكس|نينتندو|كونسول"""
         )
 
         fun matchesConsoleName(name: String): Boolean =

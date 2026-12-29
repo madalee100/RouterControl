@@ -583,6 +583,8 @@ private fun RouterControlRootScaffold(
                                 savedGroups = savedGroups,
                                 pausedGroups = pausedGroups,
                                 isScanning = isScanningDevices,
+                                isOffline = status.connectionMode == "OFFLINE",
+                                networkName = status.ssid.ifBlank { status.routerModel },
                                 apNameByBssid = remember(accessPoints) {
                                     accessPoints.associate {
                                         it.bssid.uppercase() to it.displayLabel
@@ -592,6 +594,7 @@ private fun RouterControlRootScaffold(
                                 onPauseDevice = { mac, mins -> scope.launch { repo.pauseDevice(mac, mins) } },
                                 onResumeDevice = { mac -> scope.launch { repo.resumeDevice(mac) } },
                                 onTrustDevice = { mac -> scope.launch { repo.trustDevice(mac) } },
+                                onTrustAllDevices = { scope.launch { repo.trustAllDevices() } },
                                 onRenameDevice = { mac, name -> scope.launch { repo.renameDevice(mac, name) } },
                                 onSetDeviceIcon = { mac, iconKey -> scope.launch { repo.setDeviceCustomIcon(mac, iconKey) } },
                                 onAssignParentalGroup = { mac, grp -> scope.launch { repo.assignParentalGroup(mac, grp) } },

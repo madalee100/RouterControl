@@ -97,6 +97,9 @@ interface DeviceDao {
     @Query("UPDATE known_devices SET isTrusted = :trusted WHERE mac = :mac")
     suspend fun setTrusted(mac: String, trusted: Boolean)
 
+    @Query("UPDATE known_devices SET isTrusted = 1 WHERE isBlocked = 0 AND isTrusted = 0")
+    suspend fun trustAllUnblocked(): Int
+
     @Query("UPDATE known_devices SET customName = :name WHERE mac = :mac")
     suspend fun setCustomName(mac: String, name: String)
 

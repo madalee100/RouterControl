@@ -275,10 +275,14 @@ object OuiVendorDatabase {
         val isLgAppliance = hostLower.contains("lg smart") || hostLower.contains("thinq") ||
             hostLower.contains("dish wash") || hostLower.contains("washer") || hostLower.contains("fridge")
 
+        val isNetworkSwitch = Regex("""^switch[0-9a-f]{4,}$|(?:^|[-_\s])(?:poe|managed|cisco|netgear|network)[-_ ]?switch""").containsMatchIn(hostLower)
+        val isSmartSwitch = hostLower.contains("smart switch") || hostLower.contains("light switch") ||
+            hostLower.contains("wall switch") || hostLower.contains("relay switch")
+
         val refinedCategory = when {
             hostLower.contains("ps5") || hostLower.contains("ps4") || hostLower.contains("ps3") ||
                 hostLower.contains("playstation") || hostLower.contains("xbox") ||
-                hostLower.contains("nintendo") || hostLower.contains("switch") ||
+                hostLower.contains("nintendo") ||
                 hostLower.contains("steamdeck") || hostLower.contains("steam deck") ||
                 hostLower.contains("rog ally") || hostLower.contains("legion go") ||
                 hostLower.contains("بلايستيشن") || hostLower.contains("بلاي ستيشن") ||
@@ -291,11 +295,11 @@ object OuiVendorDatabase {
                 hostLower.contains("appletv") || hostLower.contains("firetv") ||
                 hostLower.contains("mibox") || hostLower.contains("shield") ||
                 hostLower.contains("roku") -> DeviceCategory.STREAMING_BOX
-            isTapo || isLgAppliance || hostLower.contains("esp_") ||
+            isTapo || isLgAppliance || isSmartSwitch || hostLower.contains("esp_") ||
                 hostLower.contains("tuya") || hostLower.contains("shelly") ||
                 hostLower.contains("sonoff") || hostLower.contains("camera") ||
                 hostLower.contains("cam-") -> DeviceCategory.IOT
-            hostLower.contains("repeater") || hostLower.contains("extender") ||
+            isNetworkSwitch || hostLower.contains("repeater") || hostLower.contains("extender") ||
                 hostLower.contains("-ap") || hostLower.contains("mesh") ||
                 hostLower.contains("unifi") -> DeviceCategory.ACCESS_POINT
             hostLower.contains("macbook") || hostLower.contains("imac") ||

@@ -1511,4 +1511,102 @@ class RouterControlEnginesTest {
             )
         )
     }
+
+    @Test
+    fun deviceDeduplicator_findPollutedCacheMacsToPrune_cleansSyntheticAndWrongSubnetWithoutTouchingTrustedOrCustomized() {
+        val fakeCellular1 = ClientDevice(mac = "02:A1:C0:A8:01:64", ip = "192.168.1.100", vendor = "Wi-Fi Device", isTrusted = false)
+        val fakeCellular2 = ClientDevice(mac = "02:A1:C0:A8:01:65", ip = "192.168.1.101", vendor = "Wi-Fi Device", isTrusted = false)
+        val trustedSynthetic = ClientDevice(mac = "02:A1:C0:A8:01:10", ip = "192.168.1.10", vendor = "Wi-Fi Device", isTrusted = true)
+        val customizedSynthetic = ClientDevice(mac = "02:A1:C0:A8:01:11", ip = "192.168.1.11", customName = "My TV", isTrusted = false)
+        val blockedSynthetic = ClientDevice(mac = "02:A1:C0:A8:01:12", ip = "192.168.1.12", isBlocked = true, isTrusted = false)
+        val wrongSubnetUntrusted = ClientDevice(mac = "AA:BB:CC:11:22:33", ip = "192.168.1.50", isTrusted = false)
+        val homeRealUntrusted = ClientDevice(mac = "DD:EE:FF:44:55:66", ip = "192.168.100.20", isTrusted = false)
+
+        val pruned = DeviceDeduplicator.findPollutedCacheMacsToPrune(
+            knownDevices = listOf(
+                fakeCellular1,
+                fakeCellular2,
+                trustedSynthetic,
+                customizedSynthetic,
+                blockedSynthetic,
+                wrongSubnetUntrusted,
+                homeRealUntrusted
+            ),
+            activeSubnetPrefix = "192.168.100"
+        )
+
+        assertTrue(fakeCellular1.mac in pruned)
+        assertTrue(fakeCellular2.mac in pruned)
+        assertTrue(wrongSubnetUntrusted.mac in pruned)
+        assertFalse(trustedSynthetic.mac in pruned)
+        assertFalse(customizedSynthetic.mac in pruned)
+        assertFalse(blockedSynthetic.mac in pruned)
+        assertFalse(homeRealUntrusted.mac in pruned)
+    }
+
+    @Test
+    fun deviceIconAndCategoryInference_handlesNetworkSwitchesAndRealDevicesAccurately() {
+        // Network switch like switch0baaca must NEVER be misclassified as a gaming console
+        assertFalse(ClientDevice.matchesConsoleName("switch0baaca"))
+        assertTrue(ClientDevice.matchesConsoleName("Nintendo Switch"))
+        assertTrue(ClientDevice.matchesConsoleName("PS5 Pro"))
+
+        val switchLookup = OuiVendorDatabase.lookup("AA:BB:CC:0B:AA:CA", "switch0baaca")
+        assertEquals(DeviceCategory.ACCESS_POINT, switchLookup.defaultCategory)
+
+        assertEquals(
+            "router",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:0B:AA:CA", ip = "192.168.1.2", hostname = "switch0baaca", category = DeviceCategory.CONSOLE)
+            )
+        )
+        assertEquals(
+            "console",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:33", ip = "192.168.1.25", hostname = "Nintendo-Switch")
+            )
+        )
+        assertEquals(
+            "tablet",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:34", ip = "192.168.1.26", hostname = "Mada-iPad", vendor = "Apple", category = DeviceCategory.PHONE)
+            )
+        )
+        assertEquals(
+            "watch",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:35", ip = "192.168.1.27", hostname = "Apple-Watch", vendor = "Apple", category = DeviceCategory.PHONE)
+            )
+        )
+        assertEquals(
+            "cctv",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:36", ip = "192.168.1.28", hostname = "Tapo-C200", vendor = "TP-Link Tapo", category = DeviceCategory.IOT)
+            )
+        )
+        assertEquals(
+            "smart_plug",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:37", ip = "192.168.1.29", hostname = "Tapo-P100", vendor = "TP-Link Tapo", category = DeviceCategory.IOT)
+            )
+        )
+        assertEquals(
+            "desktop",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:38", ip = "192.168.1.30", hostname = "iMac-Office", vendor = "Apple", category = DeviceCategory.LAPTOP)
+            )
+        )
+        assertEquals(
+            "phone",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "AA:BB:CC:11:22:39", ip = "192.168.1.10", hostname = "Android_9C644XWU")
+            )
+        )
+        assertEquals(
+            "generic",
+            com.routercontrol.app.ui.devices.inferAutoIconKey(
+                ClientDevice(mac = "02:A1:C0:A8:01:64", ip = "192.168.1.100", vendor = "Wi-Fi Device")
+            )
+        )
+    }
 }

@@ -535,6 +535,35 @@ class RouterControlRepository(
         }
         _accessPoints.value = sanitizedAps
 
+        // Automatic self-healing cache migration (v2.0.3): purges stale uncustomized synthetic-MAC
+        // rows left over from pre-v2.0.2 mobile-data scans and fixes misclassified network switches
+        // so upgrading users never need to manually Clear App Data.
+        if (prefs[KEY_AUTO_CLEAN_CACHE_V203] != true) {
+            runCatching {
+                val cachedAll = db.deviceDao().getAll().map { it.toDomain() }
+                val pollutedMacs = DeviceDeduplicator.findPollutedCacheMacsToPrune(
+                    knownDevices = cachedAll,
+                    activeSubnetPrefix = if (gwInit.isOnWifi) gwInit.subnetPrefix else ""
+                )
+                if (pollutedMacs.isNotEmpty()) {
+                    pollutedMacs.chunked(200).forEach { chunk ->
+                        db.deviceDao().deleteByMacs(chunk)
+                    }
+                }
+                // Repair previously misclassified network switches (e.g. switch0baaca saved as CONSOLE)
+                cachedAll
+                    .filter { it.mac !in pollutedMacs && it.category == DeviceCategory.CONSOLE }
+                    .forEach { dev ->
+                        val combined = "${dev.customName} ${dev.hostname}".trim()
+                        if (combined.isNotBlank() && !ClientDevice.matchesConsoleName(combined)) {
+                            val rechecked = com.routercontrol.app.core.network.OuiVendorDatabase.lookup(dev.mac, dev.hostname)
+                            db.deviceDao().setCategory(dev.mac, rechecked.defaultCategory.name)
+                        }
+                    }
+                context.appPrefs.edit { it[KEY_AUTO_CLEAN_CACHE_V203] = true }
+            }
+        }
+
         loadSmartHomePrefs(prefs)
         refreshEffectiveSmartHomeCapabilities()
 
@@ -1262,7 +1291,38 @@ class RouterControlRepository(
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         db.deviceDao().setTrusted(normMac, true)
         _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(isTrusted = true) else it }
-        postBanner("Marked $normMac as Trusted")
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel ?: normMac
+        postBanner(if (isAr) "تم الوثوق بـ $label" else "Marked $label as Trusted")
+    }
+
+    suspend fun trustAllDevices() {
+        val untrustedCount = _devices.value.count { !it.isTrusted && !it.isBlocked }
+        val updatedRows = db.deviceDao().trustAllUnblocked()
+        _devices.value = _devices.value.map { dev ->
+            if (!dev.isBlocked && !dev.isTrusted) dev.copy(isTrusted = true) else dev
+        }
+        val count = maxOf(untrustedCount, updatedRows)
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        if (count > 0) {
+            logEvent(
+                category = "Security",
+                titleEn = "Trusted all $count devices",
+                titleAr = "تم الوثوق بجميع الأجهزة ($count)",
+                detailEn = "Marked $count unblocked devices as trusted in one tap.",
+                detailAr = "تم تمييز $count جهاز كأجهزة موثوقة بضغطة واحدة.",
+                severity = AuditSeverity.INFO
+            )
+            postBanner(
+                if (isAr) "تم الوثوق بـ $count جهاز بنجاح"
+                else "Trusted all $count devices"
+            )
+        } else {
+            postBanner(
+                if (isAr) "جميع الأجهزة موثوقة بالفعل"
+                else "All devices are already trusted"
+            )
+        }
     }
 
     suspend fun renameDevice(mac: String, newName: String) {
@@ -4783,6 +4843,7 @@ class RouterControlRepository(
         private val KEY_SH_HOME_ID = stringPreferencesKey("smarthome_home_id")
         private val KEY_SH_ENC_DEVICE_TOKEN = stringPreferencesKey("smarthome_enc_device_token")
         private val KEY_SH_EXPOSURE_JSON = stringPreferencesKey("smarthome_exposure_json")
+        private val KEY_AUTO_CLEAN_CACHE_V203 = booleanPreferencesKey("auto_clean_cache_v203")
     }
 }
 

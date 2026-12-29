@@ -973,4 +973,22 @@
     <string name="ap_icon_hallway">الطرقة</string>
     <string name="ap_icon_server">السيرفر</string>
     <string name="ap_icon_outdoor">خارجي</string>
+
+    <!-- Devices Tab Redesign & Trust All -->
+    <string name="trust_all_devices">الوثوق بالكل</string>
+    <string name="trust_all_devices_count">الوثوق بالكل (%1$d)</string>
+    <string name="device_hero_live_wifi">متصل بالواي فاي</string>
+    <string name="device_hero_offline_cache">بيانات الهاتف • محفوظة</string>
+    <string name="device_hero_online_label">متصل الآن</string>
+    <string name="device_hero_total_sub">إجمالي %1$d جهاز على شبكتك</string>
+    <string name="device_hero_offline_sub">اتصل بالواي فاي لفحص الأجهزة المتصلة</string>
+    <string name="filter_ethernet">سلكي</string>
+    <string name="filter_guest">الضيوف</string>
+    <string name="device_spec_ip">عنوان IP</string>
+    <string name="device_spec_mac">عنوان MAC</string>
+    <string name="device_spec_vendor">الشركة المصنّعة</string>
+    <string name="device_spec_band">الاتصال</string>
+    <string name="device_spec_host">اسم الجهاز</string>
+    <string name="device_spec_network">شبكة الواي فاي</string>
+    <string name="device_mac_private_short">مخفي / خاص</string>
 </resources>

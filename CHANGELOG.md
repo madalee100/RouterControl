@@ -5,6 +5,25 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2026-12-29 — Ground-Up Devices Tab Redesign, 1-Tap Trust All, Smart Device Icons & Automatic Cache Self-Healing
+
+### Added & Redesigned
+- **Complete Ground-Up Devices Tab Redesign (`DevicesScreen`, `MainActivity`, `strings.xml` EN & AR):**
+  - Replaced the flat stat strip with a flagship **Spatial Glass Network Hero Card** (matching the v2.0.1 Quota Hub) featuring live Wi-Fi / Mobile-Data cached status pill (`CalmPulseDot` / `WifiOff`), compact **Groups** pill, animated online counter & active-ratio ring, interactive 3-tile glass stat filters (**Online**, **Paused**, **New**), and tactile **Scan Now** + **Trust All** action buttons.
+  - Rebuilt every device row with crisp visual hierarchy, deduplicated titles (no repeated `(192.168.x.x)`), clean band/SSID/group/guest mini-tags, and a spacious **2×2 Technical Specs Bento Grid** inside the smoothly expanded drawer (**IP Address**, **MAC Address**, **Manufacturer**, **Connection**, plus **Hostname** when present).
+- **1-Tap `Trust All Devices` (`RouterControlRepository`, `DeviceDao`, `DevicesScreen`):**
+  - Added atomic `trustAllUnblocked()` SQL query and `trustAllDevices()` action surfaced in the Hero Card, the **Needs Review** card, and the Devices section header so users never have to trust devices one by one.
+- **Smart Auto-Icon Inference Engine (`DeviceIcons`, `OuiVendorDatabase`, `DomainModels`):**
+  - Rebuilt `resolveDeviceIcon(device)` with `inferAutoIconKey()` to inspect custom names, hostnames, vendors, and categories — accurately mapping tablets (`iPad`/`Tab`), smartwatches, headphones, speakers, CCTV cameras (`Tapo C*`/Hikvision/Dahua), smart plugs (`Tapo P*`/Shelly/Sonoff), smart bulbs, appliances, desktops (`iMac`), laptops, servers/NAS, and phones, with a crisp `Wifi` fallback for generic Wi-Fi clients.
+  - Fixed `CONSOLE_NAME_REGEX` and `OuiVendorDatabase` so network switches (such as `switch0baaca`) and smart wall switches are classified as network/IoT devices instead of Nintendo Switch gaming consoles.
+
+### Fixed
+- **Automatic Self-Healing Device Cache Cleanup — Zero Clear Data Needed (`DeviceDeduplicator`, `RouterControlRepository`):**
+  - Added a one-time automatic upgrade migration (`KEY_AUTO_CLEAN_CACHE_V203`) plus `DeviceDeduplicator.findPollutedCacheMacsToPrune()` that automatically deletes stale uncustomized synthetic-MAC (`02:A1:...`) rows left over from pre-v2.0.2 mobile-data scans and repairs misclassified `switch*` network switches on startup, while preserving all trusted, blocked, and customized home devices.
+  - Enabled automatic pruning of offline uncustomized synthetic rows on explicit **Scan Now** even in Generic LAN-only mode.
+- **Unit Tests (`RouterControlEnginesTest`):**
+  - Added unit tests covering `findPollutedCacheMacsToPrune()`, `switch0baaca` vs `Nintendo Switch` classification, and `inferAutoIconKey()` across 9 device archetypes.
+
 ## [2.0.2] - 2026-12-29 — Block Mobile-Data LAN Scans, Fix First-Scan Alert Flood & Clean Up Device Notifications
 
 ### Fixed

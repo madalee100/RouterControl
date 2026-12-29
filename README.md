@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.2` (Build `45` • Released `2026-12-29 — Block Mobile-Data LAN Scans, Fix First-Scan Alert Flood & Clean Up Device Notifications`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.3` (Build `46` • Released `2026-12-29 — Ground-Up Devices Tab Redesign, 1-Tap Trust All, Smart Device Icons & Automatic Cache Self-Healing`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.2`:**
-> - **Prevented Local Router/LAN Scanning Over Mobile Data (`RouterControlRepository`, `GatewayDiscovery`, `OfflineLanScanner`, All 6 Drivers):**
-> - Short-circuited `refreshAllInternal()`, `scanDevicesUnified()`, `saveRouterProfile()`, `autoDetectGatewayIp()`, and `runFullAudit()` whenever the phone is on cellular/mobile data (`isOnWifi == false`) with no Remote Access enabled, preventing false scans against carrier internal/CGNAT `192.168.1.x` nodes and preserving cached home devices cleanly as offline instead of wiping or polluting Room DB.
-> - Updated `GatewayDiscovery.discover()` so cellular link properties (`10.x.x.x` / `100.64.x.x`) and placeholder SSIDs are never captured as a home router profile when not on Wi-Fi/Ethernet.
-> - Added `RouterCredentials.allowLanFallback` (disabled off Wi-Fi and on remote endpoints) across all 6 router drivers (`WeHuaweiDriver`, `WeZteDriver`, `TpLinkDriver`, `GenericRouterDriver`, `OpenWrtDriver`, `MikroTikDriver`) plus RFC1918 private-subnet validation (`isPrivateLanSubnetPrefix`) in `OfflineLanScanner.scanSubnet()`.
+> **What's New in `v2.0.3`:**
+> - **Complete Ground-Up Devices Tab Redesign (`DevicesScreen`, `MainActivity`, `strings.xml` EN & AR):**
+> - Replaced the flat stat strip with a flagship **Spatial Glass Network Hero Card** (matching the v2.0.1 Quota Hub) featuring live Wi-Fi / Mobile-Data cached status pill (`CalmPulseDot` / `WifiOff`), compact **Groups** pill, animated online counter & active-ratio ring, interactive 3-tile glass stat filters (**Online**, **Paused**, **New**), and tactile **Scan Now** + **Trust All** action buttons.
+> - Rebuilt every device row with crisp visual hierarchy, deduplicated titles (no repeated `(192.168.x.x)`), clean band/SSID/group/guest mini-tags, and a spacious **2×2 Technical Specs Bento Grid** inside the smoothly expanded drawer (**IP Address**, **MAC Address**, **Manufacturer**, **Connection**, plus **Hostname** when present).
+> - **1-Tap `Trust All Devices` (`RouterControlRepository`, `DeviceDao`, `DevicesScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---
