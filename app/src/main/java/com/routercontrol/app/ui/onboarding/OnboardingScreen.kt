@@ -132,7 +132,7 @@ fun OnboardingScreen(
     var username by remember { mutableStateOf("admin") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var saveToSystemPass by remember { mutableStateOf(true) }
+    var saveToSystemPass by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
 
     LaunchedEffect(step) {

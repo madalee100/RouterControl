@@ -168,7 +168,7 @@ fun SettingsScreen(
     var username by remember(savedUsername) { mutableStateOf(savedUsername) }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var saveToSystemPass by remember { mutableStateOf(true) }
+    var saveToSystemPass by remember { mutableStateOf(false) }
     var remoteMode by remember(profile.remoteMode) { mutableStateOf(profile.remoteMode) }
     var remoteEndpoint by remember(profile.remoteEndpoint) { mutableStateOf(profile.remoteEndpoint) }
     var thresholdSlider by remember(speedThresholdMbps) { mutableFloatStateOf(speedThresholdMbps.toFloat()) }

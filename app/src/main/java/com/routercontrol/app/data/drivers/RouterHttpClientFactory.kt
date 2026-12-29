@@ -14,7 +14,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import java.net.InetAddress
+import java.net.Socket
+import java.security.KeyStore
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 class InMemoryCookieJar : CookieJar {
@@ -53,19 +59,16 @@ object RouterHttpClientFactory {
      */
     @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     fun createLocalRouterClient(timeoutSeconds: Long = 10, useCookieJar: Boolean = true): OkHttpClient {
-        val trustLocalCerts = arrayOf<TrustManager>(
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            }
-        )
+        // Self-signed certificates are tolerated ONLY for private-LAN peers (routers/APs).
+        // Any public / remote-access host (DDNS, workers.dev, ...) goes through the normal
+        // system trust store, so credentials can never be sent to a man-in-the-middle.
+        val trustManager = LanOnlyLenientTrustManager(systemTrustManager())
         val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustLocalCerts, SecureRandom())
+            init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }
         return OkHttpClient.Builder()
             .cookieJar(if (useCookieJar) InMemoryCookieJar() else CookieJar.NO_COOKIES)
-            .sslSocketFactory(sslContext.socketFactory, trustLocalCerts[0] as X509TrustManager)
+            .sslSocketFactory(sslContext.socketFactory, trustManager)
             .hostnameVerifier { hostname, session ->
                 if (isPrivateLanHost(hostname)) {
                     true
@@ -78,6 +81,51 @@ object RouterHttpClientFactory {
             .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
+    }
+
+
+    private fun systemTrustManager(): X509TrustManager {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+    }
+
+    /** True only for loopback / RFC1918 / link-local peers (never for public or CGNAT addresses). */
+    internal fun isLanPeer(address: InetAddress?): Boolean =
+        address != null && (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress)
+
+    /**
+     * Validates certificates with the platform trust store, except for LAN peers where
+     * router self-signed certificates are accepted.
+     */
+    @SuppressLint("CustomX509TrustManager")
+    private class LanOnlyLenientTrustManager(
+        private val delegate: X509TrustManager
+    ) : X509ExtendedTrustManager() {
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
+            if (isLanPeer(socket?.inetAddress)) return
+            if (delegate is X509ExtendedTrustManager) delegate.checkServerTrusted(chain, authType, socket)
+            else delegate.checkServerTrusted(chain, authType)
+        }
+
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
+            if (delegate is X509ExtendedTrustManager) delegate.checkServerTrusted(chain, authType, engine)
+            else delegate.checkServerTrusted(chain, authType)
+        }
+
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
+            delegate.checkServerTrusted(chain, authType)
+
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
+            delegate.checkClientTrusted(chain, authType)
+
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
+            delegate.checkClientTrusted(chain, authType)
+
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+            delegate.checkClientTrusted(chain, authType)
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = delegate.acceptedIssuers
     }
 
     internal fun isPrivateLanHost(host: String?): Boolean {

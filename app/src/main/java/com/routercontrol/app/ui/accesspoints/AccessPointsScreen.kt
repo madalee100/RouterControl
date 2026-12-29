@@ -628,7 +628,7 @@ fun AccessPointsScreen(
         var userInput by remember(ap.bssid) { mutableStateOf("admin") }
         var passInput by remember(ap.bssid) { mutableStateOf("") }
         var showPass by remember { mutableStateOf(false) }
-        var saveToPassVault by remember(ap.bssid) { mutableStateOf(true) }
+        var saveToPassVault by remember(ap.bssid) { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { apForLoginDialog = null },
