@@ -1609,4 +1609,28 @@ class RouterControlEnginesTest {
             )
         )
     }
+
+    @Test
+    fun huaweiOnt_parseWifiChannel24_handlesConstructorAndKeyValueFormats() {
+        val advAsp = """
+            function stWlan(domain, name, enable, X_HW_RFBand, AutoChannelEnable, Channel, X_HW_HT20) {
+                this.domain = domain;
+            }
+            var Wlan = new Array(
+                new stWlan("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","1","2.4GHz","0","11","0"),
+                new stWlan("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","ath4","1","5GHz","0","36","3"),
+                null
+            );
+        """.trimIndent()
+        assertEquals(11, WeHuaweiDriver.parseHuaweiOntWifiChannel24(advAsp))
+
+        val autoChannelWithCurrent = """
+            var AutoChannelEnable = '1';
+            var Channel = '0';
+            var X_HW_CurrentChannel = '1';
+        """.trimIndent()
+        assertEquals(1, WeHuaweiDriver.parseHuaweiOntWifiChannel24(autoChannelWithCurrent))
+
+        assertEquals(null, WeHuaweiDriver.parseHuaweiOntWifiChannel24("<html>empty</html>"))
+    }
 }

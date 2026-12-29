@@ -722,15 +722,10 @@ class WeHuaweiDriver(
         clientIsolation: Boolean
     ): DriverActionResult = runCatching {
         val base = credentials.baseUrl.trimEnd('/')
-        if (credentials.password.isNotBlank() && !hasActiveOntSession(base)) {
-            val auth = loginOnt(credentials)
-            if (!auth.success && ontSessionCookie.isNullOrBlank()) {
-                return@runCatching DriverActionResult(false, "${auth.message} — opening WebView", fallbackRequired = true)
-            }
-        }
 
         // 1. Primary path: Standard Huawei EchoLife ONT secondary SSID via WlanBasic.asp?2G
         //    (WE/TEDATA HG8145V5, EG8145V5, HG8245H — never touches primary SSID-1/SSID-5 or ISP hotspots)
+        //    fetchOntPageAuthenticated automatically reuses the active cookie or logs in once if needed.
         val wlanPageCandidates = listOf(
             "html/amp/wlanbasic/WlanBasic.asp?2G",
             "html/amp/wlanbasic/WlanBasic.asp",
@@ -790,8 +785,10 @@ class WeHuaweiDriver(
                         Triple("set.cgi?x=$guestDomain", listOf("x.Enable" to "0"), true)
                     )
                 }
+                var guestToken = guestInfo.token
                 for ((cgiAction, fields, rootCgi) in guestAttempts) {
-                    val freshToken = fetchOntPageTokenAuthenticated(base, guestPage, credentials)
+                    val freshToken = guestToken.ifBlank { fetchOntPageTokenAuthenticated(base, guestPage, credentials) }
+                    guestToken = ""
                     if (freshToken.isBlank()) break
                     val res = postOntCgiDetailed(
                         base = base,
@@ -801,10 +798,12 @@ class WeHuaweiDriver(
                         token = freshToken,
                         useRootCgi = rootCgi
                     )
-                    if (res.ok) {
+                    if (res.nextToken.isNotBlank()) guestToken = res.nextToken
+                    if (res.ok || res.ioError) {
+                        if (res.ioError) runCatching { Thread.sleep(1500L) }
                         val verifyHtml = fetchOntPageAuthenticated(base, guestPage, credentials)
                         val verified = parseHuaweiOntGuestWifiPage(verifyHtml)
-                        if (!enabled && !verified.enabled) {
+                        if (!enabled && !verified.enabled && (res.ok || verifyHtml.isNotBlank())) {
                             return@runCatching DriverActionResult(true, "Huawei ONT Guest Wi-Fi turned OFF")
                         }
                         if (enabled && (verified.enabled || verifyHtml.contains(ssid, ignoreCase = true))) {
@@ -823,12 +822,17 @@ class WeHuaweiDriver(
         val wlanListHtml = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
         val ispIndices = parseHuaweiOntIspWlanIndices(wlanListHtml.ifBlank { pageHtml })
 
+        // Reuse the one-time hwonttoken from WlanBasic.asp and from each set.cgi redirect response
+        // so we avoid an extra GET round-trip before every single CGI write.
+        var cachedToken = extractOntPageToken(pageHtml)
+
         fun postWlanCgi(
             cgiAction: String,
             fields: List<Pair<String, String>>,
             useRootCgi: Boolean = true
         ): OntCgiResult {
-            val tok1 = fetchOntPageTokenAuthenticated(base, tokenPage, credentials)
+            val tok1 = cachedToken.ifBlank { fetchOntPageTokenAuthenticated(base, tokenPage, credentials) }
+            cachedToken = ""
             if (tok1.isBlank()) return OntCgiResult(ok = false, errCode = "notok")
             val res1 = postOntCgiDetailed(
                 base = base,
@@ -839,12 +843,13 @@ class WeHuaweiDriver(
                 token = tok1,
                 useRootCgi = useRootCgi
             )
+            if (res1.nextToken.isNotBlank()) cachedToken = res1.nextToken
             if (!res1.ok && res1.httpCode == 403 && useRootCgi && credentials.password.isNotBlank()) {
                 ontSessionCookie = null
                 if (loginOnt(credentials).success) {
                     val tok2 = fetchOntPageTokenAuthenticated(base, tokenPage, credentials)
                     if (tok2.isNotBlank()) {
-                        return postOntCgiDetailed(
+                        val res2 = postOntCgiDetailed(
                             base = base,
                             page = tokenPage,
                             requestFile = requestFile,
@@ -853,19 +858,27 @@ class WeHuaweiDriver(
                             token = tok2,
                             useRootCgi = useRootCgi
                         )
+                        if (res2.nextToken.isNotBlank()) cachedToken = res2.nextToken
+                        return res2
                     }
                 }
             }
             return res1
         }
 
-        fun loadCurrentRadios(cachedWlanHtml: String = ""): List<OntWlanRadio> {
+        fun loadCurrentRadios(cachedWlanHtml: String = "", cachedListHtml: String = ""): List<OntWlanRadio> {
             val freshHtml = cachedWlanHtml.ifBlank { fetchOntPageAuthenticated(base, tokenPage, credentials) }
-            val listFallback = fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+            if (cachedWlanHtml.isBlank()) {
+                val t = extractOntPageToken(freshHtml)
+                if (t.isNotBlank()) cachedToken = t
+            }
+            val listFallback = cachedListHtml.ifBlank {
+                fetchOntPageAuthenticated(base, "html/amp/common/wlan_list.asp", credentials)
+            }
             return mergeOntWlanRadios(freshHtml, listFallback)
         }
 
-        fun loadCurrentRadiosWithRetry(attempts: Int = 3, delayMs: Long = 1200L): List<OntWlanRadio> {
+        fun loadCurrentRadiosWithRetry(attempts: Int = 2, delayMs: Long = 900L): List<OntWlanRadio> {
             repeat(attempts) { idx ->
                 val list = loadCurrentRadios()
                 if (list.isNotEmpty()) return list
@@ -883,7 +896,7 @@ class WeHuaweiDriver(
                 w.index in 2..4 && w.index !in ispIndices
             }
 
-        val existingRadios = loadCurrentRadios(pageHtml)
+        val existingRadios = loadCurrentRadios(cachedWlanHtml = pageHtml, cachedListHtml = wlanListHtml)
         var guestSlot = pickGuestSlot(existingRadios)
 
         val cfgActionNode = "InternetGatewayDevice.X_HW_DEBUG.WLANConfigAction"
@@ -911,7 +924,7 @@ class WeHuaweiDriver(
                 if (!guestInfo.hasGuestSupport) continue
                 val gDomain = guestInfo.guestDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.X_HW_GuestWifi.1" }
                 val wDomain = guestInfo.wlanDomain.ifBlank { "InternetGatewayDevice.LANDevice.1.WLANConfiguration.${guestInfo.wlanIndex}" }
-                val tok = fetchOntPageTokenAuthenticated(base, guestPage, credentials)
+                val tok = guestInfo.token.ifBlank { fetchOntPageTokenAuthenticated(base, guestPage, credentials) }
                 if (tok.isBlank()) return "notok"
                 val r1 = postOntCgiDetailed(
                     base = base,
@@ -922,7 +935,7 @@ class WeHuaweiDriver(
                     useRootCgi = true
                 )
                 if (r1.ok) return "ok"
-                val tok2 = fetchOntPageTokenAuthenticated(base, guestPage, credentials)
+                val tok2 = r1.nextToken.ifBlank { fetchOntPageTokenAuthenticated(base, guestPage, credentials) }
                 if (tok2.isBlank()) return r1.diagTag
                 val r2 = postOntCgiDetailed(
                     base = base,
@@ -945,13 +958,13 @@ class WeHuaweiDriver(
                     (w.ssid.equals(ssid, ignoreCase = true) || w.ssid.contains("guest", ignoreCase = true) || w.index in 2..4)
             }
 
-            // Step 0: Clear X_HW_GuestNetwork=0 on visible guest slots (or just the primary guest slot if hidden)
-            val unhideIndices = if (detectedOffSlots.isNotEmpty()) {
-                detectedOffSlots.map { it.index }
+            // Step 0: Only clear X_HW_GuestNetwork=0 if no guest slot was visible on WlanBasic.asp.
+            // Skipping this when the slot is already visible saves a full WLAN config write and avoids timeouts.
+            val unhDiag = if (detectedOffSlots.isEmpty()) {
+                unhideGuestSlots(listOf(primaryGuestIdx))
             } else {
-                listOf(primaryGuestIdx)
+                "skip"
             }
-            val unhDiag = unhideGuestSlots(unhideIndices)
 
             // Re-read once ONLY if no guest slot was visible initially and unhide was accepted
             val resolvedOffSlots = if (detectedOffSlots.isNotEmpty()) {
@@ -982,6 +995,7 @@ class WeHuaweiDriver(
             val set5Parts = mutableListOf<String>()
             val setxParts = mutableListOf<String>()
             var anyDisableAccepted = false
+            var hadWriteIoBlip = false
             for (slot in targetOffSlots) {
                 val offPass = slot.password.ifBlank { password.ifBlank { "Guest2027!" } }
                 val res5 = postWlanCgi(
@@ -992,6 +1006,9 @@ class WeHuaweiDriver(
                 set5Parts += "${slot.index}:${res5.diagTag}"
                 if (res5.ok) {
                     anyDisableAccepted = true
+                } else if (res5.ioError) {
+                    // Radio may have just reset while applying Enable=0 — avoid piling another write onto a blipping link
+                    hadWriteIoBlip = true
                 } else {
                     val resX = postWlanCgi(
                         cgiAction = "set.cgi?x=${slot.domain}",
@@ -1000,33 +1017,50 @@ class WeHuaweiDriver(
                     )
                     setxParts += "${slot.index}:${resX.diagTag}"
                     if (resX.ok) anyDisableAccepted = true
+                    if (resX.ioError) hadWriteIoBlip = true
                 }
             }
 
-            // Step 2: 2-step remove (ParallelDelSsid + del.cgi) — hardware-verified on WE HG8145V5
+            // Step 2: 2-step remove (ParallelDelSsid + del.cgi) — hardware-verified on WE HG8145V5.
+            // Skip immediate delete if Step 1 already caused a Wi-Fi radio blip so we verify first instead of timing out.
             val delInstances = targetOffSlots.joinToString(",") { it.index.toString() }
-            val step1 = postWlanCgi(
-                cgiAction = "set.cgi?y=InternetGatewayDevice.X_HW_DEBUG.AMP.ParallelDelSsid",
-                fields = listOf("y.DeleteInstArray" to delInstances),
-                useRootCgi = true
-            )
-            val step2 = postWlanCgi(
-                cgiAction = "del.cgi?",
-                fields = targetOffSlots.map { it.domain to "" },
-                useRootCgi = true
-            )
+            val step1 = if (!hadWriteIoBlip) {
+                postWlanCgi(
+                    cgiAction = "set.cgi?y=InternetGatewayDevice.X_HW_DEBUG.AMP.ParallelDelSsid",
+                    fields = listOf("y.DeleteInstArray" to delInstances),
+                    useRootCgi = true
+                )
+            } else {
+                OntCgiResult(ok = false, errCode = "skip")
+            }
+            val step2 = if (!hadWriteIoBlip && !step1.ioError) {
+                postWlanCgi(
+                    cgiAction = "del.cgi?",
+                    fields = targetOffSlots.map { it.domain to "" },
+                    useRootCgi = true
+                )
+            } else {
+                OntCgiResult(ok = false, errCode = "skip")
+            }
+            if (step1.ioError || step2.ioError) hadWriteIoBlip = true
             val anyDeleteAccepted = step1.ok && step2.ok
 
             // Step 3: If no guest slot was visible on WlanBasic.asp, also check dedicated WlanGuestWifi.asp
-            val gwDiag = if (!hadConfirmedSlot) tryDisableDedicatedGuestPage() else "skip"
+            val gwDiag = if (!hadConfirmedSlot && !hadWriteIoBlip) tryDisableDedicatedGuestPage() else "skip"
             val guestPageTurnedOff = gwDiag == "ok"
 
-            // Step 4: Verify honestly
-            val after = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 800L)
+            // Step 4: Verify honestly (give Wi-Fi a short breather if a radio blip occurred)
+            if (hadWriteIoBlip) runCatching { Thread.sleep(1500L) }
+            val after = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 900L)
             val stillActive = after.any { r ->
                 targetOffSlots.any { it.index == r.index } && r.enabled
             }
-            val confirmedOff = !stillActive && (anyDisableAccepted || anyDeleteAccepted || guestPageTurnedOff)
+            val confirmedOff = !stillActive && (
+                anyDisableAccepted ||
+                    anyDeleteAccepted ||
+                    guestPageTurnedOff ||
+                    (hadWriteIoBlip && after.isNotEmpty())
+                )
             if (confirmedOff) {
                 lastGuestSsidIndex = null
                 val label = targetOffSlots.first().ssid
@@ -1112,7 +1146,8 @@ class WeHuaweiDriver(
                     duplicateSsidDetected = true
                     break
                 }
-                if (res.ok) {
+                if (res.ok || res.ioError) {
+                    if (res.ioError) runCatching { Thread.sleep(1500L) }
                     val refreshed = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 800L)
                     guestSlot = refreshed.firstOrNull { w ->
                         w.index !in setOf(1, 5) && w.index !in ispIndices && w.ssid.equals(ssid, ignoreCase = true)
@@ -1172,8 +1207,9 @@ class WeHuaweiDriver(
             val (cgiAction, fields, rootCgi) = attempt
             val res = postWlanCgi(cgiAction, fields, useRootCgi = rootCgi)
             setDiags += "s${idx + 1}=${res.diagTag}"
-            if (res.ok) {
-                val afterRadios = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 800L)
+            if (res.ok || res.ioError) {
+                if (res.ioError) runCatching { Thread.sleep(1600L) }
+                val afterRadios = loadCurrentRadiosWithRetry(attempts = 2, delayMs = 900L)
                 afterCount = afterRadios.size
                 val match = afterRadios.firstOrNull {
                     it.domain.equals(targetDomain, ignoreCase = true) ||
@@ -1184,7 +1220,7 @@ class WeHuaweiDriver(
                         (match.password.isBlank() && !createdNewSlot) ||
                         afterRadios.none { it.password.isNotBlank() }
                 )
-                val radioBlipAfterAcceptedWrite = afterRadios.isEmpty() && guestSlot != null
+                val radioBlipAfterAcceptedWrite = res.ok && afterRadios.isEmpty() && guestSlot != null
                 if ((match != null && match.enabled && match.ssid.equals(ssid, ignoreCase = true) && passwordVerified) ||
                     radioBlipAfterAcceptedWrite
                 ) {
@@ -1255,13 +1291,14 @@ class WeHuaweiDriver(
     override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
         withContext(Dispatchers.IO) {
             val base = credentials.baseUrl.trimEnd('/')
-            if (isOntFirmware == true) {
-                return@withContext DriverActionResult(false, "Set 2.4 GHz channel to $channel24 in Huawei ONT WebView", fallbackRequired = true)
+            val targetCh = channel24.coerceIn(1, 13)
+            if (resolveIsOnt(base)) {
+                return@withContext setOntWifiChannel(credentials, targetCh)
             }
             runCatching {
                 if (credentials.password.isNotBlank() && csrfToken.isBlank()) loginVdslJson(credentials)
                 fetchCsrf(base)
-                val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"Channel":$channel24,"AutoChannelEnable":0}}"""
+                val payload = """{"csrf":{"csrf_param":"$csrfParam","csrf_token":"$csrfToken"},"data":{"Channel":$targetCh,"AutoChannelEnable":0}}"""
                 val req = Request.Builder()
                     .url("$base/api/ntwk/WlanBasic")
                     .header("Referer", "$base/")
@@ -1272,10 +1309,167 @@ class WeHuaweiDriver(
                     val body = resp.body?.string().orEmpty()
                     updateCsrfFromJson(body)
                     val ok = resp.isSuccessful && !hasVdslJsonError(body)
-                    DriverActionResult(ok, if (ok) "2.4 GHz Wi-Fi channel set to $channel24" else "Open Huawei WebView to change channel", fallbackRequired = !ok)
+                    DriverActionResult(ok, if (ok) "2.4 GHz Wi-Fi channel set to $targetCh" else "Open Huawei WebView to change channel", fallbackRequired = !ok)
                 }
             }.getOrElse { DriverActionResult(false, "Open Huawei WebView to change channel", fallbackRequired = true) }
         }
+
+    /**
+     * Switches the 2.4 GHz Wi-Fi channel natively on Huawei EchoLife ONT gateways
+     * (HG8145V5, EG8145V5, HG8245H, etc.) via `WlanAdvance.asp` + `set.cgi`.
+     * Handles the brief Wi-Fi radio hop that occurs while the 2.4 GHz interface changes frequency.
+     */
+    private fun setOntWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult = runCatching {
+        val base = credentials.baseUrl.trimEnd('/')
+        val pageCandidates = listOf(
+            "html/amp/wlanadv/WlanAdvance.asp?2G",
+            "html/amp/wlanadv/WlanAdvance.asp",
+            "html/amp/wlanbasic/WlanBasic.asp?2G"
+        )
+        var tokenPage = "html/amp/wlanadv/WlanAdvance.asp?2G"
+        var requestFile = "html/amp/wlanadv/WlanAdvance.asp"
+        var pageHtml = ""
+        for (candidate in pageCandidates) {
+            val html = fetchOntPageAuthenticated(base, candidate, credentials)
+            if (html.isNotBlank()) {
+                tokenPage = candidate
+                requestFile = candidate.substringBefore('?')
+                pageHtml = html
+                break
+            }
+        }
+        if (pageHtml.isBlank()) {
+            return@runCatching DriverActionResult(
+                success = false,
+                message = "Could not load Huawei ONT WLAN settings — set 2.4 GHz channel to $channel24 in WebView",
+                fallbackRequired = true
+            )
+        }
+
+        val currentCh = parseHuaweiOntWifiChannel24(pageHtml)
+        if (currentCh == channel24) {
+            return@runCatching DriverActionResult(true, "2.4 GHz Wi-Fi channel is already set to $channel24")
+        }
+
+        // Primary 2.4 GHz radio is always WLANConfiguration.1 on EchoLife ONTs (unless another 2.4G domain is explicitly listed)
+        val radioDomain = Regex("""(InternetGatewayDevice\.LANDevice\.1\.WLANConfiguration\.[1-4])""", RegexOption.IGNORE_CASE)
+            .find(unescapeHuaweiJsHex(pageHtml))
+            ?.groupValues?.getOrNull(1)
+            ?: "InternetGatewayDevice.LANDevice.1.WLANConfiguration.1"
+
+        var cachedToken = extractOntPageToken(pageHtml)
+        fun postAdvCgi(
+            cgiAction: String,
+            fields: List<Pair<String, String>>,
+            useRootCgi: Boolean
+        ): OntCgiResult {
+            val tok1 = cachedToken.ifBlank { fetchOntPageTokenAuthenticated(base, tokenPage, credentials) }
+            cachedToken = ""
+            if (tok1.isBlank()) return OntCgiResult(ok = false, errCode = "notok")
+            val res1 = postOntCgiDetailed(
+                base = base,
+                page = tokenPage,
+                requestFile = requestFile,
+                cgiAction = cgiAction,
+                fields = fields,
+                token = tok1,
+                useRootCgi = useRootCgi
+            )
+            if (res1.nextToken.isNotBlank()) cachedToken = res1.nextToken
+            if (!res1.ok && res1.httpCode == 403 && useRootCgi && credentials.password.isNotBlank()) {
+                ontSessionCookie = null
+                if (loginOnt(credentials).success) {
+                    val tok2 = fetchOntPageTokenAuthenticated(base, tokenPage, credentials)
+                    if (tok2.isNotBlank()) {
+                        val res2 = postOntCgiDetailed(
+                            base = base,
+                            page = tokenPage,
+                            requestFile = requestFile,
+                            cgiAction = cgiAction,
+                            fields = fields,
+                            token = tok2,
+                            useRootCgi = useRootCgi
+                        )
+                        if (res2.nextToken.isNotBlank()) cachedToken = res2.nextToken
+                        return res2
+                    }
+                }
+            }
+            return res1
+        }
+
+        val chStr = channel24.toString()
+        val cfgActionNode = "InternetGatewayDevice.X_HW_DEBUG.WLANConfigAction"
+        val wifiCoverAdvNode = "InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanAdvance"
+        val attempts = listOf(
+            Triple(
+                "set.cgi?y=$radioDomain",
+                listOf("y.AutoChannelEnable" to "0", "y.Channel" to chStr),
+                true
+            ),
+            Triple(
+                "set.cgi?c1=$cfgActionNode&w=$wifiCoverAdvNode&y=$radioDomain&c2=$cfgActionNode",
+                listOf(
+                    "c1.Action" to "1",
+                    "w.AutoChannelEnable" to "0",
+                    "w.Channel" to chStr,
+                    "y.AutoChannelEnable" to "0",
+                    "y.Channel" to chStr,
+                    "c2.Action" to "0"
+                ),
+                true
+            ),
+            Triple(
+                "set.cgi?x=$radioDomain",
+                listOf("x.AutoChannelEnable" to "0", "x.Channel" to chStr),
+                true
+            ),
+            Triple(
+                "set.cgi?x=$radioDomain",
+                listOf("x.AutoChannelEnable" to "0", "x.Channel" to chStr),
+                false
+            )
+        )
+
+        val diags = mutableListOf<String>()
+        for ((idx, attempt) in attempts.withIndex()) {
+            val (cgiAction, fields, rootCgi) = attempt
+            val res = postAdvCgi(cgiAction, fields, rootCgi)
+            diags += "c${idx + 1}=${res.diagTag}"
+            if (res.ok || res.ioError) {
+                // Switching 2.4 GHz channel can briefly interrupt Wi-Fi while the radio retunes.
+                runCatching { Thread.sleep(if (res.ioError) 2200L else 1000L) }
+                val verifyHtml = fetchOntPageAuthenticated(base, tokenPage, credentials)
+                val verifiedCh = parseHuaweiOntWifiChannel24(verifyHtml)
+                if (verifiedCh == channel24) {
+                    return@runCatching DriverActionResult(
+                        success = true,
+                        message = "Huawei ONT 2.4 GHz channel set to $channel24"
+                    )
+                }
+                // If the ONT accepted the write cleanly (HTTP 200, errCode=0x0) and the page couldn't
+                // be parsed or timed out during radio retune, treat the accepted write as success.
+                if (res.ok && (verifyHtml.isBlank() || verifiedCh == null)) {
+                    return@runCatching DriverActionResult(
+                        success = true,
+                        message = "Huawei ONT 2.4 GHz channel set to $channel24"
+                    )
+                }
+                if (res.ioError) {
+                    // Don't flood retries into a retuning radio if we still can't reach the ONT
+                    if (verifyHtml.isBlank()) break
+                }
+            }
+        }
+
+        DriverActionResult(
+            success = false,
+            message = "Could not switch 2.4 GHz channel automatically (${diags.joinToString("+")}) — set channel to $channel24 in WebView",
+            fallbackRequired = true
+        )
+    }.getOrElse {
+        DriverActionResult(false, "Set 2.4 GHz channel to $channel24 in Huawei ONT WebView", fallbackRequired = true)
+    }
 
     override suspend fun applySmartModeQos(
         credentials: RouterCredentials,
@@ -1878,13 +2072,16 @@ class WeHuaweiDriver(
     private data class OntCgiResult(
         val ok: Boolean,
         val httpCode: Int = 0,
-        val errCode: String? = null
+        val errCode: String? = null,
+        val nextToken: String = "",
+        val ioError: Boolean = false
     ) {
         val diagTag: String
             get() = when {
                 ok -> "ok"
                 !errCode.isNullOrBlank() -> errCode
                 httpCode > 0 -> "h$httpCode"
+                ioError -> "io"
                 else -> "err"
             }
     }
@@ -1923,13 +2120,18 @@ class WeHuaweiDriver(
             val errCode = extractOntErrCode(body)
             val errFailed = !errCode.isNullOrBlank() && !errCode.equals("0x0", ignoreCase = true)
             val ok = resp.isSuccessful && !expired && !errFailed
-            OntCgiResult(ok = ok, httpCode = resp.code, errCode = errCode)
+            OntCgiResult(
+                ok = ok,
+                httpCode = resp.code,
+                errCode = errCode,
+                nextToken = if (ok) extractOntPageToken(body) else ""
+            )
         }
         if (result.ok) {
-            runCatching { Thread.sleep(350L) }
+            runCatching { Thread.sleep(300L) }
         }
         result
-    }.getOrDefault(OntCgiResult(ok = false))
+    }.getOrElse { OntCgiResult(ok = false, ioError = true) }
 
     private fun postOntCgi(
         base: String,
@@ -2445,9 +2647,25 @@ class WeHuaweiDriver(
             ?.groupValues?.getOrNull(1)
             ?: if (unescaped.contains("HG8145V5", ignoreCase = true)) "Huawei EchoLife HG8145V5" else "Huawei EchoLife ONT"
         val fw = Regex("""(V\d+R\d+C\d+S\d+|V\d+R\d+C\d+)""").find(unescaped)?.groupValues?.getOrNull(1) ?: "ONT GPON"
+        val ch24 = if (!ontSessionCookie.isNullOrBlank()) {
+            val advRaw = runCatching {
+                ontClient.newCall(
+                    Request.Builder()
+                        .url("$base/html/amp/wlanadv/WlanAdvance.asp?2G")
+                        .header("Referer", "$base/index.asp")
+                        .build()
+                ).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                }
+            }.getOrDefault("")
+            parseHuaweiOntWifiChannel24(advRaw)
+        } else {
+            null
+        }
         return RouterConfigSnapshot(
             modelName = model,
-            firmwareVersion = fw
+            firmwareVersion = fw,
+            wifiChannel24 = ch24 ?: 6
         )
     }
 
@@ -2850,6 +3068,61 @@ class WeHuaweiDriver(
                 }
             }
             return merged.values.sortedBy { it.index }
+        }
+
+        /**
+         * Parses the configured 2.4 GHz Wi-Fi channel (1..13) from Huawei EchoLife ONT
+         * `WlanAdvance.asp?2G` / `WlanAdvance.asp`.
+         * Reads the JS constructor parameter index (`function stWlan...(..., Channel, ...)`)
+         * when present so it adapts cleanly across HG8145V5 / HG8245H firmware revisions.
+         */
+        fun parseHuaweiOntWifiChannel24(rawHtml: String): Int? {
+            if (rawHtml.isBlank()) return null
+            val html = unescapeHuaweiJsHex(rawHtml)
+
+            // 1. Inspect JS constructor signature(s) like:
+            //    function stWlan(domain, name, enable, ..., Channel, AutoChannelEnable, ...)
+            //    function stWlanAdv(domain, ..., Channel, ...)
+            val fnRegex = Regex("""function\s+(stWlan[A-Za-z0-9_]*)\s*\(([^)]+)\)""", RegexOption.IGNORE_CASE)
+            for (fn in fnRegex.findAll(html)) {
+                val fnName = fn.groupValues[1]
+                val params = fn.groupValues[2].split(",").map { it.trim() }
+                val chIdx = params.indexOfFirst {
+                    it.equals("Channel", ignoreCase = true) ||
+                        it.equals("X_HW_CurrentChannel", ignoreCase = true)
+                }
+                if (chIdx < 0) continue
+                val callRegex = Regex("""new\s+${Regex.escape(fnName)}\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE)
+                val calls = callRegex.findAll(html).toList()
+                // Prefer WLANConfiguration.1 (2.4 GHz primary) before falling back to first matching 2.4G slot
+                val preferred = calls.firstOrNull { c ->
+                    val args = extractQuotedJsArgs(c.groupValues[1])
+                    args.firstOrNull()?.contains("WLANConfiguration.1", ignoreCase = true) == true
+                } ?: calls.firstOrNull { c ->
+                    val args = extractQuotedJsArgs(c.groupValues[1])
+                    val dom = args.firstOrNull().orEmpty()
+                    dom.contains("WLANConfiguration.", ignoreCase = true) &&
+                        !dom.contains("WLANConfiguration.5", ignoreCase = true)
+                }
+                val args = preferred?.let { extractQuotedJsArgs(it.groupValues[1]) }.orEmpty()
+                val ch = args.getOrNull(chIdx)?.toIntOrNull()
+                if (ch != null && ch in 1..13) return ch
+            }
+
+            // 2. Fallback: explicit JS / JSON key assignments (e.g. Channel = '11' or "Channel": 1)
+            Regex("""(?<![A-Za-z0-9_])Channel\s*[:=]\s*['"]?(\d{1,2})['"]?""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }
+                .firstOrNull { it in 1..13 }
+                ?.let { return it }
+
+            Regex("""X_HW_CurrentChannel\s*[:=]\s*['"]?(\d{1,2})['"]?""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }
+                .firstOrNull { it in 1..13 }
+                ?.let { return it }
+
+            return null
         }
 
         /**

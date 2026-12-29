@@ -978,7 +978,13 @@ class RouterControlRepository(
             }
         }
 
-        val config = driver.getRouterConfig(creds)
+        val rawConfig = driver.getRouterConfig(creds)
+        val liveCh24 = if (gw.isOnWifi && gw.frequencyMhz in 2400..2500) {
+            GatewayDiscovery.frequencyToChannel(gw.frequencyMhz).takeIf { it in 1..13 }
+        } else {
+            null
+        }
+        val config = if (liveCh24 != null) rawConfig.copy(wifiChannel24 = liveCh24) else rawConfig
         _routerConfig.value = config
 
         // Sync actual Guest Wi-Fi ON/OFF status from live router first; fall back to Cloud Relay Hub if unreachable/busy
@@ -2631,7 +2637,7 @@ class RouterControlRepository(
 
             val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
             val creds = buildCredentials(profile, gw?.ssid ?: _networkStatus.value.ssid, true)
-            val res = withTimeoutOrNull(25_000L) {
+            val res = withTimeoutOrNull(35_000L) {
                 if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
                     driver.login(creds)
                 }
@@ -2643,11 +2649,21 @@ class RouterControlRepository(
                     clientIsolation = state.clientIsolation,
                     maxSpeedMbps = state.maxSpeedMbps
                 )
-            } ?: DriverActionResult(
-                success = false,
-                message = "Router timed out while enabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
-                fallbackRequired = false
-            )
+            } ?: run {
+                // Radio reset can stall the HTTP reply even after the router applied the change — verify once.
+                val live = runCatching {
+                    withTimeoutOrNull(6_000L) { driver.getGuestWifiStatus(creds) }
+                }.getOrNull()
+                if (live?.enabled == true) {
+                    DriverActionResult(true, "Guest Wi-Fi '${live.ssid.ifBlank { state.ssid }}' ON")
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "Router timed out while enabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
+                        fallbackRequired = false
+                    )
+                }
+            }
 
             if (!res.success && isPairedController() && isRouterSessionBusyMessage(res.message)) {
                 val relayRes = withTimeoutOrNull(14_000L) {
@@ -2755,7 +2771,7 @@ class RouterControlRepository(
 
             val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
             val creds = buildCredentials(profile, gw?.ssid ?: _networkStatus.value.ssid, true)
-            val res = withTimeoutOrNull(25_000L) {
+            val res = withTimeoutOrNull(35_000L) {
                 if (profile.encryptedPassword.isNotBlank() && driver.type != RouterDriverType.WE_HUAWEI) {
                     driver.login(creds)
                 }
@@ -2767,11 +2783,21 @@ class RouterControlRepository(
                     clientIsolation = stopped.clientIsolation,
                     maxSpeedMbps = 0
                 )
-            } ?: DriverActionResult(
-                success = false,
-                message = "Router timed out while disabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
-                fallbackRequired = false
-            )
+            } ?: run {
+                // Radio reset can stall the HTTP reply even after the router turned Guest Wi-Fi off — verify once.
+                val live = runCatching {
+                    withTimeoutOrNull(6_000L) { driver.getGuestWifiStatus(creds) }
+                }.getOrNull()
+                if (live != null && !live.enabled) {
+                    DriverActionResult(true, "Guest Wi-Fi turned OFF")
+                } else {
+                    DriverActionResult(
+                        success = false,
+                        message = "Router timed out while disabling Guest Wi-Fi — check Wi-Fi or retry in 30s",
+                        fallbackRequired = false
+                    )
+                }
+            }
 
             if (!res.success && isPairedController() && isRouterSessionBusyMessage(res.message)) {
                 val relayRes = withTimeoutOrNull(14_000L) { sendGuestWifiViaActiveRelay(enabled = false) }
@@ -2915,8 +2941,8 @@ class RouterControlRepository(
             openRouterAdminWebView(
                 titleEn = rec.titleEn,
                 titleAr = rec.titleAr,
-                hintEn = "${rec.actionHintEn}. Tap Auto-Fill to log in.",
-                hintAr = "${rec.actionHintAr}. اضغط «ملء البيانات» لتسجيل الدخول."
+                hintEn = "${rec.actionHintEn.trimEnd('.')}. Tap Auto-Fill to log in.",
+                hintAr = "${rec.actionHintAr.trimEnd('.')}. اضغط «ملء البيانات» لتسجيل الدخول."
             )
         } else {
             postBanner(res.message)

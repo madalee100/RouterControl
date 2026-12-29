@@ -162,9 +162,6 @@ fun GuestWifiScreen(
     val cleanSsid = ssid.trim()
     val cleanPassword = password.trim()
     val passwordTooShort = cleanPassword.length < 8
-    val hasUnsavedChanges = cleanSsid != guestState.ssid ||
-        cleanPassword != guestState.password ||
-        isolation != guestState.clientIsolation
 
     val heroBorder by animateColorAsState(
         targetValue = if (guestState.isEnabled) p.green.border else p.border,
@@ -456,192 +453,152 @@ fun GuestWifiScreen(
             }
         }
 
-        // 3. Network Settings Card
-        CalmCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CalmIconBox(
-                    icon = Lucide.SlidersHorizontal,
-                    tone = p.blue,
-                    size = 34.dp,
-                    corner = 11.dp,
-                    iconSize = 17.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.guest_settings_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = p.text
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OutlinedTextField(
-                value = ssid,
-                onValueChange = { ssid = it },
-                label = { Text(stringResource(R.string.guest_ssid_label)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Lucide.Wifi,
-                        contentDescription = null,
-                        tint = p.muted,
-                        modifier = Modifier.size(18.dp)
+        // 3. Network Settings Card (ONLY visible when Guest Wi-Fi is OFF — hidden while active to avoid clutter)
+        AnimatedVisibility(
+            visible = !guestState.isEnabled,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            CalmCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmIconBox(
+                        icon = Lucide.SlidersHorizontal,
+                        tone = p.blue,
+                        size = 34.dp,
+                        corner = 11.dp,
+                        iconSize = 17.dp
                     )
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !isUpdating
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text(stringResource(R.string.password)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Lucide.Lock,
-                        contentDescription = null,
-                        tint = p.muted,
-                        modifier = Modifier.size(18.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.guest_settings_title),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = p.text
                     )
-                },
-                trailingIcon = {
-                    IconButton(
-                        onClick = { showInputPassword = !showInputPassword },
-                        enabled = !isUpdating
-                    ) {
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = ssid,
+                    onValueChange = { ssid = it },
+                    label = { Text(stringResource(R.string.guest_ssid_label)) },
+                    leadingIcon = {
                         Icon(
-                            imageVector = if (showInputPassword) Lucide.EyeOff else Lucide.Eye,
-                            contentDescription = stringResource(R.string.guest_toggle_password_visibility),
+                            imageVector = Lucide.Wifi,
+                            contentDescription = null,
                             tint = p.muted,
                             modifier = Modifier.size(18.dp)
                         )
-                    }
-                },
-                visualTransformation = if (showInputPassword) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                supportingText = if (passwordTooShort) {
-                    { Text(stringResource(R.string.guest_password_min_8)) }
-                } else null,
-                isError = passwordTooShort,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !isUpdating
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 1-Tap Password Generator (clean full-width button, no redundant "Strong" badge)
-            CalmSoftButton(
-                text = stringResource(R.string.guest_generate_password),
-                tone = p.green,
-                icon = Lucide.RefreshCw,
-                enabled = !isUpdating,
-                onClick = {
-                    password = guestManager.generateStrongPassword()
-                    showInputPassword = true
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Client Isolation Toggle Tile
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(p.cardSoft)
-                    .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                    .clickable(enabled = !isUpdating) { isolation = !isolation }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CalmIconBox(
-                    icon = Lucide.Shield,
-                    tone = if (isolation) p.green else p.sand,
-                    size = 36.dp,
-                    corner = 12.dp,
-                    iconSize = 18.dp
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isUpdating
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.guest_isolation_title),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text
-                    )
-                    Text(
-                        text = stringResource(R.string.guest_isolation_sub),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = p.muted
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = isolation,
-                    onCheckedChange = { isolation = it },
-                    enabled = !isUpdating,
-                    colors = switchColors
-                )
-            }
 
-            // Show Save & Apply ONLY when the user has unsaved edits (single ON/OFF switch lives in hero card)
-            AnimatedVisibility(
-                visible = hasUnsavedChanges && guestState.isEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Button(
-                        onClick = { onStartGuest(cleanSsid, cleanPassword, isolation) },
-                        enabled = !isUpdating && !passwordTooShort,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = p.sageDeep,
-                            contentColor = Color.White,
-                            disabledContainerColor = p.cardSoft,
-                            disabledContentColor = p.muted
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.password)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Lucide.Lock,
+                            contentDescription = null,
+                            tint = p.muted,
+                            modifier = Modifier.size(18.dp)
                         )
-                    ) {
-                        if (isUpdating) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        } else {
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showInputPassword = !showInputPassword },
+                            enabled = !isUpdating
+                        ) {
                             Icon(
-                                imageVector = Lucide.Check,
-                                contentDescription = null,
+                                imageVector = if (showInputPassword) Lucide.EyeOff else Lucide.Eye,
+                                contentDescription = stringResource(R.string.guest_toggle_password_visibility),
+                                tint = p.muted,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
+                    },
+                    visualTransformation = if (showInputPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    supportingText = if (passwordTooShort) {
+                        { Text(stringResource(R.string.guest_password_min_8)) }
+                    } else null,
+                    isError = passwordTooShort,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isUpdating
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 1-Tap Password Generator (clean full-width button, no redundant "Strong" badge)
+                CalmSoftButton(
+                    text = stringResource(R.string.guest_generate_password),
+                    tone = p.green,
+                    icon = Lucide.RefreshCw,
+                    enabled = !isUpdating,
+                    onClick = {
+                        password = guestManager.generateStrongPassword()
+                        showInputPassword = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Client Isolation Toggle Tile
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.cardSoft)
+                        .border(1.dp, p.border, RoundedCornerShape(16.dp))
+                        .clickable(enabled = !isUpdating) { isolation = !isolation }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmIconBox(
+                        icon = Lucide.Shield,
+                        tone = if (isolation) p.green else p.sand,
+                        size = 36.dp,
+                        corner = 12.dp,
+                        iconSize = 18.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.guest_update_settings),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            text = stringResource(R.string.guest_isolation_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                        Text(
+                            text = stringResource(R.string.guest_isolation_sub),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = p.muted
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = isolation,
+                        onCheckedChange = { isolation = it },
+                        enabled = !isUpdating,
+                        colors = switchColors
+                    )
                 }
             }
         }
