@@ -7,6 +7,21 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.4] - 2026-12-29 — Zero-Clipping Pro Device Cards, In-Hero Radar Scanner & Pull-to-Refresh, Groups `+ New` Fix
+
+### Changed & Improved
+- **Zero-Clipping Pro Device Cards (`DevicesScreen`):**
+  - Rebuilt each device row with a spacious full-width header (status-colored icon + full-width device title + accurate type & IP) and a full-width wrapping **`FlowRow`** underneath for Band, SSID, AP, Group, and Guest tags — completely eliminating mid-word clipping like `AP...`, `Access Poi`, and `Camera`.
+  - Removed repetitive `Online` badges on normal trusted online cards (reserving status pills for **New**, **Paused**, **Timed**, and **Offline** devices) and stopped coloring trusted `2.4 GHz` device icons orange like intruder alerts.
+  - Mapped `friendlyDeviceTypeLabel()` directly to all 35 icon options so custom icons (like **Vacuum**, **CCTV**, **Dishwasher**, **AC**) always display their exact matching localized type label instead of falling back to `Phone`.
+- **Pro-Grade In-Hero Morphing Radar Scan & Pull-to-Refresh (`DevicesScreen`):**
+  - Removed the separate clunky scan banner card; the Hero Card's circular gauge now morphs directly into a **UniFi/Fing-style concentric Radar Sweep** with expanding sonar waves and a sleek `3dp` glowing bottom progress edge during scans, plus native **`PullToRefreshBox`** swipe-to-scan support.
+
+### Fixed
+- **Groups Bottom Sheet `+ New` Button & Edit Dropdown (`DevicesScreen`):**
+  - Weighted the title/subtitle column in the Groups sheet header (`Modifier.weight(1f)`) and built a dedicated non-squishable `+ New` pill CTA so the `+` icon never crushes or distorts on narrow screens or Arabic RTL.
+  - Removed duplicate `+ +` prefix inside the Edit Device dialog's *Create new group* dropdown item.
+
 ## [2.0.3] - 2026-12-29 — Ground-Up Devices Tab Redesign, 1-Tap Trust All, Smart Device Icons & Automatic Cache Self-Healing
 
 ### Added & Redesigned

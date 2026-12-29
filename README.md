@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.3` (Build `46` • Released `2026-12-29 — Ground-Up Devices Tab Redesign, 1-Tap Trust All, Smart Device Icons & Automatic Cache Self-Healing`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.4` (Build `47` • Released `2026-12-29 — Zero-Clipping Pro Device Cards, In-Hero Radar Scanner & Pull-to-Refresh, Groups `+ New` Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.3`:**
-> - **Complete Ground-Up Devices Tab Redesign (`DevicesScreen`, `MainActivity`, `strings.xml` EN & AR):**
-> - Replaced the flat stat strip with a flagship **Spatial Glass Network Hero Card** (matching the v2.0.1 Quota Hub) featuring live Wi-Fi / Mobile-Data cached status pill (`CalmPulseDot` / `WifiOff`), compact **Groups** pill, animated online counter & active-ratio ring, interactive 3-tile glass stat filters (**Online**, **Paused**, **New**), and tactile **Scan Now** + **Trust All** action buttons.
-> - Rebuilt every device row with crisp visual hierarchy, deduplicated titles (no repeated `(192.168.x.x)`), clean band/SSID/group/guest mini-tags, and a spacious **2×2 Technical Specs Bento Grid** inside the smoothly expanded drawer (**IP Address**, **MAC Address**, **Manufacturer**, **Connection**, plus **Hostname** when present).
-> - **1-Tap `Trust All Devices` (`RouterControlRepository`, `DeviceDao`, `DevicesScreen`):**
+> **What's New in `v2.0.4`:**
+> - **Zero-Clipping Pro Device Cards (`DevicesScreen`):**
+> - Rebuilt each device row with a spacious full-width header (status-colored icon + full-width device title + accurate type & IP) and a full-width wrapping **`FlowRow`** underneath for Band, SSID, AP, Group, and Guest tags — completely eliminating mid-word clipping like `AP...`, `Access Poi`, and `Camera`.
+> - Removed repetitive `Online` badges on normal trusted online cards (reserving status pills for **New**, **Paused**, **Timed**, and **Offline** devices) and stopped coloring trusted `2.4 GHz` device icons orange like intruder alerts.
+> - Mapped `friendlyDeviceTypeLabel()` directly to all 35 icon options so custom icons (like **Vacuum**, **CCTV**, **Dishwasher**, **AC**) always display their exact matching localized type label instead of falling back to `Phone`.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -27,6 +27,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +103,7 @@ import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Power
+import com.composables.icons.lucide.Radar
 import com.composables.icons.lucide.Radio
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Router
@@ -216,7 +220,7 @@ fun DevicesScreen(
             compareByDescending<ClientDevice> { it.isOnline && !it.isBlocked }
                 .thenByDescending { !it.isTrusted && !it.isBlocked }
                 .thenByDescending { it.isBlocked }
-                .thenBy { it.displayLabel.lowercase() }
+                .thenBy { cleanDeviceTitle(it).lowercase() }
         )
     }
 
@@ -225,292 +229,289 @@ fun DevicesScreen(
             ?: devices.firstOrNull { !it.isTrusted && !it.isBlocked }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    // Native Pull-to-Refresh like Ubiquiti UniFi / Fing / eero
+    PullToRefreshBox(
+        isRefreshing = isScanning,
+        onRefresh = onScanDevices,
+        modifier = Modifier.fillMaxSize()
     ) {
-        // 1. Spatial Glass Network Hero Card (Live/Offline status + Ring + Interactive Stats + Scan & Trust All)
-        item(key = "devices_hero_card") {
-            DevicesHeroCard(
-                totalCount = devices.size,
-                onlineCount = onlineCount,
-                pausedCount = pausedCount,
-                newCount = newCount,
-                groupCount = allGroups.size,
-                hasPausedGroup = pausedGroups.isNotEmpty(),
-                isScanning = isScanning,
-                isOffline = isOffline,
-                networkName = networkName,
-                selectedFilter = selectedFilter,
-                onSelectFilter = { target ->
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    selectedFilter = if (selectedFilter == target) "ALL" else target
-                },
-                onScanDevices = onScanDevices,
-                onTrustAllDevices = onTrustAllDevices,
-                onOpenGroups = { showGroupsSheet = true }
-            )
-        }
-
-        // 2. Smooth Live Radar Banner while actively scanning
-        item(key = "scan_banner") {
-            AnimatedVisibility(
-                visible = isScanning,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                DeviceScanAnimationBanner()
-            }
-        }
-
-        // 3. Needs Review Card with 1-tap Trust, Pause & Trust All
-        if (reviewDevice != null) {
-            item(key = "review_card") {
-                NewDevicesReviewCard(
-                    reviewDevice = reviewDevice,
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            // 1. Compact Spatial Glass Hero Card with Morphing Live Radar Ring
+            item(key = "devices_hero_card") {
+                DevicesHeroCard(
+                    totalCount = devices.size,
+                    onlineCount = onlineCount,
+                    pausedCount = pausedCount,
                     newCount = newCount,
-                    onOpenIconPicker = { iconPickerDevice = reviewDevice },
-                    onTrustOne = { onTrustDevice(reviewDevice.mac) },
-                    onPauseOne = { pauseTarget = PauseTarget.Device(reviewDevice) },
-                    onTrustAll = onTrustAllDevices,
-                    modifier = Modifier.animateItem()
+                    groupCount = allGroups.size,
+                    hasPausedGroup = pausedGroups.isNotEmpty(),
+                    isScanning = isScanning,
+                    isOffline = isOffline,
+                    networkName = networkName,
+                    selectedFilter = selectedFilter,
+                    onSelectFilter = { target ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedFilter = if (selectedFilter == target) "ALL" else target
+                    },
+                    onScanDevices = onScanDevices,
+                    onTrustAllDevices = onTrustAllDevices,
+                    onOpenGroups = { showGroupsSheet = true }
                 )
             }
-        }
 
-        // 4. Instant Search Bar + Filter Chip Ribbon
-        item(key = "search_and_filters") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = {
+            // 2. Needs Review Card with 1-tap Trust, Pause & Trust All
+            if (reviewDevice != null) {
+                item(key = "review_card") {
+                    NewDevicesReviewCard(
+                        reviewDevice = reviewDevice,
+                        newCount = newCount,
+                        onOpenIconPicker = { iconPickerDevice = reviewDevice },
+                        onTrustOne = { onTrustDevice(reviewDevice.mac) },
+                        onPauseOne = { pauseTarget = PauseTarget.Device(reviewDevice) },
+                        onTrustAll = onTrustAllDevices,
+                        modifier = Modifier.animateItem()
+                    )
+                }
+            }
+
+            // 3. Instant Search Bar + Filter Chip Ribbon
+            item(key = "search_and_filters") {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.device_search_placeholder),
+                                fontSize = 13.sp,
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Lucide.Search,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (searchQuery.isNotBlank()) {
+                            {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Lucide.X,
+                                        contentDescription = stringResource(R.string.cancel),
+                                        tint = p.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = p.card,
+                            unfocusedContainerColor = p.card,
+                            focusedBorderColor = p.sageDeep,
+                            unfocusedBorderColor = p.border
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmChip(
+                            text = stringResource(R.string.filter_all),
+                            selected = selectedFilter == "ALL",
+                            onClick = { selectedFilter = "ALL" }
+                        )
+                        CalmChip(
+                            text = stringResource(R.string.filter_online),
+                            selected = selectedFilter == "ONLINE",
+                            onClick = { selectedFilter = "ONLINE" },
+                            leadingIcon = Lucide.Wifi
+                        )
+                        if (newCount > 0 || selectedFilter == "UNKNOWN") {
+                            CalmChip(
+                                text = "${stringResource(R.string.filter_new)} ($newCount)",
+                                selected = selectedFilter == "UNKNOWN",
+                                onClick = { selectedFilter = "UNKNOWN" },
+                                tone = p.orange,
+                                leadingIcon = Lucide.Sparkles
+                            )
+                        }
+                        if (pausedCount > 0 || selectedFilter == "BLOCKED") {
+                            CalmChip(
+                                text = stringResource(R.string.filter_paused),
+                                selected = selectedFilter == "BLOCKED",
+                                onClick = { selectedFilter = "BLOCKED" },
+                                tone = p.sand,
+                                leadingIcon = Lucide.CirclePause
+                            )
+                        }
+                        CalmChip(
+                            text = "5 GHz",
+                            selected = selectedFilter == "BAND_5",
+                            onClick = { selectedFilter = "BAND_5" },
+                            tone = p.blue,
+                            leadingIcon = Lucide.Radio
+                        )
+                        CalmChip(
+                            text = "2.4 GHz",
+                            selected = selectedFilter == "BAND_24",
+                            onClick = { selectedFilter = "BAND_24" },
+                            tone = p.orange,
+                            leadingIcon = Lucide.Wifi
+                        )
+                        if (hasWired || selectedFilter == "ETHERNET") {
+                            CalmChip(
+                                text = stringResource(R.string.filter_ethernet),
+                                selected = selectedFilter == "ETHERNET",
+                                onClick = { selectedFilter = "ETHERNET" },
+                                tone = p.green,
+                                leadingIcon = Lucide.Router
+                            )
+                        }
+                        if (hasGuest || selectedFilter == "GUEST") {
+                            CalmChip(
+                                text = stringResource(R.string.filter_guest),
+                                selected = selectedFilter == "GUEST",
+                                onClick = { selectedFilter = "GUEST" },
+                                tone = p.purple,
+                                leadingIcon = Lucide.Users
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Clean Section Header
+            item(key = "list_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.device_search_placeholder),
-                            fontSize = 13.sp,
+                            text = stringResource(R.string.device_list_title, filtered.size),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.device_icon_tap_hint),
+                            fontSize = 11.sp,
                             color = p.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Lucide.Search,
-                            contentDescription = null,
-                            tint = p.muted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = if (searchQuery.isNotBlank()) {
-                        {
-                            IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(48.dp)
+                    }
+                    if (newCount > 0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(CircleShape)
+                                .background(p.green.soft)
+                                .border(1.dp, p.green.border, CircleShape)
+                                .clickable(onClick = onTrustAllDevices)
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Lucide.X,
-                                    contentDescription = stringResource(R.string.cancel),
-                                    tint = p.muted,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Lucide.ShieldCheck,
+                                    contentDescription = null,
+                                    tint = p.green.text,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.trust_all_devices),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.green.text,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
-                    } else null,
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = p.card,
-                        unfocusedContainerColor = p.card,
-                        focusedBorderColor = p.sageDeep,
-                        unfocusedBorderColor = p.border
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CalmChip(
-                        text = stringResource(R.string.filter_all),
-                        selected = selectedFilter == "ALL",
-                        onClick = { selectedFilter = "ALL" }
-                    )
-                    CalmChip(
-                        text = stringResource(R.string.filter_online),
-                        selected = selectedFilter == "ONLINE",
-                        onClick = { selectedFilter = "ONLINE" },
-                        leadingIcon = Lucide.Wifi
-                    )
-                    if (newCount > 0 || selectedFilter == "UNKNOWN") {
-                        CalmChip(
-                            text = "${stringResource(R.string.filter_new)} ($newCount)",
-                            selected = selectedFilter == "UNKNOWN",
-                            onClick = { selectedFilter = "UNKNOWN" },
-                            tone = p.orange,
-                            leadingIcon = Lucide.Sparkles
-                        )
-                    }
-                    if (pausedCount > 0 || selectedFilter == "BLOCKED") {
-                        CalmChip(
-                            text = stringResource(R.string.filter_paused),
-                            selected = selectedFilter == "BLOCKED",
-                            onClick = { selectedFilter = "BLOCKED" },
-                            tone = p.sand,
-                            leadingIcon = Lucide.CirclePause
-                        )
-                    }
-                    CalmChip(
-                        text = "5 GHz",
-                        selected = selectedFilter == "BAND_5",
-                        onClick = { selectedFilter = "BAND_5" },
-                        tone = p.blue,
-                        leadingIcon = Lucide.Radio
-                    )
-                    CalmChip(
-                        text = "2.4 GHz",
-                        selected = selectedFilter == "BAND_24",
-                        onClick = { selectedFilter = "BAND_24" },
-                        tone = p.orange,
-                        leadingIcon = Lucide.Wifi
-                    )
-                    if (hasWired || selectedFilter == "ETHERNET") {
-                        CalmChip(
-                            text = stringResource(R.string.filter_ethernet),
-                            selected = selectedFilter == "ETHERNET",
-                            onClick = { selectedFilter = "ETHERNET" },
-                            tone = p.green,
-                            leadingIcon = Lucide.Router
-                        )
-                    }
-                    if (hasGuest || selectedFilter == "GUEST") {
-                        CalmChip(
-                            text = stringResource(R.string.filter_guest),
-                            selected = selectedFilter == "GUEST",
-                            onClick = { selectedFilter = "GUEST" },
-                            tone = p.purple,
-                            leadingIcon = Lucide.Users
-                        )
                     }
                 }
             }
-        }
 
-        // 5. Clean Section Header
-        item(key = "list_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.device_list_title, filtered.size),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(R.string.device_icon_tap_hint),
-                        fontSize = 11.sp,
-                        color = p.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            // 5. Empty State
+            if (filtered.isEmpty()) {
+                item(key = "empty_devices") {
+                    CalmEmptyState(
+                        icon = if (isOffline) Lucide.WifiOff else Lucide.Wifi,
+                        title = stringResource(R.string.device_empty_filter),
+                        subtitle = if (isOffline) {
+                            stringResource(R.string.device_hero_offline_sub)
+                        } else {
+                            stringResource(R.string.device_empty_hint)
+                        },
+                        tone = if (isOffline) p.orange else p.green,
+                        actionLabel = stringResource(R.string.scan_now),
+                        onAction = onScanDevices,
+                        modifier = Modifier.animateItem()
                     )
                 }
-                if (newCount > 0) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .clip(CircleShape)
-                            .background(p.green.soft)
-                            .border(1.dp, p.green.border, CircleShape)
-                            .clickable(onClick = onTrustAllDevices)
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Lucide.ShieldCheck,
-                                contentDescription = null,
-                                tint = p.green.text,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.trust_all_devices),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.green.text,
-                                maxLines = 1
-                            )
+            }
+
+            // 6. Zero-Clipping Pro Device Cards (Full-width FlowRow tags + Status-tinted icons)
+            items(filtered, key = { it.mac }) { dev ->
+                val isTimed = dev.isTimedPause && (dev.blockedUntilMillis ?: 0L) > nowMillis
+                val remMinutes = if (isTimed) dev.remainingPauseMinutes(nowMillis) else 0
+                val showDetails = dev.mac in expandedDetailsMacs
+
+                DeviceItemCard(
+                    dev = dev,
+                    isTimed = isTimed,
+                    remMinutes = remMinutes,
+                    showDetails = showDetails,
+                    apNameByBssid = apNameByBssid,
+                    onToggleExpand = {
+                        expandedDetailsMacs = if (showDetails) {
+                            expandedDetailsMacs - dev.mac
+                        } else {
+                            expandedDetailsMacs + dev.mac
                         }
-                    }
-                }
-            }
-        }
-
-        // 6. Empty State
-        if (filtered.isEmpty()) {
-            item(key = "empty_devices") {
-                CalmEmptyState(
-                    icon = if (isOffline) Lucide.WifiOff else Lucide.Wifi,
-                    title = stringResource(R.string.device_empty_filter),
-                    subtitle = if (isOffline) {
-                        stringResource(R.string.device_hero_offline_sub)
-                    } else {
-                        stringResource(R.string.device_empty_hint)
                     },
-                    tone = if (isOffline) p.orange else p.green,
-                    actionLabel = stringResource(R.string.scan_now),
-                    onAction = onScanDevices,
+                    onTapIcon = { iconPickerDevice = dev },
+                    onPause = { pauseTarget = PauseTarget.Device(dev) },
+                    onResume = { onResumeDevice(dev.mac) },
+                    onTrust = { onTrustDevice(dev.mac) },
+                    onEdit = { editingDevice = dev },
+                    onWakeOnLan = { onWakeOnLan(dev.mac) },
                     modifier = Modifier.animateItem()
                 )
             }
+
+            item { Spacer(modifier = Modifier.height(96.dp)) }
         }
-
-        // 7. Rebuilt Device Cards
-        items(filtered, key = { it.mac }) { dev ->
-            val isTimed = dev.isTimedPause && (dev.blockedUntilMillis ?: 0L) > nowMillis
-            val remMinutes = if (isTimed) dev.remainingPauseMinutes(nowMillis) else 0
-            val showDetails = dev.mac in expandedDetailsMacs
-
-            DeviceItemCard(
-                dev = dev,
-                isTimed = isTimed,
-                remMinutes = remMinutes,
-                showDetails = showDetails,
-                apNameByBssid = apNameByBssid,
-                onToggleExpand = {
-                    expandedDetailsMacs = if (showDetails) {
-                        expandedDetailsMacs - dev.mac
-                    } else {
-                        expandedDetailsMacs + dev.mac
-                    }
-                },
-                onTapIcon = { iconPickerDevice = dev },
-                onPause = { pauseTarget = PauseTarget.Device(dev) },
-                onResume = { onResumeDevice(dev.mac) },
-                onTrust = { onTrustDevice(dev.mac) },
-                onEdit = { editingDevice = dev },
-                onWakeOnLan = { onWakeOnLan(dev.mac) },
-                modifier = Modifier.animateItem()
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(96.dp)) }
     }
 
     // 1. Timed Pause Picker Dialog (works for both individual Device & whole Group)
@@ -518,7 +519,7 @@ fun DevicesScreen(
         val titleText = when (target) {
             is PauseTarget.Device -> stringResource(
                 R.string.device_pause_title_device,
-                target.device.displayLabel
+                cleanDeviceTitle(target.device)
             )
             is PauseTarget.Group -> stringResource(
                 R.string.device_pause_title_group,
@@ -617,7 +618,7 @@ fun DevicesScreen(
         )
     }
 
-    // 4. Dedicated Groups Bottom Sheet
+    // 4. Dedicated Groups Bottom Sheet (fixed weighted header so + New button is never squished)
     if (showGroupsSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var expandedGroup by remember { mutableStateOf<String?>(null) }
@@ -640,38 +641,76 @@ fun DevicesScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         CalmIconBox(
                             icon = Lucide.Users,
                             tone = p.blue,
-                            size = 40.dp,
-                            corner = 13.dp,
+                            size = 42.dp,
+                            corner = 14.dp,
                             iconSize = 20.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.device_groups_title),
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Black,
-                                color = p.text
+                                color = p.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = stringResource(R.string.device_groups_sub),
                                 fontSize = 11.sp,
-                                color = p.muted
+                                color = p.muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    CalmSoftButton(
-                        text = stringResource(R.string.device_group_new_short),
-                        tone = p.green,
-                        icon = Lucide.Plus,
-                        onClick = { showCreateInline = !showCreateInline }
-                    )
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    // Dedicated non-squishable + New pill button
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (showCreateInline) p.sageDeep else p.green.soft)
+                            .border(
+                                1.dp,
+                                if (showCreateInline) p.sageDeep else p.green.border,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable { showCreateInline = !showCreateInline }
+                            .padding(horizontal = 13.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showCreateInline) Lucide.X else Lucide.Plus,
+                                contentDescription = stringResource(R.string.device_group_new_short),
+                                tint = if (showCreateInline) Color.White else p.green.text,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.device_group_new_short),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (showCreateInline) Color.White else p.green.text,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
 
                 AnimatedVisibility(visible = showCreateInline) {
@@ -696,6 +735,10 @@ fun DevicesScreen(
                                 showCreateInline = false
                                 assigningGroup = targetName
                             },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = p.sageDeep,
+                                contentColor = Color.White
+                            ),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(stringResource(R.string.save))
@@ -739,7 +782,7 @@ fun DevicesScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = dev.displayLabel,
+                                    text = cleanDeviceTitle(dev),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.text,
@@ -761,6 +804,10 @@ fun DevicesScreen(
                     Button(
                         onClick = { assigningGroup = null },
                         modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = p.sageDeep,
+                            contentColor = Color.White
+                        ),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(stringResource(R.string.webview_close))
@@ -883,7 +930,7 @@ fun DevicesScreen(
                                                     )
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Text(
-                                                        text = m.displayLabel,
+                                                        text = cleanDeviceTitle(m),
                                                         fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = p.text,
@@ -919,6 +966,11 @@ fun DevicesScreen(
     }
 }
 
+/**
+ * Compact Spatial Glass Network Hero Card (UniFi / Fing / eero style):
+ * - Smoothly morphs the right circular gauge into a live rotating Radar Sweep while scanning
+ * - Shows a sleek glowing progress edge along the bottom of the card during scans (no ugly extra banner!)
+ */
 @Composable
 private fun DevicesHeroCard(
     totalCount: Int,
@@ -965,22 +1017,37 @@ private fun DevicesHeroCard(
         label = "devHeroRingAnim"
     )
 
-    val spinAngle = if (isScanning) {
-        val tr = rememberInfiniteTransition(label = "heroScanSpin")
-        tr.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "heroScanAngle"
-        ).value
-    } else {
-        0f
-    }
+    // Smooth radar sweep & sonar wave animations only run when actively scanning
+    val scanTransition = if (isScanning) rememberInfiniteTransition(label = "heroRadarScan") else null
+    val radarSweepAngle = scanTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radarSweep"
+    )?.value ?: 0f
+    val sonarWave1 = scanTransition?.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sonar1"
+    )?.value ?: 0f
+    val sonarWave2 = scanTransition?.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, delayMillis = 750, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sonar2"
+    )?.value ?: 0f
 
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -992,35 +1059,35 @@ private fun DevicesHeroCard(
             )
             .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
     ) {
-        // Subtle ambient orbs matching QuotaHub Spatial Glass style
+        // Subtle ambient glass glow orbs
         Canvas(modifier = Modifier.matchParentSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.18f),
-                    radius = size.minDimension * 0.72f
+                    colors = listOf(Color.White.copy(alpha = 0.13f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.20f),
+                    radius = size.minDimension * 0.70f
                 ),
-                radius = size.minDimension * 0.72f,
-                center = Offset(size.width * 0.88f, size.height * 0.18f)
+                radius = size.minDimension * 0.70f,
+                center = Offset(size.width * 0.88f, size.height * 0.20f)
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent),
-                    center = Offset(size.width * 0.10f, size.height * 0.92f),
-                    radius = size.minDimension * 0.55f
+                    colors = listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
+                    center = Offset(size.width * 0.10f, size.height * 0.90f),
+                    radius = size.minDimension * 0.52f
                 ),
-                radius = size.minDimension * 0.55f,
-                center = Offset(size.width * 0.10f, size.height * 0.92f)
+                radius = size.minDimension * 0.52f,
+                center = Offset(size.width * 0.10f, size.height * 0.90f)
             )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top bar: Live Wi-Fi / Offline pill + Groups button
+            // Top bar: Live Wi-Fi / Scanning / Offline pill + Groups button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1030,13 +1097,13 @@ private fun DevicesHeroCard(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = if (isScanning) 0.24f else 0.15f))
                         .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (isOffline) {
+                    if (isOffline && !isScanning) {
                         Icon(
                             imageVector = Lucide.WifiOff,
                             contentDescription = null,
@@ -1044,15 +1111,17 @@ private fun DevicesHeroCard(
                             modifier = Modifier.size(13.dp)
                         )
                     } else {
-                        CalmPulseDot(color = Color(0xFF86EFAC), size = 8.dp)
+                        CalmPulseDot(
+                            color = if (isScanning) Color(0xFF6EE7B7) else Color(0xFF86EFAC),
+                            size = 7.dp
+                        )
                     }
                     Text(
-                        text = if (isOffline) {
-                            stringResource(R.string.device_hero_offline_cache)
-                        } else if (networkName.isNotBlank()) {
-                            networkName
-                        } else {
-                            stringResource(R.string.device_hero_live_wifi)
+                        text = when {
+                            isScanning -> stringResource(R.string.device_scan_banner_title)
+                            isOffline -> stringResource(R.string.device_hero_offline_cache)
+                            networkName.isNotBlank() -> networkName
+                            else -> stringResource(R.string.device_hero_live_wifi)
                         },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1066,7 +1135,7 @@ private fun DevicesHeroCard(
 
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 34.dp)
+                        .defaultMinSize(minHeight = 32.dp)
                         .clip(CircleShape)
                         .background(
                             if (hasPausedGroup) Color(0xFFF59E0B).copy(alpha = 0.28f)
@@ -1079,7 +1148,7 @@ private fun DevicesHeroCard(
                             CircleShape
                         )
                         .clickable(onClick = onOpenGroups)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -1090,7 +1159,7 @@ private fun DevicesHeroCard(
                             imageVector = Lucide.Users,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.5.dp)
                         )
                         Text(
                             text = if (groupCount > 0) {
@@ -1101,13 +1170,14 @@ private fun DevicesHeroCard(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
 
-            // Center hero row: Big online counter + active ratio donut ring
+            // Center hero row: Online count + Morphing Radar / Active Ratio Ring
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1118,7 +1188,7 @@ private fun DevicesHeroCard(
                         CalmLtrText(
                             text = animatedOnline.toString(),
                             style = TextStyle(
-                                fontSize = 40.sp,
+                                fontSize = 36.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = (-1).sp
                             ),
@@ -1127,60 +1197,117 @@ private fun DevicesHeroCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.device_hero_online_label),
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            color = Color.White.copy(alpha = 0.86f),
+                            modifier = Modifier.padding(bottom = 7.dp)
                         )
                     }
                     Text(
-                        text = if (isOffline) {
-                            stringResource(R.string.device_hero_offline_sub)
-                        } else {
-                            stringResource(R.string.device_hero_total_sub, totalCount)
+                        text = when {
+                            isScanning -> stringResource(R.string.device_scan_banner_sub)
+                            isOffline -> stringResource(R.string.device_hero_offline_sub)
+                            else -> stringResource(R.string.device_hero_total_sub, totalCount)
                         },
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Compact glass ratio ring
+                // Interactive Circular Gauge that morphs into a sleek UniFi/Fing Radar Sweep while scanning
                 Box(
-                    modifier = Modifier.size(66.dp),
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !isScanning, onClick = onScanDevices),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 6.dp.toPx()
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val stroke = 5.dp.toPx()
                         val pad = stroke / 2f
                         val arcSize = Size(size.width - stroke, size.height - stroke)
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.18f),
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = if (isOffline) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                            startAngle = -90f,
-                            sweepAngle = 360f * animatedRatio,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
+
+                        if (isScanning) {
+                            val maxR = size.minDimension / 2f - 2.dp.toPx()
+                            // Subtle concentric radar rings
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.14f),
+                                radius = maxR * 0.55f,
+                                center = c,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.18f),
+                                radius = maxR,
+                                center = c,
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                            // Expanding sonar pulses
+                            listOf(sonarWave1, sonarWave2).forEach { prog ->
+                                val alpha = (1f - prog).coerceIn(0f, 1f)
+                                drawCircle(
+                                    color = Color(0xFF86EFAC).copy(alpha = alpha * 0.55f),
+                                    radius = maxR * prog,
+                                    center = c,
+                                    style = Stroke(width = 1.8.dp.toPx())
+                                )
+                            }
+                            // Glowing rotating radar sweep arc
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    0f to Color.Transparent,
+                                    0.65f to Color(0xFF86EFAC).copy(alpha = 0.18f),
+                                    1f to Color(0xFF86EFAC)
+                                ),
+                                startAngle = radarSweepAngle,
+                                sweepAngle = 115f,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            // Orbiting live discovery ping dot
+                            val rad = Math.toRadians((radarSweepAngle + 115f).toDouble())
+                            val dotPt = Offset(
+                                x = c.x + (maxR * 0.72f * kotlin.math.cos(rad)).toFloat(),
+                                y = c.y + (maxR * 0.72f * kotlin.math.sin(rad)).toFloat()
+                            )
+                            drawCircle(color = Color(0xFF86EFAC), radius = 3.dp.toPx(), center = dotPt)
+                        } else {
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.18f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = if (isOffline) Color(0xFFFDE68A) else Color(0xFF86EFAC),
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedRatio,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
                     }
                     Icon(
-                        imageVector = if (isOffline) Lucide.WifiOff else Lucide.Router,
+                        imageVector = when {
+                            isScanning -> Lucide.Radar
+                            isOffline -> Lucide.WifiOff
+                            else -> Lucide.Router
+                        },
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -1225,35 +1352,35 @@ private fun DevicesHeroCard(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 46.dp)
+                        .defaultMinSize(minHeight = 42.dp)
                         .calmPressScale(scanInteraction)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.20f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
                         .clickable(
                             interactionSource = scanInteraction,
                             indication = androidx.compose.material3.ripple(),
                             enabled = !isScanning,
                             onClick = onScanDevices
                         )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Lucide.RefreshCw,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = spinAngle }
+                                .size(15.dp)
+                                .graphicsLayer { rotationZ = radarSweepAngle }
                         )
                         Text(
                             text = stringResource(if (isScanning) R.string.device_scanning else R.string.scan_now),
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
@@ -1267,16 +1394,16 @@ private fun DevicesHeroCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 46.dp)
+                            .defaultMinSize(minHeight = 42.dp)
                             .calmPressScale(trustInteraction)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color.White)
                             .clickable(
                                 interactionSource = trustInteraction,
                                 indication = androidx.compose.material3.ripple(),
                                 onClick = onTrustAllDevices
                             )
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -1287,11 +1414,11 @@ private fun DevicesHeroCard(
                                 imageVector = Lucide.ShieldCheck,
                                 contentDescription = null,
                                 tint = p.sageDeep,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = stringResource(R.string.trust_all_devices_count, newCount),
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = p.sageDeep,
                                 maxLines = 1,
@@ -1301,6 +1428,18 @@ private fun DevicesHeroCard(
                     }
                 }
             }
+        }
+
+        // Sleek 3dp integrated glowing scan line along the bottom edge of the hero card (zero layout jump)
+        if (isScanning) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = Color(0xFF86EFAC),
+                trackColor = Color.White.copy(alpha = 0.14f)
+            )
         }
     }
 }
@@ -1314,7 +1453,7 @@ private fun HeroGlassStatTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     val bg by animateColorAsState(
         targetValue = if (selected) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.12f),
         animationSpec = CalmMotion.colorTween,
@@ -1328,25 +1467,25 @@ private fun HeroGlassStatTile(
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .clip(shape)
             .background(bg)
             .border(if (selected) 1.5.dp else 1.dp, border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         CalmLtrText(
             text = count.toString(),
-            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Black),
+            style = TextStyle(fontSize = 16.5.sp, fontWeight = FontWeight.Black),
             color = if (count > 0 || selected) accent else Color.White.copy(alpha = 0.72f)
         )
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = Color.White.copy(alpha = if (selected) 1f else 0.82f),
+            color = Color.White.copy(alpha = if (selected) 1f else 0.84f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1450,6 +1589,12 @@ private fun NewDevicesReviewCard(
     }
 }
 
+/**
+ * Pro-grade Zero-Clipping Device Card (UniFi / Fing / eero layout):
+ * - Row 1: Crisp status-colored icon + full-width title & accurate type/IP + compact status/chevron
+ * - Row 2: Full-width wrapping FlowRow for Band, SSID/AP, Group, and Guest badges (zero mid-word clipping!)
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceItemCard(
     dev: ClientDevice,
@@ -1467,20 +1612,29 @@ private fun DeviceItemCard(
     modifier: Modifier = Modifier
 ) {
     val p = calm()
-    val tone = deviceTone(dev, isTimed)
+    val statusTone = deviceStatusTone(dev, isTimed)
     val bandTone = deviceBandTone(dev)
     val networkSsid = dev.networkSsid
     val cleanTitle = cleanDeviceTitle(dev)
-    val typeSub = friendlyDeviceSubtitle(dev, apNameByBssid)
+    val typeLabel = friendlyDeviceTypeLabel(dev)
+    val apLabel = dev.connectedApBssid?.takeIf { it.isNotBlank() }?.let { bssid ->
+        val apName = apNameByBssid[bssid.uppercase()]
+        if (!apName.isNullOrBlank()) {
+            stringResource(R.string.device_ap_named, apName)
+        } else {
+            stringResource(R.string.device_ap_generic)
+        }
+    }
     val hasRealMac = !OfflineLanScanner.isSyntheticMac(dev.mac) && dev.mac.isNotBlank()
-
-    val statusText = when {
+    val needsAttentionPill = isTimed || dev.isBlocked || !dev.isTrusted || !dev.isOnline
+    val attentionPillText = when {
         isTimed -> stringResource(R.string.device_pill_timed, formatDurationLabel(remMinutes))
         dev.isBlocked -> stringResource(R.string.device_pill_paused)
         !dev.isTrusted -> stringResource(R.string.device_pill_new)
-        dev.isOnline -> stringResource(R.string.device_pill_online)
-        else -> stringResource(R.string.device_pill_offline)
+        !dev.isOnline -> stringResource(R.string.device_pill_offline)
+        else -> ""
     }
+
     val chevronRotation by animateFloatAsState(
         targetValue = if (showDetails) 180f else 0f,
         animationSpec = CalmMotion.snappySpring,
@@ -1492,27 +1646,27 @@ private fun DeviceItemCard(
         onClick = onToggleExpand,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
         borderColor = when {
-            isTimed || (!dev.isTrusted && !dev.isBlocked) -> tone.border
+            isTimed || (!dev.isTrusted && !dev.isBlocked) -> statusTone.border
             showDetails -> p.sageBorder
             else -> p.border
         }
     ) {
+        // Row 1: Icon + Spacious Title & Subtitle + Compact Trailing Indicator
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Crisp tappable icon tile with live status indicator
             Box {
                 CalmIconBox(
                     icon = resolveDeviceIcon(dev),
-                    tone = tone,
-                    size = 48.dp,
-                    corner = 16.dp,
-                    iconSize = 22.dp,
+                    tone = statusTone,
+                    size = 46.dp,
+                    corner = 15.dp,
+                    iconSize = 21.dp,
                     onClick = onTapIcon
                 )
                 val dotColor = when {
-                    isTimed || dev.isBlocked -> p.sand.text
+                    isTimed || dev.isBlocked -> p.danger.text
                     !dev.isTrusted -> p.orange.text
                     dev.isOnline -> p.sage
                     else -> p.faint.copy(alpha = 0.55f)
@@ -1520,7 +1674,7 @@ private fun DeviceItemCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(13.dp)
+                        .size(12.dp)
                         .clip(CircleShape)
                         .background(dotColor)
                         .border(2.dp, p.card, CircleShape)
@@ -1532,22 +1686,22 @@ private fun DeviceItemCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = cleanTitle,
-                    fontSize = 14.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Secondary line: Device type/vendor + clean IP
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Text(
-                        text = typeSub,
-                        fontSize = 11.5.sp,
+                        text = typeLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = p.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1557,64 +1711,71 @@ private fun DeviceItemCard(
                         Text(text = "•", fontSize = 11.sp, color = p.faint)
                         CalmLtrText(
                             text = dev.ip,
-                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                             color = p.muted
-                        )
-                    }
-                }
-
-                // Tag ribbon: Band + SSID + Group + Guest
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    DeviceMiniTag(
-                        text = dev.baseBandLabel,
-                        tone = bandTone,
-                        icon = if (dev.isEthernet) Lucide.Router else Lucide.Wifi,
-                        ltrText = true
-                    )
-                    if (!networkSsid.isNullOrBlank()) {
-                        DeviceMiniTag(
-                            text = networkSsid,
-                            tone = CalmTone(
-                                soft = p.cardSoft,
-                                border = p.border,
-                                text = p.text
-                            ),
-                            ltrText = true
-                        )
-                    }
-                    dev.parentalGroup?.takeIf { it.isNotBlank() }?.let { group ->
-                        DeviceMiniTag(
-                            text = group,
-                            tone = p.blue,
-                            icon = Lucide.Users
-                        )
-                    }
-                    if (dev.isGuestWifi) {
-                        DeviceMiniTag(
-                            text = stringResource(R.string.home_action_guest),
-                            tone = p.purple
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
-            Column(horizontalAlignment = Alignment.End) {
-                CalmPill(text = statusText, tone = tone)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (needsAttentionPill) {
+                    CalmPill(text = attentionPillText, tone = statusTone)
+                }
                 Icon(
                     imageVector = Lucide.ChevronDown,
                     contentDescription = null,
                     tint = p.faint,
                     modifier = Modifier
-                        .padding(top = 6.dp)
                         .size(18.dp)
                         .graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+        }
+
+        // Row 2: Full-width wrapping FlowRow for Band, SSID/AP, Group & Guest tags (zero clipping!)
+        Spacer(modifier = Modifier.height(9.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DeviceMiniTag(
+                text = dev.baseBandLabel,
+                tone = bandTone,
+                icon = if (dev.isEthernet) Lucide.Router else Lucide.Wifi,
+                ltrText = true
+            )
+            if (!networkSsid.isNullOrBlank()) {
+                DeviceMiniTag(
+                    text = networkSsid,
+                    tone = CalmTone(soft = p.cardSoft, border = p.border, text = p.text),
+                    ltrText = true
+                )
+            }
+            if (!apLabel.isNullOrBlank()) {
+                DeviceMiniTag(
+                    text = apLabel,
+                    tone = CalmTone(soft = p.cardSoft, border = p.border, text = p.muted),
+                    icon = Lucide.Radio
+                )
+            }
+            dev.parentalGroup?.takeIf { it.isNotBlank() }?.let { group ->
+                DeviceMiniTag(
+                    text = group,
+                    tone = p.blue,
+                    icon = Lucide.Users
+                )
+            }
+            if (dev.isGuestWifi) {
+                DeviceMiniTag(
+                    text = stringResource(R.string.home_action_guest),
+                    tone = p.purple
                 )
             }
         }
@@ -1662,7 +1823,7 @@ private fun DeviceItemCard(
                     }
                 }
 
-                // 2x2 Technical Specs Bento Grid (clean, scannable, zero clipping in AR/EN)
+                // 2x2 Technical Specs Bento Grid
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1753,7 +1914,7 @@ private fun DeviceItemCard(
                     )
                 }
 
-                // Secondary Actions Row (Group + Wake-on-LAN when hardware MAC is known)
+                // Secondary Actions Row
                 val showGroupBtn = dev.parentalGroup.isNullOrBlank() && dev.isTrusted
                 if (showGroupBtn || hasRealMac) {
                     Row(
@@ -1797,28 +1958,28 @@ private fun DeviceMiniTag(
             .clip(CircleShape)
             .background(tone.soft)
             .border(1.dp, tone.border, CircleShape)
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = tone.text,
-                modifier = Modifier.size(10.5.dp)
+                modifier = Modifier.size(11.dp)
             )
         }
         if (ltrText) {
             CalmLtrText(
                 text = text,
-                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                 color = tone.text
             )
         } else {
             Text(
                 text = text,
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = tone.text,
                 maxLines = 1,
@@ -1895,6 +2056,7 @@ private fun EditDeviceDialog(
 
     val noGroupLabel = stringResource(R.string.device_no_group)
     val createNewLabel = stringResource(R.string.device_create_group)
+    val createNewLabelClean = createNewLabel.removePrefix("+").trim()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1935,7 +2097,7 @@ private fun EditDeviceDialog(
                 ) {
                     OutlinedTextField(
                         value = when {
-                            creatingNewGroup -> createNewLabel
+                            creatingNewGroup -> createNewLabelClean
                             selectedGroup.isBlank() -> noGroupLabel
                             else -> selectedGroup
                         },
@@ -1972,7 +2134,7 @@ private fun EditDeviceDialog(
                         HorizontalDivider()
                         DropdownMenuItem(
                             leadingIcon = { Icon(Lucide.Plus, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            text = { Text(createNewLabel, fontWeight = FontWeight.SemiBold) },
+                            text = { Text(createNewLabelClean, fontWeight = FontWeight.SemiBold) },
                             onClick = {
                                 creatingNewGroup = true
                                 dropdownExpanded = false
@@ -2052,17 +2214,17 @@ private fun deviceBandTone(dev: ClientDevice): CalmTone {
     }
 }
 
+/**
+ * Status-driven calm icon tint (never colors trusted 2.4 GHz devices orange like intruder alerts).
+ */
 @Composable
-private fun deviceTone(dev: ClientDevice, isTimed: Boolean): CalmTone {
+private fun deviceStatusTone(dev: ClientDevice, isTimed: Boolean): CalmTone {
     val p = calm()
     return when {
         isTimed || dev.isBlocked -> p.sand
         !dev.isTrusted -> p.orange
-        !dev.isOnline -> p.sand
+        !dev.isOnline -> CalmTone(soft = p.cardSoft, text = p.muted, border = p.border)
         dev.isGuestWifi -> p.purple
-        dev.isEthernet -> p.green
-        dev.is5Ghz -> p.blue
-        dev.is24Ghz -> p.orange
         else -> p.green
     }
 }
@@ -2095,175 +2257,35 @@ private fun formatDurationLabel(minutes: Int): String {
     }
 }
 
+/**
+ * Resolves the exact localized type label matching the device's custom or auto-inferred icon
+ * (covering all 35 icons including Vacuum, CCTV, Washer, AC, Smart Plug, etc.).
+ */
 @Composable
-private fun friendlyDeviceSubtitle(
-    dev: ClientDevice,
-    apNameByBssid: Map<String, String>
-): String {
-    val resolvedIconKey = dev.customIcon?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-        ?: inferAutoIconKey(dev)
-    val typeLabel = when (resolvedIconKey) {
-        "phone" -> stringResource(R.string.device_type_phone)
-        "tablet" -> stringResource(R.string.device_icon_tablet)
-        "laptop" -> stringResource(R.string.device_icon_laptop)
-        "desktop" -> stringResource(R.string.device_icon_desktop)
-        "tv" -> stringResource(R.string.device_type_tv)
-        "streaming" -> stringResource(R.string.device_type_streaming)
-        "console" -> stringResource(R.string.device_type_console)
-        "router" -> stringResource(R.string.device_type_ap)
-        "server" -> stringResource(R.string.device_icon_server)
-        "printer" -> stringResource(R.string.device_type_printer)
-        "cctv", "webcam", "camera" -> stringResource(R.string.device_icon_camera)
-        "speaker" -> stringResource(R.string.device_icon_speaker)
-        "headphones" -> stringResource(R.string.device_icon_headphones)
-        "watch" -> stringResource(R.string.device_icon_watch)
-        "smart_plug" -> stringResource(R.string.device_icon_smart_plug)
-        "smart_bulb", "lamp" -> stringResource(R.string.device_icon_smart_bulb)
-        "iot" -> stringResource(R.string.device_type_iot)
-        else -> when (dev.category) {
-            DeviceCategory.PHONE -> stringResource(R.string.device_type_phone)
-            DeviceCategory.LAPTOP -> stringResource(R.string.device_type_laptop)
-            DeviceCategory.SMART_TV -> stringResource(R.string.device_type_tv)
-            DeviceCategory.STREAMING_BOX -> stringResource(R.string.device_type_streaming)
-            DeviceCategory.CONSOLE -> stringResource(R.string.device_type_console)
-            DeviceCategory.ACCESS_POINT -> stringResource(R.string.device_type_ap)
-            DeviceCategory.PRINTER -> stringResource(R.string.device_type_printer)
-            DeviceCategory.IOT -> stringResource(R.string.device_type_iot)
-            else -> dev.vendor.takeIf {
-                it.isNotBlank() &&
-                    !it.equals("Unknown Vendor", true) &&
-                    !it.equals("Unknown", true) &&
-                    !it.equals("Wi-Fi Device", true)
-            } ?: stringResource(R.string.device_type_default)
+private fun friendlyDeviceTypeLabel(dev: ClientDevice): String {
+    val customKey = dev.customIcon?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    val resolvedKey = customKey ?: inferAutoIconKey(dev)
+
+    if (resolvedKey != "generic") {
+        deviceIconOptions.firstOrNull { it.key == resolvedKey }?.let { opt ->
+            return stringResource(opt.labelRes)
         }
     }
-    val apPart = dev.connectedApBssid?.takeIf { it.isNotBlank() }?.let { bssid ->
-        val apName = apNameByBssid[bssid.uppercase()]
-        if (!apName.isNullOrBlank()) {
-            " • " + stringResource(R.string.device_ap_named, apName)
-        } else {
-            " • " + stringResource(R.string.device_ap_generic)
-        }
-    }.orEmpty()
-    return "$typeLabel$apPart"
-}
 
-/** Smooth animated scanning banner shown while actively scanning devices on the LAN. */
-@Composable
-private fun DeviceScanAnimationBanner(modifier: Modifier = Modifier) {
-    val p = calm()
-    val transition = rememberInfiniteTransition(label = "deviceLanScanAnim")
-    val wave1 by transition.animateFloat(
-        initialValue = 0.15f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scanWave1"
-    )
-    val wave2 by transition.animateFloat(
-        initialValue = 0.15f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, delayMillis = 750, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scanWave2"
-    )
-    val sweepAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scanSweep"
-    )
-
-    CalmCard(
-        modifier = modifier.fillMaxWidth(),
-        borderColor = p.green.border,
-        background = p.sageSoft.copy(alpha = 0.72f),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(52.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val maxR = size.minDimension / 2f - 2.dp.toPx()
-
-                    listOf(wave1, wave2).forEach { progress ->
-                        val alpha = (1f - progress).coerceIn(0f, 1f)
-                        drawCircle(
-                            color = p.sage.copy(alpha = alpha * 0.55f),
-                            radius = maxR * progress,
-                            center = c,
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-                    }
-
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            0f to Color.Transparent,
-                            0.65f to p.sage.copy(alpha = 0.15f),
-                            1f to p.sageDeep
-                        ),
-                        startAngle = sweepAngle,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                    )
-
-                    val rad = Math.toRadians(sweepAngle.toDouble())
-                    val dotPt = Offset(
-                        x = c.x + (maxR * 0.72f * kotlin.math.cos(rad)).toFloat(),
-                        y = c.y + (maxR * 0.72f * kotlin.math.sin(rad)).toFloat()
-                    )
-                    drawCircle(color = p.sageDeep, radius = 3.5.dp.toPx(), center = dotPt)
-                }
-                Icon(
-                    imageVector = Lucide.Wifi,
-                    contentDescription = null,
-                    tint = p.sageDeep,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.device_scan_banner_title),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.sageText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.device_scan_banner_sub),
-                    fontSize = 11.5.sp,
-                    color = p.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-                Spacer(modifier = Modifier.height(7.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape),
-                    color = p.sageDeep,
-                    trackColor = p.card
-                )
-            }
-        }
+    return when (dev.category) {
+        DeviceCategory.PHONE -> stringResource(R.string.device_type_phone)
+        DeviceCategory.LAPTOP -> stringResource(R.string.device_type_laptop)
+        DeviceCategory.SMART_TV -> stringResource(R.string.device_type_tv)
+        DeviceCategory.STREAMING_BOX -> stringResource(R.string.device_type_streaming)
+        DeviceCategory.CONSOLE -> stringResource(R.string.device_type_console)
+        DeviceCategory.ACCESS_POINT -> stringResource(R.string.device_type_ap)
+        DeviceCategory.PRINTER -> stringResource(R.string.device_type_printer)
+        DeviceCategory.IOT -> stringResource(R.string.device_type_iot)
+        else -> dev.vendor.takeIf {
+            it.isNotBlank() &&
+                !it.equals("Unknown Vendor", true) &&
+                !it.equals("Unknown", true) &&
+                !it.equals("Wi-Fi Device", true)
+        } ?: stringResource(R.string.device_type_default)
     }
 }
