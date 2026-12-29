@@ -75,12 +75,15 @@ fun NetworkScreen(
     mainRouterName: String,
     mainRouterIp: String,
     isUpdatingGuestWifi: Boolean = false,
+    isDiscoveringAps: Boolean = false,
     readLiveSignal: () -> Pair<Int, Int>,
     onRefreshGuest: () -> Unit,
     onStartGuest: (String, String, Boolean) -> Unit,
     onDisableGuestWifi: () -> Unit,
     onBlockDevice: (String) -> Unit,
+    onEnsureFreshAps: () -> Unit = {},
     onDiscoverAps: () -> Unit,
+    onUpdateApAppearance: (AccessPointNode, String, String?) -> Unit = { _, _, _ -> },
     onSaveApCredentials: (AccessPointNode, String, RouterDriverType, Boolean, String, String) -> Unit,
     onRebootAp: (AccessPointNode) -> Unit
 ) {
@@ -144,8 +147,11 @@ fun NetworkScreen(
                     mainRouterName = mainRouterName,
                     mainRouterIp = mainRouterIp,
                     accessPoints = accessPoints,
+                    isDiscovering = isDiscoveringAps,
                     readLiveSignal = readLiveSignal,
+                    onEnsureFreshAps = onEnsureFreshAps,
                     onDiscoverAps = onDiscoverAps,
+                    onUpdateApAppearance = onUpdateApAppearance,
                     onSaveApCredentials = onSaveApCredentials,
                     onRebootAp = onRebootAp,
                     bottomSpacerDp = 96

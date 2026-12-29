@@ -886,4 +886,31 @@
     <string name="reboot_game_mode_play">يدوي</string>
     <string name="reboot_game_tap_hint">اضغط على الشاشة للقفز وجمع العملات!</string>
     <string name="reboot_game_victory">النت رجع! جولة رائعة!</string>
+
+    <!-- تسمية وتخصيص أيقونة نقطة الوصول -->
+    <string name="ap_scanning_btn">جاري البحث…</string>
+    <string name="ap_edit_action">تعديل</string>
+    <string name="ap_edit_title">تعديل نقطة الوصول</string>
+    <string name="ap_name_label">اسم نقطة الوصول</string>
+    <string name="ap_name_placeholder">مثال: غرفة النوم، الريسبشن، الدور الثاني</string>
+    <string name="ap_icon_picker_title">اختر أيقونة نقطة الوصول</string>
+    <string name="ap_icon_tap_hint">اضغط على أي أيقونة لتغييرها أو «تعديل» لتغيير الاسم</string>
+    <string name="ap_icon_auto">افتراضي</string>
+    <string name="ap_icon_wifi">واي فاي</string>
+    <string name="ap_icon_router">راوتر</string>
+    <string name="ap_icon_repeater">مقوّي إشارة</string>
+    <string name="ap_icon_mesh">ميش</string>
+    <string name="ap_icon_home">المنزل</string>
+    <string name="ap_icon_bedroom">غرفة النوم</string>
+    <string name="ap_icon_living">الريسبشن</string>
+    <string name="ap_icon_office">المكتب</string>
+    <string name="ap_icon_gaming">الألعاب</string>
+    <string name="ap_icon_kitchen">المطبخ</string>
+    <string name="ap_icon_dining">السفرة</string>
+    <string name="ap_icon_balcony">البلكونة</string>
+    <string name="ap_icon_garage">الجراج</string>
+    <string name="ap_icon_entrance">المدخل</string>
+    <string name="ap_icon_hallway">الطرقة</string>
+    <string name="ap_icon_server">السيرفر</string>
+    <string name="ap_icon_outdoor">خارجي</string>
 </resources>

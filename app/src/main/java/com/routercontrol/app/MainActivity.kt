@@ -208,7 +208,8 @@ class MainActivity : AppCompatActivity() {
                 is VoiceAppAction.ToggleFamilyShield -> repo.setAdultContentShield(action.enabled)
                 is VoiceAppAction.RebootAccessPoint -> {
                     val ap = repo.accessPoints.value.firstOrNull {
-                        it.name.contains(action.apQuery, ignoreCase = true)
+                        it.displayLabel.contains(action.apQuery, ignoreCase = true) ||
+                            it.name.contains(action.apQuery, ignoreCase = true)
                     } ?: repo.accessPoints.value.firstOrNull()
                     if (ap != null) repo.rebootAccessPoint(ap)
                 }
@@ -259,6 +260,7 @@ private fun RouterControlRootScaffold(
     val devices by repo.devices.collectAsState()
     val isScanningDevices by repo.isScanningDevices.collectAsState()
     val accessPoints by repo.accessPoints.collectAsState()
+    val isDiscoveringAps by repo.isDiscoveringAps.collectAsState()
     val routerConfig by repo.routerConfig.collectAsState()
     val auditReport by repo.auditReport.collectAsState()
     val smartMode by repo.smartMode.collectAsState()
@@ -460,6 +462,9 @@ private fun RouterControlRootScaffold(
                                     isRefreshing = true
                                     try {
                                         repo.refreshAll()
+                                        if (currentRoute == "aps" || (currentRoute == "network" && networkTab == NetworkTab.ACCESS_POINTS)) {
+                                            repo.discoverAccessPoints()
+                                        }
                                     } finally {
                                         isRefreshing = false
                                     }
@@ -552,7 +557,7 @@ private fun RouterControlRootScaffold(
                                 isScanning = isScanningDevices,
                                 apNameByBssid = remember(accessPoints) {
                                     accessPoints.associate {
-                                        it.bssid.uppercase() to it.name.ifBlank { it.ssid }.ifBlank { it.ipAddress }
+                                        it.bssid.uppercase() to it.displayLabel
                                     }
                                 },
                                 onScanDevices = { scope.launch(Dispatchers.IO) { repo.scanDevicesUnified() } },
@@ -577,6 +582,7 @@ private fun RouterControlRootScaffold(
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
                                 isUpdatingGuestWifi = isTogglingGuestWifi,
+                                isDiscoveringAps = isDiscoveringAps,
                                 readLiveSignal = { repo.readLiveWifiSignalDbm() },
                                 onRefreshGuest = {
                                     scope.launch(Dispatchers.IO) {
@@ -589,7 +595,11 @@ private fun RouterControlRootScaffold(
                                 },
                                 onDisableGuestWifi = { scope.launch { repo.disableGuestWifi() } },
                                 onBlockDevice = { mac -> scope.launch { repo.toggleBlockDevice(mac, true) } },
-                                onDiscoverAps = { scope.launch { repo.discoverAccessPoints() } },
+                                onEnsureFreshAps = { scope.launch(Dispatchers.IO) { repo.ensureAccessPointsVerified() } },
+                                onDiscoverAps = { scope.launch(Dispatchers.IO) { repo.discoverAccessPoints() } },
+                                onUpdateApAppearance = { ap, name, iconKey ->
+                                    scope.launch { repo.updateAccessPointAppearance(ap, name, iconKey) }
+                                },
                                 onSaveApCredentials = { ap, ip, drv, useMain, user, pass ->
                                     scope.launch { repo.saveAndTestAccessPointCredentials(ap, ip, drv, useMain, user, pass) }
                                 },
@@ -662,8 +672,13 @@ private fun RouterControlRootScaffold(
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
                                 accessPoints = accessPoints,
+                                isDiscovering = isDiscoveringAps,
                                 readLiveSignal = { repo.readLiveWifiSignalDbm() },
-                                onDiscoverAps = { scope.launch { repo.discoverAccessPoints() } },
+                                onEnsureFreshAps = { scope.launch(Dispatchers.IO) { repo.ensureAccessPointsVerified() } },
+                                onDiscoverAps = { scope.launch(Dispatchers.IO) { repo.discoverAccessPoints() } },
+                                onUpdateApAppearance = { ap, name, iconKey ->
+                                    scope.launch { repo.updateAccessPointAppearance(ap, name, iconKey) }
+                                },
                                 onSaveApCredentials = { ap, ip, drv, useMain, user, pass ->
                                     scope.launch { repo.saveAndTestAccessPointCredentials(ap, ip, drv, useMain, user, pass) }
                                 },

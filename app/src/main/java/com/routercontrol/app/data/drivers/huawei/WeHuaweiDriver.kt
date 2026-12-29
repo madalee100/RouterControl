@@ -72,6 +72,7 @@ class WeHuaweiDriver(
         .build()
     private var csrfParam: String = ""
     private var csrfToken: String = ""
+    private val ontFirmwareByBaseUrl = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     @Volatile
     private var isOntFirmware: Boolean? = null
 
@@ -79,7 +80,16 @@ class WeHuaweiDriver(
     private var lastGuestSsidIndex: Int? = null
 
     val isHuaweiOntDetected: Boolean
-        get() = isOntFirmware == true
+        get() = isOntFirmware == true || ontFirmwareByBaseUrl.values.any { it }
+
+    private fun resolveIsOnt(base: String): Boolean {
+        val key = base.trim().trimEnd('/').lowercase()
+        ontFirmwareByBaseUrl[key]?.let { return it }
+        val detected = probeOntEndpoint(base)
+        ontFirmwareByBaseUrl[key] = detected
+        if (isOntFirmware == null) isOntFirmware = detected
+        return detected
+    }
 
     override val type: RouterDriverType = RouterDriverType.WE_HUAWEI
 
@@ -101,10 +111,12 @@ class WeHuaweiDriver(
 
     override suspend fun probe(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
         val base = baseUrl.trimEnd('/')
+        val key = base.lowercase()
 
         // 1. Definitive Huawei GPON ONT check (HG8145V5 / EG8145V5 / HG8245H)
         if (probeOntEndpoint(base)) {
-            isOntFirmware = true
+            ontFirmwareByBaseUrl[key] = true
+            if (isOntFirmware == null) isOntFirmware = true
             return@withContext true
         }
 
@@ -118,7 +130,8 @@ class WeHuaweiDriver(
                 if (body.contains("getrandcount.asp") || body.contains("login.cgi") ||
                     body.contains("hg8145") || body.contains("eg8145") || body.contains("echolife")
                 ) {
-                    isOntFirmware = true
+                    ontFirmwareByBaseUrl[key] = true
+                    if (isOntFirmware == null) isOntFirmware = true
                     return@use true
                 }
                 body.contains("huawei") || body.contains("hg630") || body.contains("hg633") ||
@@ -135,7 +148,7 @@ class WeHuaweiDriver(
             client.newCall(Request.Builder().url("$base/api/system/deviceinfo").build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty().lowercase()
                 val ok = resp.isSuccessful && (body.contains("devicename") || body.contains("while(1)") || body.contains("softwareversion"))
-                if (ok) isOntFirmware = false
+                if (ok) ontFirmwareByBaseUrl[key] = false
                 ok
             }
         }.getOrDefault(false) || runCatching {
@@ -148,14 +161,16 @@ class WeHuaweiDriver(
 
     override suspend fun login(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
+            isOntFirmware = true
             loginOnt(credentials)
         } else {
             val vdslRes = loginVdslJson(credentials)
             if (vdslRes.success) return@withContext vdslRes
             // Fallback to ONT login in case the user manually selected WE_HUAWEI on an HG8145V5
             if (probeOntEndpoint(base)) {
+                ontFirmwareByBaseUrl[base.lowercase()] = true
                 isOntFirmware = true
                 return@withContext loginOnt(credentials)
             }
@@ -165,7 +180,7 @@ class WeHuaweiDriver(
 
     override suspend fun getConnectedDevices(credentials: RouterCredentials): List<ClientDevice> = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
 
         if (useOnt) {
             var ontDevices = fetchOntDevices(base)
@@ -208,7 +223,7 @@ class WeHuaweiDriver(
         block: Boolean
     ): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
             return@withContext setOntMacFilter(credentials, mac, block)
         }
@@ -354,7 +369,7 @@ class WeHuaweiDriver(
 
     override suspend fun reboot(credentials: RouterCredentials): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
             return@withContext rebootOnt(credentials)
         }
@@ -406,7 +421,7 @@ class WeHuaweiDriver(
         val base = credentials.baseUrl.trimEnd('/')
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
         val ping = lanScanner.measureTcpLatencyMs(hostIp, 80, 500).coerceAtLeast(1)
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
 
         var rxBytes = 0L
         var txBytes = 0L
@@ -488,7 +503,7 @@ class WeHuaweiDriver(
 
     override suspend fun getRouterConfig(credentials: RouterCredentials): RouterConfigSnapshot = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
             return@withContext fetchOntRouterConfig(base)
         }
@@ -556,7 +571,7 @@ class WeHuaweiDriver(
         maxSpeedMbps: Int
     ): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
             return@withContext setOntGuestWifi(credentials, enabled, ssid, password, clientIsolation)
         }
@@ -650,7 +665,7 @@ class WeHuaweiDriver(
     override suspend fun getGuestWifiStatus(credentials: RouterCredentials): GuestWifiRouterStatus? =
         withContext(Dispatchers.IO) {
             val base = credentials.baseUrl.trimEnd('/')
-            val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+            val useOnt = resolveIsOnt(base)
             if (!useOnt) return@withContext null
             runCatching {
                 var wlanHtml = ""
@@ -1276,7 +1291,7 @@ class WeHuaweiDriver(
         secondaryDns: String
     ): DriverActionResult = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
-        val useOnt = isOntFirmware ?: probeOntEndpoint(base).also { isOntFirmware = it }
+        val useOnt = resolveIsOnt(base)
         if (useOnt) {
             return@withContext setOntDnsServers(credentials, primaryDns, secondaryDns)
         }

@@ -251,7 +251,7 @@ class AlexaLocalHueBridge(
                 list.add(
                     VirtualSmartSwitch(
                         id = (nextId++).toString(),
-                        friendlyName = "Restart ${ap.name}",
+                        friendlyName = "Restart ${ap.displayLabel}",
                         isOn = false,
                         actionType = "REBOOT_AP",
                         targetId = ap.bssid
@@ -260,7 +260,7 @@ class AlexaLocalHueBridge(
                 list.add(
                     VirtualSmartSwitch(
                         id = (nextId++).toString(),
-                        friendlyName = "${ap.name} Wi-Fi",
+                        friendlyName = "${ap.displayLabel} Wi-Fi",
                         isOn = ap.isOnline,
                         actionType = "TOGGLE_AP_WIFI",
                         targetId = ap.bssid

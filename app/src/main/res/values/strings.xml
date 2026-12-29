@@ -889,4 +889,31 @@
     <string name="reboot_game_mode_play">Playing</string>
     <string name="reboot_game_tap_hint">Tap anywhere to jump &amp; collect coins!</string>
     <string name="reboot_game_victory">Wi-Fi is back! Great run!</string>
+
+    <!-- Access Point Rename & Custom Icon -->
+    <string name="ap_scanning_btn">Scanning…</string>
+    <string name="ap_edit_action">Edit</string>
+    <string name="ap_edit_title">Edit Access Point</string>
+    <string name="ap_name_label">Access Point name</string>
+    <string name="ap_name_placeholder">e.g. Master Bedroom AP, Living Room</string>
+    <string name="ap_icon_picker_title">Choose Access Point icon</string>
+    <string name="ap_icon_tap_hint">Tap an icon to change it, or tap Edit to rename</string>
+    <string name="ap_icon_auto">Default</string>
+    <string name="ap_icon_wifi">Wi-Fi</string>
+    <string name="ap_icon_router">Router</string>
+    <string name="ap_icon_repeater">Repeater</string>
+    <string name="ap_icon_mesh">Mesh Hub</string>
+    <string name="ap_icon_home">Home</string>
+    <string name="ap_icon_bedroom">Bedroom</string>
+    <string name="ap_icon_living">Living Room</string>
+    <string name="ap_icon_office">Office</string>
+    <string name="ap_icon_gaming">Gaming</string>
+    <string name="ap_icon_kitchen">Kitchen</string>
+    <string name="ap_icon_dining">Dining</string>
+    <string name="ap_icon_balcony">Balcony</string>
+    <string name="ap_icon_garage">Garage</string>
+    <string name="ap_icon_entrance">Entrance</string>
+    <string name="ap_icon_hallway">Hallway</string>
+    <string name="ap_icon_server">Server</string>
+    <string name="ap_icon_outdoor">Outdoor</string>
 </resources>

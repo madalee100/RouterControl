@@ -17,19 +17,37 @@ import com.routercontrol.app.domain.model.DeviceCategory
 object DeviceDeduplicator {
 
     private val GENERIC_DISPLAY_NAMES = setOf(
-        "iphone", "ipad", "apple iphone / ipad", "android", "windows pc",
-        "network printer", "wi-fi device", "ethernet device", "smart tv",
-        "samsung smart tv", "google cast device", "unknown device",
-        "unknown vendor", "this phone", "pc", "laptop", "tv", "receiver",
-        "router", "esp", "espressif", "tuya"
+        "iphone", "ipad", "apple iphone / ipad", "apple", "macbook", "imac",
+        "android", "windows pc", "desktop", "pc", "laptop",
+        "network printer", "printer", "wi-fi device", "ethernet device",
+        "smart tv", "samsung smart tv", "lg webos smart tv", "lg tv", "tv",
+        "google cast device", "google cast / smart tv", "roku player", "chromecast",
+        "sony playstation", "playstation", "xbox", "ip camera", "camera",
+        "unknown device", "unknown vendor", "private mac", "this phone",
+        "receiver", "router", "access point", "repeater", "extender",
+        "esp", "espressif", "tuya", "samsung", "galaxy", "huawei", "honor",
+        "xiaomi", "redmi", "poco", "oppo", "vivo", "realme", "oneplus",
+        "pixel", "infinix", "tecno", "nokia", "motorola", "lenovo", "dell",
+        "hp", "asus", "acer", "tp-link", "tplink", "mercusys", "zte"
     )
 
     private val GENERIC_VENDORS = setOf(
-        "", "unknown", "unknown vendor", "wi-fi device", "ethernet device"
+        "", "unknown", "unknown vendor", "wi-fi device", "ethernet device", "private mac"
     )
 
     private val GENERIC_BANDS = setOf(
         "", "wi-fi", "lan / wi-fi", "2.4 / 5 ghz"
+    )
+
+    private const val SYNTHETIC_IP_FALLBACK_MAX_AGE_MS = 6L * 60L * 60L * 1000L // 6 hours
+    private const val STALE_UNTRUSTED_CACHE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L // 7 days
+    private const val STALE_RANDOM_MAC_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L // 24 hours
+
+    data class DeviceReconcileResult(
+        val mergedDevices: List<ClientDevice>,
+        val recognizedKnownMacs: Set<String>,
+        val obsoleteMacsToDelete: Set<String>,
+        val staleIpsToClear: Map<String, String>
     )
 
     fun normalizeMac(raw: String): String =
@@ -83,10 +101,12 @@ object DeviceDeduplicator {
     /**
      * Filters passive LAN-sweep discoveries against authoritative router/AP device tables.
      *
-     * When the main router or an AP returned real hardware MACs, synthetic-MAC (`02:A1:...`)
-     * LAN-sweep entries for IPs not reported as Online by the router are dropped so phantom
-     * or disconnected IPs never appear as "MAC: Hidden by Android" / "New" devices.
-     * Matching Online IPs are kept solely to enrich hostnames/vendors during deduplication.
+     * When the main router or an AP returned real hardware MACs:
+     * - Synthetic-MAC (`02:A1:...`) LAN-sweep entries for IPs not reported as Online by the router
+     *   are dropped so phantom/disconnected IPs never appear as "MAC: Hidden by Android" ghosts.
+     * - Non-synthetic LAN-sweep entries claiming an IP already owned by an Online router device
+     *   with a DIFFERENT hardware MAC (stale kernel ARP entry) are dropped so old cached MACs
+     *   never stack on top of live router devices.
      */
     fun filterLanSweepAgainstRouter(
         routerDevices: List<ClientDevice>,
@@ -96,10 +116,13 @@ object DeviceDeduplicator {
         val hasAuthoritativeRouter = routerDevices.any { !OfflineLanScanner.isSyntheticMac(it.mac) }
         if (!hasAuthoritativeRouter) return lanSweepDevices
 
-        val onlineRouterIps = routerDevices
-            .filter { it.isOnline && isValidIp(it.ip) }
-            .map { it.ip.trim() }
-            .toSet()
+        val onlineRouterByIp = LinkedHashMap<String, ClientDevice>()
+        routerDevices
+            .filter { it.isOnline && isValidIp(it.ip) && !OfflineLanScanner.isSyntheticMac(it.mac) }
+            .forEach { dev ->
+                onlineRouterByIp.putIfAbsent(dev.ip.trim(), dev.copy(mac = normalizeMac(dev.mac)))
+            }
+        val onlineRouterIps = onlineRouterByIp.keys
         val offlineRouterIps = routerDevices
             .filter { !it.isOnline && isValidIp(it.ip) }
             .map { it.ip.trim() }
@@ -115,7 +138,13 @@ object DeviceDeduplicator {
             if (OfflineLanScanner.isSyntheticMac(normMac)) {
                 ip in onlineRouterIps
             } else {
-                normMac !in offlineRouterMacs && ip !in offlineRouterIps
+                if (normMac in offlineRouterMacs || ip in offlineRouterIps) return@filter false
+                val activeOwner = onlineRouterByIp[ip]
+                if (activeOwner != null && activeOwner.mac != normMac && !isMacProxyMatch(dev, activeOwner)) {
+                    // Router authoritatively owns this IP with a different MAC — drop stale ARP ghost
+                    return@filter false
+                }
+                true
             }
         }
     }
@@ -369,6 +398,213 @@ object DeviceDeduplicator {
         secondary.trim().lowercase() !in GENERIC_VENDORS -> secondary
         else -> primary.ifBlank { secondary }
     }
+
+    /**
+     * Reconciles live [fetchedDevices] against persisted Room [knownDevices] without letting
+     * stale cached entries stamp wrong names onto new devices or accumulate old ghosts on top of
+     * fresh router scans.
+     *
+     * Key guarantees:
+     * - Lookup indices ALWAYS prefer the NEWEST cached entry (`sortedBy { lastSeenMillis }` before
+     *   `associateBy`), never the oldest.
+     * - IP fallback never matches two devices with conflicting hostnames or vendors, and never
+     *   migrates stale (>6h) synthetic records onto newly leased DHCP IPs.
+     * - Live hostnames from the router/LAN always take precedence over stale cached hostnames.
+     * - Stale IPs on offline cached devices and expired un-customized cache rows are marked for
+     *   cleanup so Room stays accurate over time.
+     */
+    fun reconcileWithKnownDevices(
+        fetchedDevices: List<ClientDevice>,
+        knownDevices: List<ClientDevice>,
+        hasAuthoritativeRouterDevices: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+        pruneUncustomizedOffline: Boolean = false
+    ): DeviceReconcileResult {
+        val normalizedKnown = knownDevices
+            .map { it.copy(mac = normalizeMac(it.mac), ip = it.ip.trim()) }
+            .sortedBy { it.lastSeenMillis } // Ascending so associateBy keeps the NEWEST entry per key
+
+        val knownByMac = normalizedKnown.associateBy { it.mac }
+        val knownByMacSuffix = normalizedKnown
+            .mapNotNull { dev ->
+                val suf = macSuffix(dev.mac)
+                if (suf.isBlank()) null else suf to dev
+            }
+            .associate { it.first to it.second }
+        val knownByIp = normalizedKnown
+            .filter { isValidIp(it.ip) }
+            .associateBy { it.ip }
+        val knownBySpecificHostname = normalizedKnown
+            .filter { isSpecificHostname(it.hostname) }
+            .associateBy { it.hostname.trim().lowercase() }
+
+        val obsoleteMacs = mutableSetOf<String>()
+        val recognizedKnownMacs = knownByMac.keys.toMutableSet()
+        val dedupedFetched = deduplicate(fetchedDevices)
+        val activeRealMacsInScan = dedupedFetched
+            .filter { it.isOnline && !OfflineLanScanner.isSyntheticMac(it.mac) }
+            .map { normalizeMac(it.mac) }
+            .toSet()
+
+        val mergedFetched = dedupedFetched.map { d ->
+            val normMac = normalizeMac(d.mac)
+            val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
+            val exactMacMatch = knownByMac[normMac]
+
+            // Repeater / AP WDS MAC-proxy match (identical last 3 MAC bytes when previous MAC isn't also online)
+            val macSuffixMatch = if (exactMacMatch == null && !isSynthetic) {
+                val suf = macSuffix(normMac)
+                knownByMacSuffix[suf]?.takeIf { saved ->
+                    saved.mac !in activeRealMacsInScan && isMacProxyMatch(d, saved)
+                }
+            } else {
+                null
+            }
+
+            // Guarded same-IP fallback: NEVER cross-contaminate two different devices sharing a recycled DHCP IP
+            val ipFallback = if (exactMacMatch == null && macSuffixMatch == null && isValidIp(d.ip)) {
+                knownByIp[d.ip.trim()]?.takeIf { saved ->
+                    if (hasConflictingIdentityForCache(d, saved)) return@takeIf false
+                    val savedSynthetic = OfflineLanScanner.isSyntheticMac(saved.mac)
+                    val isRecent = saved.lastSeenMillis <= 0L || (nowMillis - saved.lastSeenMillis) <= SYNTHETIC_IP_FALLBACK_MAX_AGE_MS
+                    when {
+                        isSynthetic && !savedSynthetic ->
+                            saved.mac !in activeRealMacsInScan && isRecent
+                        !isSynthetic && savedSynthetic ->
+                            isRecent && hasUserCustomization(saved)
+                        !isSynthetic && !savedSynthetic ->
+                            saved.mac !in activeRealMacsInScan && sharesRoamingIdentity(d, saved)
+                        else -> false
+                    }
+                }
+            } else {
+                null
+            }
+
+            // Specific-hostname match (catches phones roaming Router SSID <-> AP SSID with a Private/Randomized MAC)
+            val hostFallback = if (exactMacMatch == null && macSuffixMatch == null && ipFallback == null &&
+                isSpecificHostname(d.hostname)
+            ) {
+                knownBySpecificHostname[d.hostname.trim().lowercase()]?.takeIf { saved ->
+                    if (hasConflictingVendorForCache(d, saved)) return@takeIf false
+                    val savedSynthetic = OfflineLanScanner.isSyntheticMac(saved.mac)
+                    isSynthetic || savedSynthetic ||
+                        (saved.mac !in activeRealMacsInScan && (
+                            isRandomizedMac(normMac) ||
+                                isRandomizedMac(saved.mac) ||
+                                !d.connectedApBssid.isNullOrBlank()
+                            ))
+                }
+            } else {
+                null
+            }
+
+            val saved = exactMacMatch ?: macSuffixMatch ?: ipFallback ?: hostFallback
+            if (saved != null) {
+                val savedNorm = saved.mac
+                // NEVER overwrite a real hardware MAC in Room with a synthetic LAN-scanner MAC!
+                val effectiveMac = if (isSynthetic && !OfflineLanScanner.isSyntheticMac(savedNorm)) {
+                    savedNorm
+                } else {
+                    normMac
+                }
+                if (!savedNorm.equals(effectiveMac, ignoreCase = true) && savedNorm !in activeRealMacsInScan) {
+                    obsoleteMacs += savedNorm
+                }
+                recognizedKnownMacs += effectiveMac
+
+                val mergedCustomName = saved.customName.ifBlank { d.customName }
+                val mergedCategory = when {
+                    d.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                    saved.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
+                    ClientDevice.matchesConsoleName(mergedCustomName) -> DeviceCategory.CONSOLE
+                    else -> if (d.category != DeviceCategory.UNKNOWN) d.category else saved.category
+                }
+                // Always prefer fresh live hostname; only fall back to cached hostname on exact MAC or confirmed proxy roam
+                val mergedHostname = when {
+                    LanNameResolver.isMeaningfulHostname(d.hostname) -> d.hostname
+                    exactMacMatch != null || macSuffixMatch != null -> saved.hostname
+                    else -> d.hostname
+                }
+                val mergedVendor = when {
+                    d.vendor.trim().lowercase() !in GENERIC_VENDORS -> d.vendor
+                    exactMacMatch != null && saved.vendor.trim().lowercase() !in GENERIC_VENDORS -> saved.vendor
+                    else -> d.vendor
+                }
+
+                d.copy(
+                    mac = effectiveMac,
+                    hostname = mergedHostname,
+                    customName = mergedCustomName,
+                    vendor = mergedVendor,
+                    category = mergedCategory,
+                    isTrusted = saved.isTrusted || d.isTrusted,
+                    isBlocked = saved.isBlocked || d.isBlocked,
+                    parentalGroup = saved.parentalGroup ?: d.parentalGroup,
+                    blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null,
+                    customIcon = saved.customIcon ?: d.customIcon
+                )
+            } else {
+                d.copy(mac = normMac)
+            }
+        }
+
+        // Keep any currently-paused devices visible even if the router omitted them from its active client table
+        val mergedMacsSet = mergedFetched.map { normalizeMac(it.mac) }.toSet()
+        val missingBlockedDevices = normalizedKnown
+            .filter { dev ->
+                dev.isBlocked && dev.mac !in mergedMacsSet && dev.mac !in obsoleteMacs
+            }
+            .map { it.copy(isOnline = false, isBlocked = true) }
+
+        val mergedDevices = deduplicate(mergedFetched + missingBlockedDevices)
+        val finalMacsSet = mergedDevices.map { normalizeMac(it.mac) }.toSet()
+
+        if (hasAuthoritativeRouterDevices) {
+            normalizedKnown.forEach { old ->
+                if (!old.isBlocked && OfflineLanScanner.isSyntheticMac(old.mac)) {
+                    obsoleteMacs += old.mac
+                } else if (old.mac !in finalMacsSet && !hasUserCustomization(old) && !old.isBlocked) {
+                    val ageMs = if (old.lastSeenMillis > 0L) (nowMillis - old.lastSeenMillis) else Long.MAX_VALUE
+                    val expiredRandomMac = isRandomizedMac(old.mac) && ageMs > STALE_RANDOM_MAC_CACHE_MAX_AGE_MS
+                    val expiredUntrusted = ageMs > STALE_UNTRUSTED_CACHE_MAX_AGE_MS
+                    if (pruneUncustomizedOffline || expiredRandomMac || expiredUntrusted) {
+                        obsoleteMacs += old.mac
+                    }
+                }
+            }
+        }
+
+        val staleIpsToClear = LinkedHashMap<String, String>()
+        mergedDevices
+            .filter { it.isOnline && isValidIp(it.ip) && !OfflineLanScanner.isSyntheticMac(it.mac) }
+            .forEach { dev ->
+                staleIpsToClear[dev.ip.trim()] = normalizeMac(dev.mac)
+            }
+
+        return DeviceReconcileResult(
+            mergedDevices = mergedDevices,
+            recognizedKnownMacs = recognizedKnownMacs,
+            obsoleteMacsToDelete = obsoleteMacs,
+            staleIpsToClear = staleIpsToClear
+        )
+    }
+
+    private fun hasUserCustomization(d: ClientDevice): Boolean =
+        d.customName.isNotBlank() ||
+            !d.customIcon.isNullOrBlank() ||
+            !d.parentalGroup.isNullOrBlank() ||
+            d.isTrusted
+
+    private fun hasConflictingVendorForCache(a: ClientDevice, b: ClientDevice): Boolean {
+        val vA = a.vendor.trim().lowercase()
+        val vB = b.vendor.trim().lowercase()
+        if (vA in GENERIC_VENDORS || vB in GENERIC_VENDORS) return false
+        return vA != vB && !vA.contains(vB) && !vB.contains(vA)
+    }
+
+    private fun hasConflictingIdentityForCache(a: ClientDevice, b: ClientDevice): Boolean =
+        hasConflictingSpecificIdentity(a, b) || hasConflictingVendorForCache(a, b)
 
     private fun pickBestBand(primary: String, secondary: String): String = when {
         primary.contains("guest", ignoreCase = true) && primary.count { it == '•' } >= secondary.count { it == '•' } -> primary

@@ -28,7 +28,7 @@ import com.routercontrol.app.data.local.entity.TimelineEventEntity
         ScheduleEntity::class,
         TimelineEventEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class RouterControlDatabase : RoomDatabase() {
@@ -54,6 +54,13 @@ abstract class RouterControlDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE access_points ADD COLUMN customName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE access_points ADD COLUMN customIcon TEXT")
+            }
+        }
+
         fun getInstance(context: Context): RouterControlDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -61,7 +68,7 @@ abstract class RouterControlDatabase : RoomDatabase() {
                     RouterControlDatabase::class.java,
                     "router_control_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

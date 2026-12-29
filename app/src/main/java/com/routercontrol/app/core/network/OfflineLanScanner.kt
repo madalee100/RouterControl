@@ -298,9 +298,10 @@ class OfflineLanScanner {
                             val state = parts.lastOrNull()?.uppercase().orEmpty()
                             if (state == "FAILED" || state == "INCOMPLETE") return@forEach
                             if (mac != "00:00:00:00:00:00" && mac.length == 17) {
-                                map[ip] = mac
-                                // Only actively REACHABLE entries are live; DELAY/PROBE/STALE must pass live probe
+                                // Only actively REACHABLE entries are live; DELAY/PROBE/STALE can belong
+                                // to a previously disconnected device whose DHCP IP was reassigned.
                                 if (state == "REACHABLE") {
+                                    map[ip] = mac
                                     reachable += ip
                                 }
                             }

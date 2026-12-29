@@ -42,7 +42,9 @@ data class AccessPointEntity(
     val encryptedUsername: String,
     val encryptedPassword: String,
     val isAuthenticated: Boolean,
-    val isOnline: Boolean
+    val isOnline: Boolean,
+    val customName: String = "",
+    val customIcon: String? = null
 )
 
 @Entity(tableName = "known_devices")

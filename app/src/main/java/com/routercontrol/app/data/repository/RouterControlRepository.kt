@@ -56,6 +56,7 @@ import com.routercontrol.app.domain.audit.RouterAuditorEngine
 import com.routercontrol.app.domain.backup.EncryptedBackupManager
 import com.routercontrol.app.domain.backup.RouterBackupPayload
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
+import com.routercontrol.app.domain.mesh.AccessPointSanitizer
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.AppThemeMode
@@ -164,6 +165,13 @@ class RouterControlRepository(
 
     private val _accessPoints = MutableStateFlow<List<AccessPointNode>>(emptyList())
     val accessPoints: StateFlow<List<AccessPointNode>> = _accessPoints.asStateFlow()
+
+    private val _isDiscoveringAps = MutableStateFlow(false)
+    val isDiscoveringAps: StateFlow<Boolean> = _isDiscoveringAps.asStateFlow()
+
+    private val apDiscoveryMutex = Mutex()
+    @Volatile
+    private var lastVerifiedApSubnet: String? = null
 
     private val _bandwidth = MutableStateFlow(BandwidthSnapshot())
     val bandwidth: StateFlow<BandwidthSnapshot> = _bandwidth.asStateFlow()
@@ -415,12 +423,19 @@ class RouterControlRepository(
             )
         }
 
-        val savedAps = db.accessPointDao().getAll()
-        if (savedAps.isNotEmpty()) {
-            _accessPoints.value = savedAps.map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
-        } else {
-            discoverAccessPoints()
+        val gwInit = gatewayDiscovery.discover()
+        val savedApsRaw = db.accessPointDao().getAll().map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
+        val sanitizedAps = AccessPointSanitizer.sanitizeCachedAccessPoints(
+            saved = savedApsRaw,
+            subnetPrefix = if (gwInit.isOnWifi) gwInit.subnetPrefix else "",
+            gatewayIp = _activeProfile.value.gatewayIp.ifBlank { gwInit.gatewayIp }
+        )
+        if (gwInit.isOnWifi && sanitizedAps.size < savedApsRaw.size) {
+            val keepIds = sanitizedAps.mapNotNull { it.id.takeIf { id -> id > 0L } }
+            if (keepIds.isEmpty()) db.accessPointDao().deleteAll()
+            else db.accessPointDao().deleteNotInIds(keepIds)
         }
+        _accessPoints.value = sanitizedAps
 
         loadSmartHomePrefs(prefs)
         refreshEffectiveSmartHomeCapabilities()
@@ -435,15 +450,27 @@ class RouterControlRepository(
         }
         // Strictly starts SmartHomeRelayService ONLY on dedicated HOME_RELAY_HUB devices (never on Primary Phone)
         startRelayHubServiceIfDedicatedHub()
+        // Refresh router devices FIRST so LAN AP discovery has the router's authoritative device table
         refreshAll()
+        if (gwInit.isOnWifi) {
+            runCatching { discoverAccessPoints() }
+        }
         runFullAudit()
+    }
+
+    suspend fun ensureAccessPointsVerified() {
+        val gw = gatewayDiscovery.discover()
+        if (!gw.isOnWifi || gw.subnetPrefix.isBlank()) return
+        if (lastVerifiedApSubnet != gw.subnetPrefix) {
+            runCatching { discoverAccessPoints() }
+        }
     }
 
     suspend fun scanDevicesUnified() {
         if (_isScanningDevices.value) return
         _isScanningDevices.value = true
         try {
-            refreshAll(includeLanSweep = true)
+            refreshAllInternal(includeLanSweep = true, pruneUncustomizedOffline = true)
             val total = _devices.value.size
             val online = _devices.value.count { it.isOnline && !it.isBlocked }
             val isAr = Locale.getDefault().language.startsWith("ar")
@@ -494,7 +521,15 @@ class RouterControlRepository(
                     apDriver.login(apCreds)
                     apDriver.getConnectedDevices(apCreds)
                 }.getOrDefault(emptyList())
-                    .filter { it.ip != gatewayIp && it.ip != profile.gatewayIp && it.ip != ap.ipAddress }
+                    // Only accept real hardware MACs reported natively by the AP API.
+                    // Never allow an AP driver's fallback LAN subnet scan (synthetic 02:A1: MACs)
+                    // to bypass filterLanSweepAgainstRouter or stack duplicate ghosts on top of router devices!
+                    .filter {
+                        !OfflineLanScanner.isSyntheticMac(it.mac) &&
+                            it.ip != gatewayIp &&
+                            it.ip != profile.gatewayIp &&
+                            it.ip != ap.ipAddress
+                    }
                     .map { dev ->
                         dev.copy(
                             connectedApBssid = ap.bssid.uppercase(),
@@ -512,10 +547,10 @@ class RouterControlRepository(
         val countsByBssid = perApResults.associate { (bssid, list) ->
             bssid.uppercase() to list.count { it.isOnline }
         }
-        if (countsByBssid.values.any { it > 0 }) {
+        if (countsByBssid.isNotEmpty()) {
             _accessPoints.value = _accessPoints.value.map { ap ->
                 val liveCount = countsByBssid[ap.bssid.uppercase()]
-                if (liveCount != null && liveCount > 0) ap.copy(connectedClientsCount = liveCount) else ap
+                if (liveCount != null) ap.copy(connectedClientsCount = liveCount) else ap
             }
         }
         perApResults.flatMap { it.second }
@@ -535,13 +570,16 @@ class RouterControlRepository(
         val startedScanHere = !_isScanningDevices.value
         if (startedScanHere) _isScanningDevices.value = true
         try {
-            refreshAllInternal(includeLanSweep)
+            refreshAllInternal(includeLanSweep = includeLanSweep, pruneUncustomizedOffline = false)
         } finally {
             if (startedScanHere) _isScanningDevices.value = false
         }
     }
 
-    private suspend fun refreshAllInternal(includeLanSweep: Boolean) {
+    private suspend fun refreshAllInternal(
+        includeLanSweep: Boolean,
+        pruneUncustomizedOffline: Boolean = false
+    ) {
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val gw = gatewayDiscovery.discover()
         val creds = buildCredentials(profile, gw.ssid, gw.isOnWifi)
@@ -593,133 +631,23 @@ class RouterControlRepository(
         // Ensure any expired timed pauses are reconnected right away
         runCatching { checkAndResumeExpiredPauses() }
 
-        val knownList = db.deviceDao().getAll()
-        val knownByMac = knownList.associateBy { DeviceDeduplicator.normalizeMac(it.mac) }
-        val knownByMacSuffix = knownList
-            .mapNotNull { entity ->
-                val suf = DeviceDeduplicator.macSuffix(entity.mac)
-                if (suf.isBlank()) null else suf to entity
-            }
-            .sortedByDescending { it.second.lastSeenMillis }
-            .associate { it.first to it.second }
-        val knownByIp = knownList
-            .filter { DeviceDeduplicator.isValidIp(it.ip) }
-            .sortedByDescending { it.lastSeenMillis }
-            .associateBy { it.ip }
-        val knownBySpecificHostname = knownList
-            .filter { DeviceDeduplicator.isSpecificHostname(it.hostname) }
-            .sortedByDescending { it.lastSeenMillis }
-            .associateBy { it.hostname.trim().lowercase() }
+        val knownDomain = db.deviceDao().getAll().map { it.toDomain() }
+        val reconciled = DeviceDeduplicator.reconcileWithKnownDevices(
+            fetchedDevices = fetchedDevices,
+            knownDevices = knownDomain,
+            hasAuthoritativeRouterDevices = hasAuthoritativeRouterDevices,
+            nowMillis = System.currentTimeMillis(),
+            pruneUncustomizedOffline = pruneUncustomizedOffline
+        )
+        val mergedDevices = reconciled.mergedDevices
+        val recognizedKnownMacs = reconciled.recognizedKnownMacs
 
-        val obsoleteMacs = mutableSetOf<String>()
-        val recognizedKnownMacs = knownByMac.keys.toMutableSet()
-        val dedupedFetched = DeviceDeduplicator.deduplicate(fetchedDevices)
-        val activeRealMacsInScan = dedupedFetched
-            .filter { it.isOnline && !OfflineLanScanner.isSyntheticMac(it.mac) }
-            .map { DeviceDeduplicator.normalizeMac(it.mac) }
-            .toSet()
-
-        val mergedFetched = dedupedFetched.map { d ->
-            val normMac = DeviceDeduplicator.normalizeMac(d.mac)
-            val isSynthetic = OfflineLanScanner.isSyntheticMac(normMac)
-            val exactMacMatch = knownByMac[normMac]
-
-            // Repeater / AP WDS MAC-proxy match (identical last 3 MAC bytes when previous MAC isn't also online)
-            val macSuffixMatch = if (exactMacMatch == null && !isSynthetic) {
-                val suf = DeviceDeduplicator.macSuffix(normMac)
-                knownByMacSuffix[suf]?.takeIf { saved ->
-                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
-                    savedNorm !in activeRealMacsInScan &&
-                        DeviceDeduplicator.isMacProxyMatch(d, saved.toDomain())
-                }
-            } else {
-                null
-            }
-
-            // Same-IP match (when either side is synthetic, or when a roaming device kept its DHCP IP)
-            val ipFallback = if (exactMacMatch == null && macSuffixMatch == null) {
-                knownByIp[d.ip]?.takeIf { saved ->
-                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
-                    isSynthetic || OfflineLanScanner.isSyntheticMac(savedNorm) ||
-                        (savedNorm !in activeRealMacsInScan &&
-                            DeviceDeduplicator.sharesRoamingIdentity(d, saved.toDomain()))
-                }
-            } else {
-                null
-            }
-
-            // Specific-hostname match (catches phones roaming Router SSID <-> AP SSID with a Private/Randomized MAC)
-            val hostFallback = if (exactMacMatch == null && macSuffixMatch == null && ipFallback == null &&
-                DeviceDeduplicator.isSpecificHostname(d.hostname)
-            ) {
-                knownBySpecificHostname[d.hostname.trim().lowercase()]?.takeIf { saved ->
-                    val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
-                    isSynthetic || OfflineLanScanner.isSyntheticMac(savedNorm) ||
-                        (savedNorm !in activeRealMacsInScan && (
-                            DeviceDeduplicator.isRandomizedMac(normMac) ||
-                                DeviceDeduplicator.isRandomizedMac(savedNorm) ||
-                                !d.connectedApBssid.isNullOrBlank()
-                            ))
-                }
-            } else {
-                null
-            }
-
-            val saved = exactMacMatch ?: macSuffixMatch ?: ipFallback ?: hostFallback
-            if (saved != null) {
-                val savedNorm = DeviceDeduplicator.normalizeMac(saved.mac)
-                // NEVER overwrite a real hardware MAC in Room with a synthetic LAN-scanner MAC!
-                val effectiveMac = if (isSynthetic && !OfflineLanScanner.isSyntheticMac(savedNorm)) {
-                    savedNorm
-                } else {
-                    normMac
-                }
-                if (!savedNorm.equals(effectiveMac, ignoreCase = true) && savedNorm !in activeRealMacsInScan) {
-                    obsoleteMacs += savedNorm
-                }
-                recognizedKnownMacs += effectiveMac
-
-                val mergedCustomName = saved.customName.ifBlank { d.customName }
-                val savedCategory = runCatching { DeviceCategory.valueOf(saved.category) }.getOrDefault(d.category)
-                val mergedCategory = when {
-                    d.category == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
-                    savedCategory == DeviceCategory.CONSOLE -> DeviceCategory.CONSOLE
-                    ClientDevice.matchesConsoleName(mergedCustomName) -> DeviceCategory.CONSOLE
-                    else -> if (d.category != DeviceCategory.UNKNOWN) d.category else savedCategory
-                }
-                d.copy(
-                    mac = effectiveMac,
-                    customName = mergedCustomName,
-                    category = mergedCategory,
-                    isTrusted = saved.isTrusted || d.isTrusted,
-                    isBlocked = saved.isBlocked || d.isBlocked,
-                    parentalGroup = saved.parentalGroup ?: d.parentalGroup,
-                    blockedUntilMillis = if (saved.isBlocked || d.isBlocked) saved.blockedUntilMillis else null,
-                    customIcon = saved.customIcon ?: d.customIcon
-                )
-            } else {
-                d.copy(mac = normMac)
-            }
+        if (reconciled.obsoleteMacsToDelete.isNotEmpty()) {
+            db.deviceDao().deleteByMacs(reconciled.obsoleteMacsToDelete.toList())
         }
-
-        // Keep any currently-paused devices visible even if the router omitted them from its active client table
-        val mergedMacsSet = mergedFetched.map { DeviceDeduplicator.normalizeMac(it.mac) }.toSet()
-        val missingBlockedDevices = knownList
-            .filter { entity ->
-                val norm = DeviceDeduplicator.normalizeMac(entity.mac)
-                entity.isBlocked && norm !in mergedMacsSet && norm !in obsoleteMacs
-            }
-            .map { it.toDomain().copy(isOnline = false, isBlocked = true) }
-
-        val mergedDevices = DeviceDeduplicator.deduplicate(mergedFetched + missingBlockedDevices)
-
-        if (hasAuthoritativeRouterDevices) {
-            knownList
-                .filter { !it.isBlocked && OfflineLanScanner.isSyntheticMac(it.mac) }
-                .forEach { obsoleteMacs += DeviceDeduplicator.normalizeMac(it.mac) }
-        }
-        if (obsoleteMacs.isNotEmpty()) {
-            db.deviceDao().deleteByMacs(obsoleteMacs.toList())
+        // Clear stale DHCP IPs from older offline cached rows so reassigned IPs never inherit old device names
+        reconciled.staleIpsToClear.forEach { (ip, activeMac) ->
+            db.deviceDao().clearIpForOtherMacs(ip, activeMac)
         }
 
         // Sync savedGroups dropdown list with any groups currently on devices
@@ -734,7 +662,7 @@ class RouterControlRepository(
 
         // Detect new unknown devices & new connections across the unified home network (Router + APs treated as one)
         val defaultNetworkLabel = gw.ssid.ifBlank { profile.wifiSsid }.ifBlank { profile.name }.ifBlank { "Wi-Fi" }
-        val apNameByBssid = _accessPoints.value.associate { it.bssid.uppercase() to it.name.ifBlank { it.ssid }.ifBlank { defaultNetworkLabel } }
+        val apNameByBssid = _accessPoints.value.associate { it.bssid.uppercase() to it.displayLabel.ifBlank { defaultNetworkLabel } }
         val currentOnlineMacs = mutableSetOf<String>()
         val notifiedThisCycle = mutableSetOf<String>()
 
@@ -1655,180 +1583,251 @@ class RouterControlRepository(
     // Multi-Access Point Discovery (LAN-Verified Only — Never Neighbors' Wi-Fi!)
     // =========================================================================
     suspend fun discoverAccessPoints(): List<AccessPointNode> = withContext(Dispatchers.IO) {
-        val profile = _activeProfile.value
-        val gw = gatewayDiscovery.discover()
-        val scanResults = gatewayDiscovery.getWifiScanResults()
-        val savedEntities = db.accessPointDao().getAll()
-        val savedByIp = savedEntities.associateBy { it.ipAddress.trim() }
-        val savedByBssid = savedEntities.associateBy { it.bssid.uppercase() }
+        apDiscoveryMutex.withLock {
+            _isDiscoveringAps.value = true
+            try {
+                val profile = _activeProfile.value
+                val gw = gatewayDiscovery.discover()
+                val savedDomain = db.accessPointDao().getAll().map { it.toDomain() }
 
-        // Build candidate LAN IPs STRICTLY on our own subnet (never neighboring Wi-Fi SSIDs!)
-        val lanDevicesByIp = _devices.value
-            .filter { it.ip.startsWith("${gw.subnetPrefix}.") && it.ip != gw.gatewayIp }
-            .associateBy { it.ip.trim() }
-
-        val candidateIps = LinkedHashSet<String>()
-        // 1) Common static AP IPs on our subnet (.2, .3, .4, .5, .10, .50, .100, .200, .250, .253, .254)
-        if (gw.isOnWifi) {
-            candidateIps += lanScanner.probeLikelyAccessPointIps(gw.subnetPrefix, gw.gatewayIp)
-        }
-        // 2) Known LAN devices from our router that look like APs/extenders/networking gear
-        lanDevicesByIp.values.forEach { dev ->
-            val looksLikeAp = dev.category == DeviceCategory.ACCESS_POINT ||
-                isLikelyNetworkingVendor(dev.vendor) ||
-                Regex("""(?i)\b(re\d{3}|tl-w[ar]\d+|archer|deco|mercusys|extender|repeater|ap\b|mikrotik|openwrt)\b""")
-                    .containsMatchIn("${dev.hostname} ${dev.customName}")
-            if (looksLikeAp) candidateIps += dev.ip.trim()
-        }
-        // 3) Previously user-saved AP IPs on our subnet (with saved credentials)
-        savedEntities.forEach { ent ->
-            val ip = ent.ipAddress.trim()
-            val hasCreds = ent.encryptedPassword.isNotBlank() || ent.useMainRouterCredentials
-            if (hasCreds && ip.startsWith("${gw.subnetPrefix}.") && ip != gw.gatewayIp) {
-                candidateIps += ip
-            }
-        }
-
-        val tpLinkDriver = driverRegistry.getDriver(RouterDriverType.TP_LINK) as? com.routercontrol.app.data.drivers.tplink.TpLinkDriver
-
-        val discovered = coroutineScope {
-            candidateIps.map { ip ->
-                async {
-                    val lanDev = lanDevicesByIp[ip]
-                    val existing = savedByIp[ip]
-                        ?: lanDev?.mac?.uppercase()?.let { savedByBssid[it] }
-                        ?: savedByBssid["AP:${ip.replace('.', ':')}"]
-                    val hasSavedCreds = existing != null &&
-                        (existing.encryptedPassword.isNotBlank() || existing.useMainRouterCredentials)
-
-                    val detected = driverRegistry.autoDetect(ip, preferredUseHttps = false)
-                    val isVerifiedAp = detected.driver.type != RouterDriverType.GENERIC
-                    val portReachable = isVerifiedAp || lanScanner.isPortOpen(ip, 80, 260) || lanScanner.isPortOpen(ip, 443, 260)
-
-                    // Only accept real verified APs on our LAN (or user-saved APs with credentials)
-                    if (!isVerifiedAp && !(hasSavedCreds && portReachable) && !(lanDev?.category == DeviceCategory.ACCESS_POINT && portReachable)) {
-                        return@async null
-                    }
-
-                    val resolvedDriver = when {
-                        isVerifiedAp -> detected.driver.type
-                        existing != null -> runCatching { RouterDriverType.valueOf(existing.driverType) }.getOrDefault(RouterDriverType.GENERIC)
-                        else -> guessDriverFromVendor(lanDev?.vendor.orEmpty())
-                    }
-
-                    val apUrl = "${if (detected.useHttps) "https" else "http"}://$ip"
-                    val probedModel = if (resolvedDriver == RouterDriverType.TP_LINK && tpLinkDriver != null) {
-                        tpLinkDriver.detectModelLabel(apUrl)
-                    } else null
-
-                    val canonicalBssid = lanDev?.mac?.uppercase()?.takeIf { it.isNotBlank() }
-                        ?: existing?.bssid?.uppercase()?.takeIf { it.isNotBlank() && !it.startsWith("AP:") }
-                        ?: "AP:${ip.replace('.', ':')}"
-
-                    // Strictly enrich signal/channel from Wi-Fi scan ONLY by REAL hardware 5-octet MAC prefix
-                    // (NEVER match by stale existing.ssid, which could belong to a neighbor's Wi-Fi!)
-                    val hasRealMac = !canonicalBssid.startsWith("AP:") && canonicalBssid.count { it == ':' } == 5
-                    val macPrefix5 = if (hasRealMac) canonicalBssid.split(":").take(5).joinToString(":") else ""
-                    val matchedScan = if (macPrefix5.length == 14) {
-                        scanResults.firstOrNull { sr ->
-                            sr.BSSID?.uppercase().orEmpty().startsWith(macPrefix5)
-                        }
-                    } else null
-
-                    val resolvedVendor = when {
-                        resolvedDriver == RouterDriverType.TP_LINK -> "TP-Link"
-                        !lanDev?.vendor.isNullOrBlank() && lanDev?.vendor != "Unknown" -> lanDev!!.vendor
-                        !existing?.vendor.isNullOrBlank() && !existing!!.vendor.equals("Unknown", true) -> existing.vendor
-                        else -> resolvedDriver.name
-                    }
-
-                    // Drop stale neighbor SSIDs previously stored as `existing.name` before LAN-only discovery
-                    val existingNameLooksStaleNeighbor = existing != null &&
-                        existing.name.isNotBlank() &&
-                        existing.name.equals(existing.ssid, ignoreCase = true) &&
-                        matchedScan == null
-
-                    val lanHostLabel = lanDev?.customName?.takeIf { it.isNotBlank() }
-                        ?: lanDev?.hostname?.takeIf {
-                            it.isNotBlank() &&
-                                !it.equals("Unknown", true) &&
-                                !it.startsWith("192.168.") &&
-                                !it.startsWith("10.")
-                        }
-
-                    val resolvedName = probedModel
-                        ?: lanHostLabel
-                        ?: existing?.name?.takeIf {
-                            it.isNotBlank() &&
-                                !existingNameLooksStaleNeighbor &&
-                                !it.startsWith("Access Point (")
-                        }
-                        ?: matchedScan?.SSID?.takeIf { it.isNotBlank() }
-                        ?: "$resolvedVendor ($ip)"
-
-                    val resolvedSsid = matchedScan?.SSID?.takeIf { it.isNotBlank() }
-                        ?: if (existingNameLooksStaleNeighbor) "" else existing?.ssid.orEmpty()
-
-                    val node = AccessPointNode(
-                        id = existing?.id ?: 0,
-                        routerProfileId = profile.id,
-                        name = resolvedName,
-                        bssid = canonicalBssid,
-                        ipAddress = ip,
-                        vendor = resolvedVendor,
-                        driverType = resolvedDriver,
-                        ssid = resolvedSsid,
-                        band = matchedScan?.let { if (it.frequency >= 5000) "5 GHz" else "2.4 GHz" }
-                            ?: lanDev?.baseBandLabel
-                            ?: existing?.band
-                            ?: "5 GHz",
-                        channel = matchedScan?.let { GatewayDiscovery.frequencyToChannel(it.frequency) }
-                            ?: existing?.channel
-                            ?: 36,
-                        rssiDbm = matchedScan?.level
-                            ?: lanDev?.signalDbm
-                            ?: existing?.rssiDbm
-                            ?: gw.rssiDbm,
-                        backhaulType = existing?.backhaulType ?: if (lanDev?.isEthernet == true) "Ethernet" else "Wireless",
-                        connectedClientsCount = existing?.connectedClientsCount ?: 0,
-                        useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
-                        encryptedUsername = existing?.encryptedUsername.orEmpty(),
-                        encryptedPassword = existing?.encryptedPassword.orEmpty(),
-                        isAuthenticated = existing?.isAuthenticated ?: false,
-                        isOnline = portReachable
-                    )
-                    PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+                // When off Wi-Fi (e.g. cellular/remote), do not wipe verified APs — just return sanitized cache
+                if (!gw.isOnWifi || gw.subnetPrefix.isBlank()) {
+                    val sanitized = AccessPointSanitizer.sanitizeCachedAccessPoints(
+                        saved = savedDomain,
+                        subnetPrefix = "",
+                        gatewayIp = profile.gatewayIp.ifBlank { gw.gatewayIp }
+                    ).map { PlacementAdvisor.enrichAccessPoint(it, _routerConfig.value.wifiChannel24) }
+                    _accessPoints.value = sanitized
+                    return@withLock sanitized
                 }
-            }.awaitAll().filterNotNull()
-        }
 
-        // Purge stale neighboring Wi-Fi entries previously saved from old Wi-Fi-scan discovery
-        val confirmedIps = discovered.map { it.ipAddress.trim() }.toSet()
-        val confirmedBssids = discovered.map { it.bssid.uppercase() }.toSet()
-        savedEntities.forEach { old ->
-            val keep = old.ipAddress.trim() in confirmedIps ||
-                old.bssid.uppercase() in confirmedBssids ||
-                (old.isAuthenticated && old.ipAddress.startsWith("${gw.subnetPrefix}."))
-            if (!keep) {
-                db.accessPointDao().delete(old)
+                val scanResults = gatewayDiscovery.getWifiScanResults()
+                val mainGwIp = profile.gatewayIp.ifBlank { gw.gatewayIp }
+
+                // Build candidate LAN IPs STRICTLY on our own subnet (never neighboring Wi-Fi SSIDs!)
+                val lanDevicesByIp = _devices.value
+                    .filter {
+                        it.ip.startsWith("${gw.subnetPrefix}.") &&
+                            it.ip != gw.gatewayIp &&
+                            it.ip != mainGwIp
+                    }
+                    .associateBy { it.ip.trim() }
+
+                val candidateIps = LinkedHashSet<String>()
+                // 1) Common static AP IPs on our subnet (.2, .3, .4, .5, .10, .50, .100, .200, .250, .253, .254)
+                candidateIps += lanScanner.probeLikelyAccessPointIps(gw.subnetPrefix, gw.gatewayIp)
+                    .filter { it != mainGwIp }
+                // 2) Known LAN devices from our router that look like APs/extenders/networking gear (excludes TVs/IoT/Phones)
+                lanDevicesByIp.values.forEach { dev ->
+                    if (AccessPointSanitizer.isCandidateLanDeviceForAp(dev)) {
+                        candidateIps += dev.ip.trim()
+                    }
+                }
+                // 3) Previously user-saved AP IPs on our subnet (with saved credentials or custom name/icon)
+                savedDomain.forEach { ap ->
+                    val ip = ap.ipAddress.trim()
+                    if (AccessPointSanitizer.hasUserState(ap) &&
+                        ip.startsWith("${gw.subnetPrefix}.") &&
+                        ip != gw.gatewayIp &&
+                        ip != mainGwIp
+                    ) {
+                        candidateIps += ip
+                    }
+                }
+
+                val tpLinkDriver = driverRegistry.getDriver(RouterDriverType.TP_LINK) as? com.routercontrol.app.data.drivers.tplink.TpLinkDriver
+
+                val discovered = coroutineScope {
+                    candidateIps.map { ip ->
+                        async {
+                            val lanDev = lanDevicesByIp[ip]
+                            val existing = AccessPointSanitizer.selectBestExistingMatch(ip, lanDev?.mac, savedDomain)
+                            val hasSavedCreds = existing != null &&
+                                (existing.encryptedPassword.isNotBlank() || existing.useMainRouterCredentials)
+
+                            val detected = driverRegistry.autoDetect(ip, preferredUseHttps = false)
+                            val isVerifiedAp = detected.driver.type != RouterDriverType.GENERIC
+                            val portReachable = isVerifiedAp || lanScanner.isPortOpen(ip, 80, 260) || lanScanner.isPortOpen(ip, 443, 260)
+
+                            // Only accept real verified APs on our LAN (or user-saved APs with credentials)
+                            if (!isVerifiedAp && !(hasSavedCreds && portReachable) && !(lanDev?.category == DeviceCategory.ACCESS_POINT && portReachable)) {
+                                return@async null
+                            }
+
+                            val resolvedDriver = when {
+                                isVerifiedAp -> detected.driver.type
+                                existing != null -> existing.driverType
+                                else -> guessDriverFromVendor(lanDev?.vendor.orEmpty())
+                            }
+
+                            val apUrl = "${if (detected.useHttps) "https" else "http"}://$ip"
+                            val probedModel = if (resolvedDriver == RouterDriverType.TP_LINK && tpLinkDriver != null) {
+                                tpLinkDriver.detectModelLabel(apUrl)
+                            } else null
+
+                            val canonicalBssid = lanDev?.mac?.uppercase()
+                                ?.takeIf { it.isNotBlank() && !OfflineLanScanner.isSyntheticMac(it) }
+                                ?: existing?.bssid?.uppercase()?.takeIf { it.isNotBlank() && !it.startsWith("AP:") }
+                                ?: "AP:${ip.replace('.', ':')}"
+
+                            // Strictly enrich signal/channel from Wi-Fi scan ONLY by REAL hardware 5-octet MAC prefix
+                            // (NEVER match by stale existing.ssid, which could belong to a neighbor's Wi-Fi!)
+                            val hasRealMac = !canonicalBssid.startsWith("AP:") && canonicalBssid.count { it == ':' } == 5
+                            val macPrefix5 = if (hasRealMac) canonicalBssid.split(":").take(5).joinToString(":") else ""
+                            val matchedScan = if (macPrefix5.length == 14) {
+                                scanResults.firstOrNull { sr ->
+                                    sr.BSSID?.uppercase().orEmpty().startsWith(macPrefix5)
+                                }
+                            } else null
+
+                            val resolvedVendor = when {
+                                resolvedDriver == RouterDriverType.TP_LINK -> "TP-Link"
+                                !lanDev?.vendor.isNullOrBlank() && lanDev?.vendor != "Unknown" -> lanDev!!.vendor
+                                !existing?.vendor.isNullOrBlank() && !existing!!.vendor.equals("Unknown", true) -> existing.vendor
+                                else -> resolvedDriver.name
+                            }
+
+                            // Drop stale neighbor SSIDs previously stored as `existing.name` before LAN-only discovery
+                            val existingNameLooksStaleNeighbor = existing != null &&
+                                existing.name.isNotBlank() &&
+                                existing.name.equals(existing.ssid, ignoreCase = true) &&
+                                matchedScan == null
+
+                            val lanHostLabel = lanDev?.customName?.takeIf { it.isNotBlank() }
+                                ?: lanDev?.hostname?.takeIf {
+                                    it.isNotBlank() &&
+                                        !it.equals("Unknown", true) &&
+                                        !it.startsWith("192.168.") &&
+                                        !it.startsWith("10.")
+                                }
+
+                            val resolvedName = probedModel
+                                ?: lanHostLabel
+                                ?: existing?.name?.takeIf {
+                                    it.isNotBlank() &&
+                                        !existingNameLooksStaleNeighbor &&
+                                        !it.startsWith("Access Point (")
+                                }
+                                ?: matchedScan?.SSID?.takeIf { it.isNotBlank() }
+                                ?: "$resolvedVendor ($ip)"
+
+                            val resolvedSsid = matchedScan?.SSID?.takeIf { it.isNotBlank() }
+                                ?: if (existingNameLooksStaleNeighbor) "" else existing?.ssid.orEmpty()
+
+                            val node = AccessPointNode(
+                                id = existing?.id ?: 0,
+                                routerProfileId = profile.id,
+                                name = resolvedName,
+                                bssid = canonicalBssid,
+                                ipAddress = ip,
+                                vendor = resolvedVendor,
+                                driverType = resolvedDriver,
+                                ssid = resolvedSsid,
+                                band = matchedScan?.let { if (it.frequency >= 5000) "5 GHz" else "2.4 GHz" }
+                                    ?: lanDev?.baseBandLabel
+                                    ?: existing?.band
+                                    ?: "5 GHz",
+                                channel = matchedScan?.let { GatewayDiscovery.frequencyToChannel(it.frequency) }
+                                    ?: existing?.channel
+                                    ?: 36,
+                                rssiDbm = matchedScan?.level
+                                    ?: lanDev?.signalDbm
+                                    ?: existing?.rssiDbm
+                                    ?: gw.rssiDbm,
+                                backhaulType = existing?.backhaulType ?: if (lanDev?.isEthernet == true) "Ethernet" else "Wireless",
+                                connectedClientsCount = existing?.connectedClientsCount ?: 0,
+                                useMainRouterCredentials = existing?.useMainRouterCredentials ?: false,
+                                encryptedUsername = existing?.encryptedUsername.orEmpty(),
+                                encryptedPassword = existing?.encryptedPassword.orEmpty(),
+                                isAuthenticated = existing?.isAuthenticated ?: false,
+                                isOnline = portReachable,
+                                customName = existing?.customName.orEmpty(),
+                                customIcon = existing?.customIcon
+                            )
+                            PlacementAdvisor.enrichAccessPoint(node, _routerConfig.value.wifiChannel24)
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+
+                // Preserve authenticated user-configured APs on this subnet even if temporarily offline
+                val discoveredIps = discovered.map { it.ipAddress.trim() }.toSet()
+                val discoveredRealBssids = discovered
+                    .map { it.bssid.uppercase() }
+                    .filter { !it.startsWith("AP:") }
+                    .toSet()
+                val offlineAuthenticated = savedDomain
+                    .filter { old ->
+                        val ip = old.ipAddress.trim()
+                        old.isAuthenticated &&
+                            ip.startsWith("${gw.subnetPrefix}.") &&
+                            ip != gw.gatewayIp &&
+                            ip != mainGwIp &&
+                            ip !in discoveredIps &&
+                            old.bssid.uppercase() !in discoveredRealBssids
+                    }
+                    .let { AccessPointSanitizer.sanitizeCachedAccessPoints(it, gw.subnetPrefix, mainGwIp) }
+                    .map { PlacementAdvisor.enrichAccessPoint(it.copy(isOnline = false), _routerConfig.value.wifiChannel24) }
+
+                val finalNodes = AccessPointSanitizer.sanitizeCachedAccessPoints(
+                    saved = discovered + offlineAuthenticated,
+                    subnetPrefix = gw.subnetPrefix,
+                    gatewayIp = mainGwIp
+                )
+
+                val persisted = finalNodes.map { ap ->
+                    val id = db.accessPointDao().upsert(ap.toEntity())
+                    ap.copy(id = if (ap.id == 0L) id else ap.id)
+                }
+
+                // Strictly sync Room table to ONLY the persisted verified IDs — zero zombie/neighbor/duplicate rows!
+                val keepIds = persisted.mapNotNull { it.id.takeIf { id -> id > 0L } }
+                if (keepIds.isEmpty()) {
+                    db.accessPointDao().deleteAll()
+                } else {
+                    db.accessPointDao().deleteNotInIds(keepIds)
+                }
+
+                lastVerifiedApSubnet = gw.subnetPrefix
+                _accessPoints.value = persisted
+                persisted
+            } finally {
+                _isDiscoveringAps.value = false
             }
         }
-
-        val persisted = discovered.map { ap ->
-            val id = db.accessPointDao().upsert(ap.toEntity())
-            ap.copy(id = if (ap.id == 0L) id else ap.id)
-        }
-        _accessPoints.value = persisted
-        persisted
     }
 
-    private fun isLikelyNetworkingVendor(vendor: String): Boolean {
-        val v = vendor.lowercase()
-        return v.contains("tp-link") || v.contains("tplink") || v.contains("mercusys") ||
-            v.contains("huawei") || v.contains("zte") || v.contains("d-link") ||
-            v.contains("ubiquiti") || v.contains("mikrotik") || v.contains("linksys") ||
-            v.contains("netgear") || v.contains("tenda") || v.contains("asus") ||
-            v.contains("totolink")
+    /**
+     * Renames an Access Point and/or sets its persistent custom icon (survives rescans and restarts).
+     */
+    suspend fun updateAccessPointAppearance(
+        ap: AccessPointNode,
+        customName: String,
+        customIcon: String?
+    ) = withContext(Dispatchers.IO) {
+        val cleanedName = customName.trim()
+        val cleanedIcon = customIcon?.trim()?.takeIf { it.isNotBlank() }
+        val updated = ap.copy(customName = cleanedName, customIcon = cleanedIcon)
+        val persistedId = if (ap.id > 0L) {
+            db.accessPointDao().updateAppearance(ap.id, cleanedName, cleanedIcon)
+            ap.id
+        } else {
+            db.accessPointDao().upsert(updated.toEntity())
+        }
+        val finalNode = updated.copy(id = persistedId)
+        _accessPoints.value = _accessPoints.value.map { existing ->
+            val sameAp = (ap.id > 0L && existing.id == ap.id) ||
+                existing.ipAddress.equals(ap.ipAddress, ignoreCase = true) ||
+                existing.bssid.equals(ap.bssid, ignoreCase = true)
+            if (sameAp) finalNode else existing
+        }
+    }
+
+    suspend fun renameAccessPoint(ap: AccessPointNode, newName: String) {
+        updateAccessPointAppearance(ap, customName = newName, customIcon = ap.customIcon)
+    }
+
+    suspend fun setAccessPointCustomIcon(ap: AccessPointNode, iconKey: String?) {
+        updateAccessPointAppearance(ap, customName = ap.customName, customIcon = iconKey)
     }
 
     /**
@@ -1870,15 +1869,19 @@ class RouterControlRepository(
             ),
             _routerConfig.value.wifiChannel24
         )
-        db.accessPointDao().upsert(updated.toEntity())
-        _accessPoints.value = _accessPoints.value.map { if (it.bssid == ap.bssid) updated else it }
-        postBanner("AP '${updated.name}': ${loginRes.message}")
+        val id = db.accessPointDao().upsert(updated.toEntity())
+        val finalNode = updated.copy(id = if (updated.id == 0L) id else updated.id)
+        _accessPoints.value = _accessPoints.value.map {
+            if ((ap.id > 0L && it.id == ap.id) || it.bssid == ap.bssid) finalNode else it
+        }
+        postBanner("AP '${finalNode.displayLabel}': ${loginRes.message}")
         return loginRes
     }
 
     suspend fun rebootAccessPoint(ap: AccessPointNode): DriverActionResult = withContext(Dispatchers.IO) {
+        val apLabel = ap.displayLabel
         if (ap.needsCredentials) {
-            return@withContext DriverActionResult(false, "Credentials required for ${ap.name}")
+            return@withContext DriverActionResult(false, "Credentials required for $apLabel")
         }
         if (_networkStatus.value.isReconnectingAfterReboot) {
             _rebootScreenVisible.value = true
@@ -1891,7 +1894,7 @@ class RouterControlRepository(
             rebootElapsedSeconds = 0,
             rebootExpectedSeconds = 55,
             rebootPhase = NetworkStatusSummary.REBOOT_PHASE_SENDING,
-            rebootTargetName = ap.name,
+            rebootTargetName = apLabel,
             rebootTargetIp = ap.ipAddress,
             rebootTargetIsAp = true
         )
@@ -1926,7 +1929,7 @@ class RouterControlRepository(
             val driver = driverRegistry.getDriver(resolvedDriverType)
             driver.reboot(RouterCredentials(apUrl, user, pass))
         }.getOrElse { err ->
-            DriverActionResult(false, err.message ?: "Could not reboot ${ap.name}", fallbackRequired = true)
+            DriverActionResult(false, err.message ?: "Could not reboot $apLabel", fallbackRequired = true)
         }
 
         if (!res.success) {
@@ -1941,10 +1944,10 @@ class RouterControlRepository(
             if (res.fallbackRequired) {
                 _webViewFallbackRequest.value = RouterAdminWebViewRequest(
                     url = apUrl,
-                    titleEn = "AP Admin — ${ap.name}",
-                    titleAr = "لوحة نقطة الوصول — ${ap.name}",
-                    hintEn = "Sign in below to reboot ${ap.name} directly.",
-                    hintAr = "سجّل الدخول أدناه لإعادة تشغيل ${ap.name}.",
+                    titleEn = "AP Admin — $apLabel",
+                    titleAr = "لوحة نقطة الوصول — $apLabel",
+                    hintEn = "Sign in below to reboot $apLabel directly.",
+                    hintAr = "سجّل الدخول أدناه لإعادة تشغيل $apLabel.",
                     username = user,
                     password = pass
                 )
@@ -1957,8 +1960,8 @@ class RouterControlRepository(
         runCatching {
             logEvent(
                 category = "Access Point",
-                titleEn = "Rebooted AP: ${ap.name}",
-                titleAr = "تمت إعادة تشغيل الـ AP: ${ap.name}",
+                titleEn = "Rebooted AP: $apLabel",
+                titleAr = "تمت إعادة تشغيل الـ AP: $apLabel",
                 detailEn = "IP ${ap.ipAddress} — ${res.message}",
                 detailAr = "العنوان ${ap.ipAddress} — ${res.message}",
                 severity = AuditSeverity.INFO
@@ -1967,7 +1970,7 @@ class RouterControlRepository(
         startRebootReconnectTracker(
             targetIp = ap.ipAddress,
             targetPort = 80,
-            targetName = ap.name,
+            targetName = apLabel,
             isAccessPoint = true,
             expectedSec = 55
         )
@@ -3991,7 +3994,9 @@ private fun AccessPointEntity.toDomain() = AccessPointNode(
     encryptedUsername = encryptedUsername,
     encryptedPassword = encryptedPassword,
     isAuthenticated = isAuthenticated,
-    isOnline = isOnline
+    isOnline = isOnline,
+    customName = customName,
+    customIcon = customIcon
 )
 
 private fun AccessPointNode.toEntity() = AccessPointEntity(
@@ -4012,7 +4017,9 @@ private fun AccessPointNode.toEntity() = AccessPointEntity(
     encryptedUsername = encryptedUsername,
     encryptedPassword = encryptedPassword,
     isAuthenticated = isAuthenticated,
-    isOnline = isOnline
+    isOnline = isOnline,
+    customName = customName,
+    customIcon = customIcon
 )
 
 private fun ClientDevice.toEntity() = DeviceEntity(

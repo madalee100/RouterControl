@@ -94,3 +94,120 @@ object PlacementAdvisor {
         else -> 1
     }
 }
+
+/**
+ * Pure, unit-testable Access Point cache sanitizer and LAN candidate filter.
+ * Prevents legacy Wi-Fi-scan neighbor entries or non-AP LAN devices (Smart TVs, IoT plugs)
+ * from polluting the Access Points list on startup or across scans.
+ */
+object AccessPointSanitizer {
+
+    private val NON_AP_CATEGORIES = setOf(
+        com.routercontrol.app.domain.model.DeviceCategory.SMART_TV,
+        com.routercontrol.app.domain.model.DeviceCategory.STREAMING_BOX,
+        com.routercontrol.app.domain.model.DeviceCategory.PHONE,
+        com.routercontrol.app.domain.model.DeviceCategory.CONSOLE,
+        com.routercontrol.app.domain.model.DeviceCategory.PRINTER,
+        com.routercontrol.app.domain.model.DeviceCategory.IOT
+    )
+
+    private val AP_HOSTNAME_REGEX = Regex(
+        """(?i)\b(re\d{3}[a-z]?|tl-w[ar]\d+|archer|deco|mercusys|extender|repeater|ap|mikrotik|openwrt|mesh)\b"""
+    )
+
+    fun isLikelyNetworkingVendor(vendor: String): Boolean {
+        val v = vendor.lowercase()
+        if (v.contains("tapo") || v.contains("kasa")) return false
+        return v.contains("tp-link") || v.contains("tplink") || v.contains("mercusys") ||
+            v.contains("huawei") || v.contains("zte") || v.contains("d-link") ||
+            v.contains("ubiquiti") || v.contains("mikrotik") || v.contains("linksys") ||
+            v.contains("netgear") || v.contains("tenda") || v.contains("asus") ||
+            v.contains("totolink")
+    }
+
+    fun isCandidateLanDeviceForAp(dev: com.routercontrol.app.domain.model.ClientDevice): Boolean {
+        if (dev.category in NON_AP_CATEGORIES) return false
+        return dev.category == com.routercontrol.app.domain.model.DeviceCategory.ACCESS_POINT ||
+            isLikelyNetworkingVendor(dev.vendor) ||
+            AP_HOSTNAME_REGEX.containsMatchIn("${dev.hostname} ${dev.customName}")
+    }
+
+    fun hasUserState(ap: AccessPointNode): Boolean =
+        ap.isAuthenticated ||
+            ap.useMainRouterCredentials ||
+            ap.encryptedPassword.isNotBlank() ||
+            ap.customName.isNotBlank() ||
+            !ap.customIcon.isNullOrBlank()
+
+    fun isLikelyLegacyNeighborOrJunk(
+        ap: AccessPointNode,
+        subnetPrefix: String,
+        gatewayIp: String
+    ): Boolean {
+        val ip = ap.ipAddress.trim()
+        if (ip.isBlank() || ip == gatewayIp) return true
+        if (subnetPrefix.isNotBlank() && !ip.startsWith("$subnetPrefix.")) return true
+        if (hasUserState(ap)) return false
+        val isGenericDriver = ap.driverType == com.routercontrol.app.domain.model.RouterDriverType.GENERIC ||
+            ap.driverType == com.routercontrol.app.domain.model.RouterDriverType.AUTO
+        val looksLikeLegacyWifiScanRow = isGenericDriver &&
+            ap.ssid.isNotBlank() &&
+            ap.name.equals(ap.ssid, ignoreCase = true)
+        val looksLikePlaceholder = isGenericDriver && ap.name.startsWith("Access Point (", ignoreCase = true)
+        return looksLikeLegacyWifiScanRow || looksLikePlaceholder
+    }
+
+    fun selectionPriority(ap: AccessPointNode): Int {
+        var score = 0
+        if (ap.customName.isNotBlank()) score += 16
+        if (!ap.customIcon.isNullOrBlank()) score += 8
+        if (ap.isAuthenticated) score += 8
+        if (ap.encryptedPassword.isNotBlank() || ap.useMainRouterCredentials) score += 4
+        if (ap.driverType != com.routercontrol.app.domain.model.RouterDriverType.GENERIC &&
+            ap.driverType != com.routercontrol.app.domain.model.RouterDriverType.AUTO
+        ) score += 2
+        if (ap.isOnline) score += 1
+        return score
+    }
+
+    fun selectBestExistingMatch(
+        ip: String,
+        realMac: String?,
+        saved: List<AccessPointNode>
+    ): AccessPointNode? {
+        val cleanIp = ip.trim()
+        val normMac = realMac?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        val syntheticBssid = "AP:${cleanIp.replace('.', ':')}"
+        return saved.filter { cand ->
+            val candIp = cand.ipAddress.trim()
+            val candBssid = cand.bssid.trim().uppercase()
+            (normMac != null && candBssid == normMac) ||
+                candIp == cleanIp ||
+                candBssid == syntheticBssid
+        }.maxByOrNull { selectionPriority(it) }
+    }
+
+    fun sanitizeCachedAccessPoints(
+        saved: List<AccessPointNode>,
+        subnetPrefix: String,
+        gatewayIp: String
+    ): List<AccessPointNode> {
+        val filtered = saved.filterNot { isLikelyLegacyNeighborOrJunk(it, subnetPrefix, gatewayIp) }
+        val byIp = LinkedHashMap<String, AccessPointNode>()
+        filtered.sortedByDescending { selectionPriority(it) }.forEach { ap ->
+            val key = ap.ipAddress.trim()
+            if (key.isNotBlank() && key !in byIp) {
+                byIp[key] = ap
+            }
+        }
+        val byBssid = LinkedHashMap<String, AccessPointNode>()
+        byIp.values.forEach { ap ->
+            val bssidKey = ap.bssid.trim().uppercase()
+            if (bssidKey.isBlank() || bssidKey.startsWith("AP:") || bssidKey !in byBssid) {
+                byBssid[bssidKey.ifBlank { ap.ipAddress }] = ap
+            }
+        }
+        return byBssid.values.toList()
+    }
+}
+

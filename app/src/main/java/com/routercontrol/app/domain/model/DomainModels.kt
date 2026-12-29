@@ -211,8 +211,13 @@ data class AccessPointNode(
     val isOnline: Boolean = true,
     val placementVerdict: PlacementVerdict = PlacementVerdict.OPTIMAL_SWEET_SPOT,
     val placementAdviceEn: String = "",
-    val placementAdviceAr: String = ""
+    val placementAdviceAr: String = "",
+    val customName: String = "",
+    val customIcon: String? = null
 ) {
+    val displayLabel: String
+        get() = customName.trim().ifBlank { name.trim().ifBlank { ssid.trim().ifBlank { ipAddress } } }
+
     val needsCredentials: Boolean
         get() = !useMainRouterCredentials && encryptedUsername.isBlank()
 }

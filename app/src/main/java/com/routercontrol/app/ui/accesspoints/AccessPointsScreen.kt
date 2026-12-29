@@ -86,6 +86,7 @@ import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MapPin
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.RotateCw
 import com.composables.icons.lucide.Router
@@ -120,17 +121,17 @@ private enum class SimpleSignalTier(
     EXCELLENT(
         labelRes = R.string.ap_signal_excellent,
         tipRes = R.string.ap_signal_tip_excellent,
-        radiusFraction = 0.34f
+        radiusFraction = 0.44f
     ),
     GOOD(
         labelRes = R.string.ap_signal_good,
         tipRes = R.string.ap_signal_tip_good,
-        radiusFraction = 0.58f
+        radiusFraction = 0.66f
     ),
     POOR(
         labelRes = R.string.ap_signal_poor,
         tipRes = R.string.ap_signal_tip_poor,
-        radiusFraction = 0.84f
+        radiusFraction = 0.86f
     )
 }
 
@@ -159,8 +160,11 @@ fun AccessPointsScreen(
     mainRouterName: String,
     mainRouterIp: String,
     accessPoints: List<AccessPointNode>,
+    isDiscovering: Boolean = false,
     readLiveSignal: () -> Pair<Int, Int>,
+    onEnsureFreshAps: () -> Unit = {},
     onDiscoverAps: () -> Unit,
+    onUpdateApAppearance: (AccessPointNode, String, String?) -> Unit = { _, _, _ -> },
     onSaveApCredentials: (AccessPointNode, String, RouterDriverType, Boolean, String, String) -> Unit,
     onRebootAp: (AccessPointNode) -> Unit,
     bottomSpacerDp: Int = 88
@@ -169,7 +173,14 @@ fun AccessPointsScreen(
     var checkingSpot by remember { mutableStateOf(false) }
     var liveDbm by remember { mutableIntStateOf(-60) }
     var apForLoginDialog by remember { mutableStateOf<AccessPointNode?>(null) }
+    var apForEditDialog by remember { mutableStateOf<AccessPointNode?>(null) }
+    var apForIconPicker by remember { mutableStateOf<AccessPointNode?>(null) }
     var expandedTechMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // Automatically verify LAN Access Points once per Wi-Fi session on open (no manual Scan needed)
+    LaunchedEffect(Unit) {
+        onEnsureFreshAps()
+    }
 
     LaunchedEffect(checkingSpot) {
         while (checkingSpot) {
@@ -221,9 +232,12 @@ fun AccessPointsScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 CalmSoftButton(
-                    text = stringResource(R.string.ap_scan_btn),
+                    text = stringResource(
+                        if (isDiscovering) R.string.ap_scanning_btn else R.string.ap_scan_btn
+                    ),
                     tone = p.blue,
                     icon = Lucide.RefreshCw,
+                    enabled = !isDiscovering,
                     onClick = onDiscoverAps
                 )
             }
@@ -236,7 +250,7 @@ fun AccessPointsScreen(
                 accessPoints = accessPoints,
                 checkingSpot = checkingSpot,
                 liveTier = liveTier,
-                onApClick = { ap -> apForLoginDialog = ap }
+                onApClick = { ap -> apForEditDialog = ap }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -370,6 +384,12 @@ fun AccessPointsScreen(
                 }
             }
         } else {
+            Text(
+                text = stringResource(R.string.ap_icon_tap_hint),
+                fontSize = 11.sp,
+                color = p.muted,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
             accessPoints.forEach { ap ->
                 val tier = signalTierFromVerdict(ap.placementVerdict)
                 val tone = if (ap.isOnline) signalTierTone(tier, p) else p.danger
@@ -381,16 +401,17 @@ fun AccessPointsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CalmIconBox(
-                            icon = Lucide.Wifi,
+                            icon = resolveAccessPointIcon(ap),
                             tone = tone,
                             size = 44.dp,
                             corner = 14.dp,
-                            iconSize = 20.dp
+                            iconSize = 20.dp,
+                            onClick = { apForIconPicker = ap }
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = ap.name.ifBlank { ap.ssid.ifBlank { ap.ipAddress } },
+                                text = ap.displayLabel,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = p.text,
@@ -444,6 +465,29 @@ fun AccessPointsScreen(
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
+                                .background(p.blue.soft)
+                                .border(1.dp, p.blue.border, CircleShape)
+                                .clickable { apForEditDialog = ap }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Pencil,
+                                contentDescription = stringResource(R.string.ap_edit_action),
+                                tint = p.blue.text,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.ap_edit_action),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.blue.text
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
                                 .clickable {
                                     expandedTechMacs = if (showTech) expandedTechMacs - ap.bssid else expandedTechMacs + ap.bssid
                                 }
@@ -476,6 +520,13 @@ fun AccessPointsScreen(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            if (ap.customName.isNotBlank() && ap.name.isNotBlank() && !ap.customName.equals(ap.name, ignoreCase = true)) {
+                                CalmLtrText(
+                                    text = "Model: ${ap.name}",
+                                    style = TextStyle(fontSize = 11.sp),
+                                    color = p.muted
+                                )
+                            }
                             CalmLtrText(
                                 text = "IP: ${ap.ipAddress} • ${ap.band} • Ch ${ap.channel}",
                                 style = TextStyle(fontSize = 11.sp),
@@ -526,6 +577,30 @@ fun AccessPointsScreen(
         Spacer(modifier = Modifier.height(bottomSpacerDp.dp))
     }
 
+    // Quick 1-Tap Access Point Icon Picker Dialog
+    apForIconPicker?.let { ap ->
+        AccessPointIconPickerDialog(
+            ap = ap,
+            onSelect = { iconKey ->
+                onUpdateApAppearance(ap, ap.customName, iconKey)
+                apForIconPicker = null
+            },
+            onDismiss = { apForIconPicker = null }
+        )
+    }
+
+    // Unified Rename + Custom Icon Dialog per Access Point
+    apForEditDialog?.let { ap ->
+        EditAccessPointDialog(
+            ap = ap,
+            onDismiss = { apForEditDialog = null },
+            onSave = { newName, iconKey ->
+                onUpdateApAppearance(ap, newName, iconKey)
+                apForEditDialog = null
+            }
+        )
+    }
+
     // Independent Encrypted Login Dialog per Access Point
     apForLoginDialog?.let { ap ->
         val context = LocalContext.current
@@ -546,7 +621,7 @@ fun AccessPointsScreen(
                     CalmIconBox(icon = Lucide.ShieldCheck, tone = p.green, size = 34.dp, corner = 11.dp, iconSize = 18.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "${stringResource(R.string.ap_login_title)}: ${ap.name}",
+                        text = "${stringResource(R.string.ap_login_title)}: ${ap.displayLabel}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.text,
@@ -664,6 +739,13 @@ fun AccessPointsScreen(
     }
 }
 
+private data class MapApPlacement(
+    val ap: AccessPointNode,
+    val tier: SimpleSignalTier,
+    val angleRad: Double,
+    val radiusFraction: Float
+)
+
 /**
  * TP-Link Deco-inspired interactive visual coverage map:
  * - Main router sits at the center emitting gentle Wi-Fi waves.
@@ -711,15 +793,31 @@ private fun CoveragePlacementMap(
     )
 
     val apPositions = remember(accessPoints) {
+        val tierSeenCounts = mutableMapOf<SimpleSignalTier, Int>()
+        val n = accessPoints.size
         accessPoints.mapIndexed { idx, ap ->
             val tier = if (ap.isOnline) signalTierFromVerdict(ap.placementVerdict) else SimpleSignalTier.POOR
-            // Spread nodes gracefully around the router avoiding top-center/bottom-center overlap
-            val angleDeg = when (accessPoints.size) {
+            val tierIndex = tierSeenCounts.getOrDefault(tier, 0)
+            tierSeenCounts[tier] = tierIndex + 1
+            // Spread nodes evenly around the full 360° circle, offsetting slightly from 90°/270°
+            val angleDeg = when (n) {
                 1 -> -35.0
                 2 -> if (idx == 0) -145.0 else -35.0
-                else -> -150.0 + (idx * (300.0 / accessPoints.size))
+                3 -> -150.0 + (idx * 120.0)
+                else -> -135.0 + (idx * (360.0 / n))
             }
-            Triple(ap, tier, angleDeg * PI / 180.0)
+            // Gently stagger radii when multiple nodes share the same signal tier so badges stay legible
+            val staggeredRadius = when (tier) {
+                SimpleSignalTier.EXCELLENT -> if (tierIndex % 2 == 0) 0.44f else 0.54f
+                SimpleSignalTier.GOOD -> if (tierIndex % 2 == 0) 0.65f else 0.74f
+                SimpleSignalTier.POOR -> if (tierIndex % 2 == 0) 0.84f else 0.91f
+            }
+            MapApPlacement(
+                ap = ap,
+                tier = tier,
+                angleRad = angleDeg * PI / 180.0,
+                radiusFraction = staggeredRadius
+            )
         }
     }
 
@@ -776,12 +874,12 @@ private fun CoveragePlacementMap(
             // Inner Excellent zone
             drawCircle(
                 color = p.sage.copy(alpha = 0.14f),
-                radius = outerR * 0.42f,
+                radius = outerR * 0.46f,
                 center = c
             )
             drawCircle(
                 color = p.sage.copy(alpha = 0.36f),
-                radius = outerR * 0.42f,
+                radius = outerR * 0.46f,
                 center = c,
                 style = Stroke(width = 1.5.dp.toPx())
             )
@@ -798,8 +896,11 @@ private fun CoveragePlacementMap(
             }
 
             // Dashed link line from Router to each discovered AP
-            apPositions.forEach { (ap, tier, rad) ->
-                val r = maxR * tier.radiusFraction
+            apPositions.forEach { placement ->
+                val ap = placement.ap
+                val tier = placement.tier
+                val rad = placement.angleRad
+                val r = maxR * placement.radiusFraction
                 val target = Offset(
                     x = c.x + (r * cos(rad)).toFloat(),
                     y = c.y + (r * sin(rad)).toFloat()
@@ -881,12 +982,15 @@ private fun CoveragePlacementMap(
         }
 
         // Access Point Nodes positioned closer/farther based on signal quality
-        apPositions.forEach { (ap, tier, rad) ->
-            val r = maxR * tier.radiusFraction
+        apPositions.forEach { placement ->
+            val ap = placement.ap
+            val tier = placement.tier
+            val rad = placement.angleRad
+            val r = maxR * placement.radiusFraction
             val offsetX = (r * cos(rad)).roundToInt()
             val offsetY = (r * sin(rad)).roundToInt()
             val nodeTone = if (ap.isOnline) signalTierTone(tier, p) else p.danger
-            val shortName = ap.name.ifBlank { ap.ssid.ifBlank { "AP" } }.take(12)
+            val shortName = ap.displayLabel.ifBlank { "AP" }.take(12)
 
             Column(
                 modifier = Modifier
@@ -905,7 +1009,7 @@ private fun CoveragePlacementMap(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Lucide.Wifi,
+                        imageVector = resolveAccessPointIcon(ap),
                         contentDescription = shortName,
                         tint = nodeTone.text,
                         modifier = Modifier.size(18.dp)
@@ -925,10 +1029,11 @@ private fun CoveragePlacementMap(
                         } else {
                             shortName
                         },
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = nodeTone.text,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

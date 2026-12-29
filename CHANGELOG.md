@@ -5,6 +5,26 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-29 — Access Point Rename & Custom Icons, Zero-Neighbor AP Sync & Device Cache Overhaul
+
+### Added
+- **Access Point Rename & Custom Icons (`RouterEntities`, `RouterDaos`, `RouterControlDatabase` v4, `AccessPointIcons`, `AccessPointsScreen`):**
+  - Added Room DB migration `MIGRATION_3_4` (`customName` and `customIcon` columns on `access_points`) so custom AP names and icons survive rescans, reboots, and app restarts.
+  - Added 18 room & hardware AP icons (Wi-Fi, Router, Repeater, Mesh Hub, Home, Bedroom, Living Room, Office, Gaming, Kitchen, Dining, Balcony, Garage, Entrance, Hallway, Server, Outdoor, Default) with a 1-tap Icon Picker on the AP icon box and a unified **Edit** dialog to rename and pick an icon.
+  - Custom AP names & icons now appear across AP cards, the Wi-Fi Coverage Map, Devices screen AP badges, Alexa Local Bridge, Google Home Shortcuts, and reboot screens.
+  - Polished the Wi-Fi Coverage Map with 360° spacing and staggered radii so multiple APs in the same signal tier no longer overlap.
+
+### Fixed
+- **Access Points Showing Neighbor Networks on Open (`RouterControlRepository`, `AccessPointSanitizer`, `WeHuaweiDriver`):**
+  - Sanitized and deduplicated cached `access_points` on startup before emission, moved initial AP discovery to run *after* `refreshAll()` (so the router's live LAN device table is populated), and auto-verified APs once per Wi-Fi session upon opening the Access Points tab — no manual Scan required.
+  - Fixed zombie/duplicate Room rows surviving `discoverAccessPoints()` by strictly syncing `access_points` to only verified persisted IDs (`deleteNotInIds` / `deleteAll`) instead of leaving duplicate IP/BSSID rows behind.
+  - Excluded non-AP LAN devices (Smart TVs, Phones, Consoles, Printers, IoT / TP-Link Tapo plugs) from AP discovery candidates and scoped `WeHuaweiDriver` ONT firmware detection per host URL so secondary AP probes never clobber the main router's ONT state.
+- **Devices Caching Old Devices With Wrong Names & Stacking New on Old (`DeviceDeduplicator`, `OfflineLanScanner`, `RouterControlRepository`):**
+  - Fixed inverted `sortedByDescending + associateBy` lookup bug that was selecting the *oldest* cached device instead of the *newest* on recycled DHCP IPs, MAC suffixes, and hostnames.
+  - Stopped `fetchAccessPointDevices()` from injecting synthetic `02:A1:...` subnet-scan fallback results from AP drivers (e.g. TP-Link RE315/RE200) directly into `routerDevices`, which had been bypassing `filterLanSweepAgainstRouter` and stacking ghosts on top of live router devices.
+  - Restricted `ip neigh` ARP lookup in `OfflineLanScanner` to actively `REACHABLE` entries only and updated `filterLanSweepAgainstRouter()` to drop stale conflicting ARP MACs on IPs already owned by an online router device.
+  - Added `DeviceDeduplicator.reconcileWithKnownDevices()` with guarded IP/hostname fallbacks (expanded generic brand/TV exclusion list), fresh live-hostname priority, automatic stale-IP clearing (`clearIpForOtherMacs`) on offline rows, and pruning of synthetic/expired un-customized offline cache rows (plus full un-customized offline flush on manual Scan).
+
 ## [1.8.9] - 2026-12-29 — Hybrid Guest Wi-Fi Status & QR Password Sync, Validations & MADA Attribution
 
 ### Added & Improved

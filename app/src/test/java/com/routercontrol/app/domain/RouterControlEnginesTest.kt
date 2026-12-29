@@ -18,13 +18,16 @@ import com.routercontrol.app.domain.backup.EncryptedBackupManager
 import com.routercontrol.app.domain.backup.RouterBackupPayload
 import com.routercontrol.app.domain.guest.GuestPasswordStrength
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
+import com.routercontrol.app.domain.mesh.AccessPointSanitizer
 import com.routercontrol.app.domain.mesh.PlacementAdvisor
+import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.PlacementVerdict
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.RemoteAccessMode
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
+import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.domain.model.RouterProfile
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.VdslLineStats
@@ -1209,5 +1212,204 @@ class RouterControlEnginesTest {
         assertTrue(entries[1].enabled)
         assertEquals("Old_Guest", entries[2].ssid)
         assertFalse(entries[2].enabled)
+    }
+
+    @Test
+    fun deviceReconciler_neverStampsOldCachedNamesOntoRecycledIpsAndPrunesStaleRows() {
+        val now = 1_750_000_000_000L
+        val tenDaysAgo = now - 10L * 24 * 60 * 60 * 1000L
+        val twoHoursAgo = now - 2L * 60 * 60 * 1000L
+
+        val knownCache = listOf(
+            // Old stale cached device that previously held 192.168.100.15
+            ClientDevice(
+                mac = "AA:11:22:33:44:55",
+                ip = "192.168.100.15",
+                hostname = "Old-Room-TV",
+                customName = "Old TV",
+                vendor = "Samsung Smart TV",
+                category = DeviceCategory.SMART_TV,
+                isOnline = false,
+                isTrusted = true,
+                lastSeenMillis = tenDaysAgo
+            ),
+            // Stale synthetic LAN-sweep ghost on 192.168.100.20 from 10 days ago
+            ClientDevice(
+                mac = "02:A1:C0:A8:64:14",
+                ip = "192.168.100.20",
+                hostname = "Ghost-Laptop",
+                customName = "Wrong Old Name",
+                vendor = "Intel PC",
+                isOnline = false,
+                lastSeenMillis = tenDaysAgo
+            ),
+            // Legitimate known device that reconnected with an updated live hostname
+            ClientDevice(
+                mac = "F0:18:98:AA:BB:CC",
+                ip = "192.168.100.30",
+                hostname = "Old-iPhone-Name",
+                customName = "Mada Phone",
+                customIcon = "phone",
+                vendor = "Apple",
+                isOnline = false,
+                isTrusted = true,
+                lastSeenMillis = twoHoursAgo
+            ),
+            // Expired un-customized offline guest device (should be pruned)
+            ClientDevice(
+                mac = "E2:99:88:77:66:55",
+                ip = "192.168.100.99",
+                hostname = "Guest-Phone",
+                isOnline = false,
+                isTrusted = false,
+                lastSeenMillis = tenDaysAgo
+            )
+        )
+
+        val liveScan = listOf(
+            // Brand new Xiaomi phone gets recycled DHCP IP 192.168.100.15
+            ClientDevice(
+                mac = "28:6C:07:11:22:33",
+                ip = "192.168.100.15",
+                hostname = "Redmi-Note-13",
+                vendor = "Xiaomi",
+                category = DeviceCategory.PHONE,
+                isOnline = true,
+                lastSeenMillis = now
+            ),
+            // Different real device gets 192.168.100.20 (must NOT inherit stale synthetic "Wrong Old Name")
+            ClientDevice(
+                mac = "48:44:F7:55:66:77",
+                ip = "192.168.100.20",
+                hostname = "Living-QLED",
+                vendor = "Samsung Smart TV",
+                category = DeviceCategory.SMART_TV,
+                isOnline = true,
+                lastSeenMillis = now
+            ),
+            // Existing known MAC reconnects with a fresh live hostname
+            ClientDevice(
+                mac = "F0:18:98:AA:BB:CC",
+                ip = "192.168.100.31",
+                hostname = "Mada-iPhone-16",
+                vendor = "Apple",
+                category = DeviceCategory.PHONE,
+                isOnline = true,
+                lastSeenMillis = now
+            )
+        )
+
+        val res = DeviceDeduplicator.reconcileWithKnownDevices(
+            fetchedDevices = liveScan,
+            knownDevices = knownCache,
+            hasAuthoritativeRouterDevices = true,
+            nowMillis = now
+        )
+
+        assertEquals(3, res.mergedDevices.size)
+
+        val newPhone = res.mergedDevices.first { it.mac == "28:6C:07:11:22:33" }
+        assertEquals("", newPhone.customName)
+        assertEquals("Redmi-Note-13", newPhone.hostname)
+
+        val newTv = res.mergedDevices.first { it.mac == "48:44:F7:55:66:77" }
+        assertEquals("", newTv.customName)
+        assertEquals("Living-QLED", newTv.hostname)
+
+        val knownPhone = res.mergedDevices.first { it.mac == "F0:18:98:AA:BB:CC" }
+        assertEquals("Mada Phone", knownPhone.customName)
+        assertEquals("phone", knownPhone.customIcon)
+        assertEquals("Mada-iPhone-16", knownPhone.hostname) // fresh live hostname wins over stale cache
+        assertEquals("192.168.100.31", knownPhone.ip)
+
+        // Synthetic ghost and expired un-customized offline device marked for deletion
+        assertTrue("02:A1:C0:A8:64:14" in res.obsoleteMacsToDelete)
+        assertTrue("E2:99:88:77:66:55" in res.obsoleteMacsToDelete)
+        // Trusted customized offline TV is preserved, while its recycled IP is cleared via staleIpsToClear
+        assertFalse("AA:11:22:33:44:55" in res.obsoleteMacsToDelete)
+        assertEquals("28:6C:07:11:22:33", res.staleIpsToClear["192.168.100.15"])
+    }
+
+    @Test
+    fun deviceDeduplicator_dropsStaleArpMacOnOnlineRouterIpAndRejectsGenericBrandNames() {
+        val routerOnline = listOf(
+            ClientDevice(mac = "28:6C:07:11:22:33", ip = "192.168.100.15", hostname = "New-Phone", isOnline = true)
+        )
+        val lanSweepWithStaleArp = listOf(
+            // Stale ARP cache claiming 192.168.100.15 still belongs to an old Samsung TV MAC
+            ClientDevice(mac = "48:44:F7:AA:BB:CC", ip = "192.168.100.15", hostname = "Old-TV", isOnline = true)
+        )
+        val filtered = DeviceDeduplicator.filterLanSweepAgainstRouter(routerOnline, lanSweepWithStaleArp)
+        assertTrue(filtered.isEmpty())
+
+        // Generic brand/device labels must never be treated as unique specific hostnames
+        assertFalse(DeviceDeduplicator.isSpecificHostname("LG webOS Smart TV"))
+        assertFalse(DeviceDeduplicator.isSpecificHostname("Samsung"))
+        assertFalse(DeviceDeduplicator.isSpecificHostname("Redmi"))
+        assertFalse(DeviceDeduplicator.isSpecificHostname("Sony PlayStation"))
+        assertTrue(DeviceDeduplicator.isSpecificHostname("MADA-Galaxy-S24"))
+    }
+
+    @Test
+    fun accessPointSanitizer_purgesLegacyNeighborsAndNonApDevices_andPreservesCustomNameAndIcon() {
+        val cached = listOf(
+            // Legacy neighbor Wi-Fi scan entry (GENERIC + name == ssid, no creds)
+            AccessPointNode(
+                id = 1,
+                name = "EXT",
+                ssid = "EXT",
+                bssid = "AA:BB:CC:11:22:33",
+                ipAddress = "192.168.100.2",
+                driverType = RouterDriverType.GENERIC,
+                rssiDbm = -84
+            ),
+            // Legacy placeholder entry
+            AccessPointNode(
+                id = 2,
+                name = "Access Point (192.168.100.3)",
+                ssid = "",
+                bssid = "AP:192:168:100:3",
+                ipAddress = "192.168.100.3",
+                driverType = RouterDriverType.GENERIC
+            ),
+            // Real verified TP-Link AP with user custom name & icon on .2 (same IP as legacy neighbor row 1!)
+            AccessPointNode(
+                id = 3,
+                name = "TP-Link RE315",
+                bssid = "C0:25:E9:44:55:66",
+                ipAddress = "192.168.100.2",
+                driverType = RouterDriverType.TP_LINK,
+                isAuthenticated = true,
+                customName = "Master Bedroom",
+                customIcon = "bedroom"
+            ),
+            // Out-of-subnet stale AP from another router
+            AccessPointNode(
+                id = 4,
+                name = "Office AP",
+                bssid = "14:CC:20:AA:BB:CC",
+                ipAddress = "192.168.1.5",
+                driverType = RouterDriverType.TP_LINK
+            )
+        )
+
+        val sanitized = AccessPointSanitizer.sanitizeCachedAccessPoints(
+            saved = cached,
+            subnetPrefix = "192.168.100",
+            gatewayIp = "192.168.100.1"
+        )
+        assertEquals(1, sanitized.size)
+        assertEquals(3L, sanitized[0].id)
+        assertEquals("Master Bedroom", sanitized[0].displayLabel)
+        assertEquals("bedroom", sanitized[0].customIcon)
+
+        // Non-AP LAN devices (Smart TVs, Tapo smart plugs, Phones) must never be AP candidates
+        val smartTv = ClientDevice(mac = "48:44:F7:11:22:33", ip = "192.168.100.40", hostname = "TV Master Room", vendor = "Samsung Smart TV", category = DeviceCategory.SMART_TV)
+        val tapoPlug = ClientDevice(mac = "AC:A7:F1:F1:41:AE", ip = "192.168.100.55", hostname = "P100", vendor = "TP-Link Tapo", category = DeviceCategory.IOT)
+        val re315 = ClientDevice(mac = "C0:25:E9:44:55:66", ip = "192.168.100.2", hostname = "RE315", vendor = "TP-Link", category = DeviceCategory.ACCESS_POINT)
+        assertFalse(AccessPointSanitizer.isCandidateLanDeviceForAp(smartTv))
+        assertFalse(AccessPointSanitizer.isCandidateLanDeviceForAp(tapoPlug))
+        assertFalse(AccessPointSanitizer.isLikelyNetworkingVendor("TP-Link Tapo"))
+        assertTrue(AccessPointSanitizer.isCandidateLanDeviceForAp(re315))
     }
 }

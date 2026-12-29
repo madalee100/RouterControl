@@ -45,6 +45,21 @@ interface AccessPointDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(ap: AccessPointEntity): Long
 
+    @Query("UPDATE access_points SET customName = :customName WHERE id = :id")
+    suspend fun setCustomName(id: Long, customName: String)
+
+    @Query("UPDATE access_points SET customIcon = :customIcon WHERE id = :id")
+    suspend fun setCustomIcon(id: Long, customIcon: String?)
+
+    @Query("UPDATE access_points SET customName = :customName, customIcon = :customIcon WHERE id = :id")
+    suspend fun updateAppearance(id: Long, customName: String, customIcon: String?)
+
+    @Query("DELETE FROM access_points WHERE id NOT IN (:keepIds)")
+    suspend fun deleteNotInIds(keepIds: List<Long>)
+
+    @Query("DELETE FROM access_points")
+    suspend fun deleteAll()
+
     @Delete
     suspend fun delete(ap: AccessPointEntity)
 }
@@ -92,6 +107,9 @@ interface DeviceDao {
 
     @Query("UPDATE known_devices SET customIcon = :customIcon WHERE mac = :mac")
     suspend fun setCustomIcon(mac: String, customIcon: String?)
+
+    @Query("UPDATE known_devices SET ip = '' WHERE ip = :ip AND UPPER(mac) != UPPER(:activeMac)")
+    suspend fun clearIpForOtherMacs(ip: String, activeMac: String)
 
     @Query("DELETE FROM known_devices WHERE mac IN (:macs)")
     suspend fun deleteByMacs(macs: List<String>)

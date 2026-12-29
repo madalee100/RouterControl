@@ -57,9 +57,9 @@ object GoogleHomeShortcutPublisher {
             shortcuts += buildShortcut(
                 context,
                 id = "rc_reboot_ap_$idx",
-                shortLabel = "Reboot ${ap.name}".take(24),
-                longLabel = "Restart ${ap.name} Access Point",
-                uri = "routercontrol://action/reboot_ap?ap=${Uri.encode(ap.name)}"
+                shortLabel = "Reboot ${ap.displayLabel}".take(24),
+                longLabel = "Restart ${ap.displayLabel} Access Point",
+                uri = "routercontrol://action/reboot_ap?ap=${Uri.encode(ap.displayLabel)}"
             )
         }
 
