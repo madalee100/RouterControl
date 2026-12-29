@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.9.1` (Build `42` • Released `2026-12-29 — Live WE (Telecom Egypt) ISP Account Monthly Quota Sync`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.0` (Build `43` • Released `2026-12-29 — Smart Quota Hub, Daily Burn Chart, Renewal & WE Ardy Alerts, Plan vs Line Audit & Quota Saver`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.9.1`:**
-> - **Direct WE (`my.te.eg`) ISP Account Quota Sync (`WeIspQuotaClient`, `MonthlyQuotaTracker`, `RouterControlRepository`):**
-> - Connects directly over strict HTTPS (`te.eg` added to `network_security_config.xml`) to WE's E-Channel self-care endpoints (`captcha.te.eg` + `api-my.te.eg`) with **zero cloud relays or third-party servers**.
-> - **Human-Entered CAPTCHA Verification (`WeIspAccountSheet`):** Displays WE's CAPTCHA image natively inside a Calm UI bottom sheet whenever `requireInteraction=true` (with 1-tap **New Image** refresh and zero automated CAPTCHA bypass).
-> - **Accurate Multi-Bundle Quota & Renewal Tracking:** Parses WE's 2026 `freeUnitBeanDetailList` (and legacy flat schema) to aggregate your primary plan plus active extra add-on quota bundles (converting GB/MB/KB/Bytes/TB and ignoring non-data units), along with your exact plan name, renewal date, remaining days, safe daily budget (`GB/day`), and optional account balance (`EGP`).
+> **What's New in `v2.0.0`:**
+> - **Dedicated Calm Bento Quota Hub (`QuotaHubScreen`, `MainActivity`, `DashboardScreen`, `MoreScreen`):**
+> - Tapping the Monthly Plan card on either the Home or More screen now opens the dedicated **Quota Hub** (`route = "quota"`) without adding bottom-bar clutter.
+> - Features a dynamic **Hero Quota Ring** showing exact remaining GB, 3 Bento mini-tiles (**Daily Budget**, **Exhaustion Forecast**, **Renewal Date**), and progressive-disclosure **Active Bundles** pills when add-on bundles are active.
+> - **Daily Burn History & Exhaustion Forecaster (`RouterControlDatabase` v5 `MIGRATION_4_5`, `QuotaSnapshotEntity`, `QuotaSnapshotDao`, `MonthlyQuotaTracker`):**
 <!-- AUTO-SYNC:END -->
 
 ---
@@ -107,7 +107,7 @@ Scan the QR code below with your Android phone camera, or click the button to **
 
 ### Auditing, Diagnostics & Smart Home
 - **Router Security & Performance Auditor (Health Score 0–100):** Audits Wi-Fi encryption, WPS, default credentials, UPnP, open gateway ports, 2.4 GHz channel congestion graph, DNS benchmarks, and VDSL line health (`SNR` / `Attenuation` / `CRC`).
-- **Monthly Quota Tracker & Live WE (`my.te.eg`) ISP Sync *(Live-Verified)*:** Read your exact real-time quota, active add-on bundles, renewal date, safe daily budget (`GB/day`), and account balance directly from your WE (Telecom Egypt) account over direct HTTPS with human-entered CAPTCHA & Android Keystore session encryption — with seamless offline Router WAN counter tracking and 75%/90% alerts as fallback. See the [Monthly Plan & ISP Sync Wiki](docs/wiki/Monthly-Plan-and-ISP-Sync.md).
+- **Smart Quota Hub & Live WE (`my.te.eg`) ISP Sync *(Live-Verified)*:** Dedicated Calm Bento **Quota Hub** with Hero Ring, **7-Day Daily Burn Chart**, exhaustion forecasting, **14% VAT Renewal Readiness** & 48h recharge reminders, **WE Ardy** landline bill check, **1-Tap Quota Saver Mode**, **WE Plan Speed vs Line Health** auditing, upgraded **Home Screen Widget**, and quiet 6-hour session-only background sync — all over direct HTTPS with human-entered CAPTCHA & Android Keystore encryption, plus offline Router WAN fallback. See the [Monthly Plan & ISP Sync Wiki](docs/wiki/Monthly-Plan-and-ISP-Sync.md).
 - **Pro Offline Network Toolkit:** Wake-on-LAN (WoL), Ping & Jitter diagnostics, and TCP Port Scanner.
 - **100% Offline Alexa & Google Home Support:** Local **Google Assistant App Actions** (`shortcuts.xml`) + embedded **Alexa Local Smart Bridge** (SSDP/UPnP Hue v1 emulator) supporting the main router, every Access Point, Guest Wi-Fi, Family Shield, and all 4 Smart Modes without any cloud server.
 - **Opt-In Remote Access (From Work / 4G-5G):** Disabled by default for strict offline privacy; optionally switch automatically between Local LAN and Remote control via **WireGuard/Tailscale VPN**, **HTTPS-only DDNS**, or **Home Hub Relay**.

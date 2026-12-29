@@ -3,11 +3,18 @@
  */
 package com.routercontrol.app.domain.quota
 
+import com.routercontrol.app.domain.model.DailyQuotaBar
 import com.routercontrol.app.domain.model.IspQuotaSnapshot
+import com.routercontrol.app.domain.model.QuotaHistoryPoint
+import com.routercontrol.app.domain.model.QuotaRenewalReadiness
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
@@ -178,7 +185,10 @@ class MonthlyQuotaTracker {
             ispBundles = snapshot.bundles,
             ispConnected = true,
             ispLastSyncedMillis = nowMillis,
-            ispSessionValid = true
+            ispSessionValid = true,
+            ispLandlineStatus = snapshot.landlineInfo?.statusLabel ?: current.ispLandlineStatus,
+            ispLandlineHasDueBill = snapshot.landlineInfo?.hasUnpaidBill ?: current.ispLandlineHasDueBill,
+            ispLandlineMaskedNumber = snapshot.landlineInfo?.maskedNumber ?: current.ispLandlineMaskedNumber
         )
         return recomputeForecast(updated, daysElapsed)
     }
@@ -291,5 +301,166 @@ class MonthlyQuotaTracker {
             current.alertAt75Enabled && previousPercent < 0.75f && nowPct >= 0.75f -> 75
             else -> null
         }
+    }
+
+    data class QuotaBurnForecast(
+        val recentDailyAvgGb: Double,
+        val estimatedDaysLeft: Int,
+        val daysShortOfRenewal: Int,
+        val willLastUntilRenewal: Boolean
+    )
+
+    /**
+     * Evaluates whether the user's WE account balance covers the upcoming monthly renewal
+     * including Egypt's 14% telecom VAT.
+     */
+    fun evaluateRenewalReadiness(
+        balanceEgp: Double?,
+        renewalCostExVatEgp: Double?,
+        vatRate: Double = EGYPT_VAT_RATE
+    ): QuotaRenewalReadiness {
+        if (renewalCostExVatEgp == null || renewalCostExVatEgp <= 0.0) {
+            return QuotaRenewalReadiness(
+                balanceEgp = balanceEgp,
+                renewalCostExVatEgp = renewalCostExVatEgp,
+                renewalCostIncVatEgp = null,
+                shortfallEgp = 0.0,
+                isReady = false
+            )
+        }
+        val incVat = round2(renewalCostExVatEgp * (1.0 + vatRate))
+        val bal = (balanceEgp ?: 0.0).coerceAtLeast(0.0)
+        val shortfall = round2((incVat - bal).coerceAtLeast(0.0))
+        return QuotaRenewalReadiness(
+            balanceEgp = balanceEgp,
+            renewalCostExVatEgp = round2(renewalCostExVatEgp),
+            renewalCostIncVatEgp = incVat,
+            shortfallEgp = shortfall,
+            isReady = balanceEgp != null && shortfall <= 0.01
+        )
+    }
+
+    /**
+     * Aggregates chronological [QuotaHistoryPoint] snapshots into per-day GB burn bars
+     * for the last [days] calendar days, handling cycle rollovers cleanly without negative bars.
+     */
+    fun buildDailyUsageBars(
+        snapshots: List<QuotaHistoryPoint>,
+        days: Int = 7,
+        nowMillis: Long = System.currentTimeMillis(),
+        locale: Locale = Locale.getDefault()
+    ): List<DailyQuotaBar> {
+        val safeDays = days.coerceIn(3, 30)
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFmt = SimpleDateFormat("EEE", locale)
+
+        // Pick the latest snapshot per calendar day
+        val latestByDay = LinkedHashMap<String, QuotaHistoryPoint>()
+        snapshots.sortedBy { it.timestampMillis }.forEach { pt ->
+            latestByDay[pt.dayKey] = pt
+        }
+
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -(safeDays - 1))
+        }
+
+        // Seed previous day's consumed value from the latest snapshot strictly before our window
+        val windowStartKey = dayFmt.format(cal.time)
+        var prevConsumed: Double? = snapshots
+            .filter { it.dayKey < windowStartKey }
+            .maxByOrNull { it.timestampMillis }
+            ?.consumedGb
+
+        val todayKey = dayFmt.format(Date(nowMillis))
+        val result = ArrayList<DailyQuotaBar>(safeDays)
+        for (i in 0 until safeDays) {
+            val dKey = dayFmt.format(cal.time)
+            val shortLabel = labelFmt.format(cal.time).take(3)
+            val daySnap = latestByDay[dKey]
+            val used = if (daySnap != null) {
+                val delta = when {
+                    prevConsumed == null -> {
+                        // First recorded day: use intra-day spread if multiple samples exist on this day
+                        val sameDay = snapshots.filter { it.dayKey == dKey }.sortedBy { it.timestampMillis }
+                        if (sameDay.size >= 2) {
+                            (sameDay.last().consumedGb - sameDay.first().consumedGb).coerceAtLeast(0.0)
+                        } else {
+                            0.0
+                        }
+                    }
+                    daySnap.consumedGb >= prevConsumed -> daySnap.consumedGb - prevConsumed
+                    else -> daySnap.consumedGb // Cycle rolled over to a fresh month
+                }
+                prevConsumed = daySnap.consumedGb
+                round2(delta.coerceAtLeast(0.0))
+            } else {
+                0.0
+            }
+            result.add(
+                DailyQuotaBar(
+                    dayKey = dKey,
+                    shortLabel = shortLabel,
+                    usedGb = used,
+                    isToday = dKey == todayKey
+                )
+            )
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return result
+    }
+
+    /**
+     * Forecasts remaining days based on recent daily burn history (falling back to cycle average).
+     */
+    fun computeBurnRateForecast(
+        state: QuotaState,
+        dailyBars: List<DailyQuotaBar>
+    ): QuotaBurnForecast {
+        val activeDays = dailyBars.filter { it.usedGb > 0.05 }
+        val avgBurn = if (activeDays.size >= 2) {
+            activeDays.map { it.usedGb }.average()
+        } else {
+            state.dailyAverageGb
+        }
+        val remaining = state.remainingGb
+        val renewalDays = state.daysUntilRenewal.coerceAtLeast(0)
+        if (remaining <= 0.01) {
+            return QuotaBurnForecast(
+                recentDailyAvgGb = round2(avgBurn),
+                estimatedDaysLeft = 0,
+                daysShortOfRenewal = renewalDays,
+                willLastUntilRenewal = renewalDays == 0
+            )
+        }
+        if (avgBurn <= 0.05) {
+            return QuotaBurnForecast(
+                recentDailyAvgGb = 0.0,
+                estimatedDaysLeft = renewalDays.coerceAtLeast(1),
+                daysShortOfRenewal = 0,
+                willLastUntilRenewal = true
+            )
+        }
+        val estDays = (remaining / avgBurn).roundToInt().coerceIn(0, 365)
+        val shortBy = (renewalDays - estDays).coerceAtLeast(0)
+        return QuotaBurnForecast(
+            recentDailyAvgGb = round2(avgBurn),
+            estimatedDaysLeft = estDays,
+            daysShortOfRenewal = shortBy,
+            willLastUntilRenewal = shortBy == 0
+        )
+    }
+
+    companion object {
+        const val EGYPT_VAT_RATE = 0.14
+
+        fun formatDayKey(timestampMillis: Long = System.currentTimeMillis()): String =
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMillis))
+
+        private fun round2(v: Double): Double = round(v * 100.0) / 100.0
     }
 }

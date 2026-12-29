@@ -90,3 +90,14 @@ data class TimelineEventEntity(
     val detailAr: String,
     val severity: String
 )
+
+@Entity(tableName = "quota_snapshots")
+data class QuotaSnapshotEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestampMillis: Long,
+    val dayKey: String,
+    val consumedGb: Double,
+    val totalGb: Double,
+    val remainingGb: Double,
+    val source: String
+)

@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.routercontrol.app.data.local.entity.AccessPointEntity
 import com.routercontrol.app.data.local.entity.DeviceEntity
+import com.routercontrol.app.data.local.entity.QuotaSnapshotEntity
 import com.routercontrol.app.data.local.entity.RouterProfileEntity
 import com.routercontrol.app.data.local.entity.ScheduleEntity
 import com.routercontrol.app.data.local.entity.TimelineEventEntity
@@ -142,5 +143,23 @@ interface TimelineDao {
     suspend fun insert(event: TimelineEventEntity)
 
     @Query("DELETE FROM timeline_events")
+    suspend fun clearAll()
+}
+
+@Dao
+interface QuotaSnapshotDao {
+    @Query("SELECT * FROM quota_snapshots ORDER BY timestampMillis ASC")
+    fun observeAll(): Flow<List<QuotaSnapshotEntity>>
+
+    @Query("SELECT * FROM quota_snapshots WHERE timestampMillis >= :sinceMillis ORDER BY timestampMillis ASC")
+    suspend fun getSince(sinceMillis: Long): List<QuotaSnapshotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(snapshot: QuotaSnapshotEntity)
+
+    @Query("DELETE FROM quota_snapshots WHERE timestampMillis < :cutoffMillis")
+    suspend fun pruneOlderThan(cutoffMillis: Long)
+
+    @Query("DELETE FROM quota_snapshots")
     suspend fun clearAll()
 }

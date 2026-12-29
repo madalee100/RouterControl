@@ -561,6 +561,36 @@
     <string name="quota_used_label">المستهلك حالياً (GB)</string>
     <string name="quota_used_hint">اختياري: أدخل الاستهلاك من تطبيق الشركة للمعايرة</string>
     <string name="quota_reset_now">تصفير الآن</string>
+    <string name="header_hi_quota">الباقة الشهرية</string>
+    <string name="header_title_quota">مركز الباقة</string>
+    <string name="header_sub_quota">متابعة WE الحية، السحب اليومي وجاهزية التجديد</string>
+    <string name="quota_hub_gb_left_ring">جيجا متبقية</string>
+    <string name="quota_hub_tile_budget">المسموح يومياً</string>
+    <string name="quota_hub_tile_forecast">التوقع</string>
+    <string name="quota_hub_tile_renewal">التجديد</string>
+    <string name="quota_hub_forecast_ok">تكفي للشهر ✓</string>
+    <string name="quota_hub_forecast_short">تخلص بدري %1$dي</string>
+    <string name="quota_hub_burn_title">الاستهلاك اليومي</string>
+    <string name="quota_hub_burn_sub">الخط المتقطع = %1$s جيجا/يوم المسموح يومياً</string>
+    <string name="quota_hub_burn_empty">تُبنى خريطة السحب اليومي تلقائياً مع استمرار المزامنة على مدار الأيام.</string>
+    <string name="quota_hub_burn_today">اليوم</string>
+    <string name="quota_hub_billing_title">التجديد والخط الأرضي</string>
+    <string name="quota_hub_balance_label">رصيد WE الحالي</string>
+    <string name="quota_hub_renewal_cost_label">تكلفة التجديد (شامل 14% ضريبة)</string>
+    <string name="quota_hub_renewal_ready">جاهز للتجديد ✓</string>
+    <string name="quota_hub_renewal_shortfall">اشحن ~%1$s ج.م قبل %2$s</string>
+    <string name="quota_hub_landline_label">التليفون الأرضي (WE Ardy)</string>
+    <string name="quota_hub_landline_active">نشط ✓</string>
+    <string name="quota_hub_landline_due">فاتورة مستحقة — سددها لتفادي الفصل</string>
+    <string name="quota_hub_saver_title">وضع توفير الباقة</string>
+    <string name="quota_hub_saver_sub">وضع التصفح، قفل شبكة الضيوف وتنبيه السحب العالي عند 12 ميجا</string>
+    <string name="quota_hub_saver_active_pill">نشط</string>
+    <string name="quota_hub_saver_auto_label">تفعيل تلقائي لما يتبقى ≤ %1$d%%</string>
+    <string name="quota_hub_autosync_title">مزامنة هادئة بالخلفية (كل 6 ساعات)</string>
+    <string name="quota_hub_autosync_sub">تستخدم الجلسة الحالية فقط — بدون محاولات دخول أو خطر حظر</string>
+    <string name="quota_hub_manage_we">حساب WE</string>
+    <string name="quota_hub_open_details">افتح مركز الباقة</string>
+    <string name="widget_quota_gb_left">فاضل %1$s GB • %2$dي</string>
 
     <!-- تحسينات الرئيسية والحماية -->
     <string name="home_tap_to_scan">اضغط للفحص</string>

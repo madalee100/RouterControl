@@ -14,6 +14,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -32,27 +33,55 @@ import androidx.glance.text.TextStyle
 import com.routercontrol.app.MainActivity
 import com.routercontrol.app.R
 import com.routercontrol.app.RouterControlApp
+import com.routercontrol.app.domain.model.QuotaUsageSource
 import java.util.Locale
 
 class RouterGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = (context.applicationContext as? RouterControlApp)?.container?.repository
+        runCatching { repo?.ensureInitializedForWorker() }
+
         val downMbps = repo?.bandwidth?.value?.downloadMbps ?: 0.0
         val deviceCount = repo?.devices?.value?.count { it.isOnline && !it.isBlocked } ?: 0
         val activeMode = repo?.smartMode?.value?.activeMode?.name ?: "NORMAL"
-        val quotaPct = ((repo?.quota?.value?.usagePercent ?: 0f) * 100).toInt()
+        val quota = repo?.quota?.value
+        val usagePct = quota?.usagePercent ?: 0f
+        val quotaPctInt = (usagePct * 100).toInt().coerceIn(0, 100)
+        val hasLiveQuota = quota != null &&
+            (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT || quota.consumedGb > 0.0)
 
-        val title = context.getString(R.string.app_name)
-        val speedText = if (downMbps > 0.0) {
+        val title = if (quota != null && quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
+            quota.ispPlanName
+        } else {
+            context.getString(R.string.app_name)
+        }
+        val primaryHeadline = if (hasLiveQuota && quota != null) {
+            String.format(Locale.US, "%.1f GB", quota.remainingGb)
+        } else if (downMbps > 0.0) {
             String.format(Locale.US, "%.1f Mbps", downMbps)
         } else {
             "-- Mbps"
         }
         val onlineText = context.getString(R.string.widget_online_count, deviceCount)
-        val quotaText = context.getString(R.string.widget_quota_pct, quotaPct)
+        val quotaSubText = if (hasLiveQuota && quota != null) {
+            context.getString(
+                R.string.widget_quota_gb_left,
+                String.format(Locale.US, "%.1f", quota.remainingGb),
+                quota.daysUntilRenewal
+            )
+        } else {
+            context.getString(R.string.widget_quota_pct, quotaPctInt)
+        }
 
         provideContent {
-            CalmWidgetContent(title, speedText, activeMode, onlineText, quotaText)
+            CalmWidgetContent(
+                title = title,
+                primaryHeadline = primaryHeadline,
+                activeMode = activeMode,
+                onlineText = onlineText,
+                quotaSubText = quotaSubText,
+                usageProgress = usagePct
+            )
         }
     }
 }
@@ -60,16 +89,23 @@ class RouterGlanceWidget : GlanceAppWidget() {
 @Composable
 private fun CalmWidgetContent(
     title: String,
-    speedText: String,
+    primaryHeadline: String,
     activeMode: String,
     onlineText: String,
-    quotaText: String
+    quotaSubText: String,
+    usageProgress: Float
 ) {
     val bgColor = ColorProvider(day = Color(0xFFF3F1E8), night = Color(0xFF181F1B))
     val titleColor = ColorProvider(day = Color(0xFF295E4B), night = Color(0xFFADDACA))
     val badgeColor = ColorProvider(day = Color(0xFF386F5E), night = Color(0xFF7FB39B))
     val valueColor = ColorProvider(day = Color(0xFF232C28), night = Color(0xFFF0EEE6))
     val mutedColor = ColorProvider(day = Color(0xFF52605A), night = Color(0xFFA3B2A9))
+    val trackColor = ColorProvider(day = Color(0xFFDDD8C8), night = Color(0xFF2A3630))
+    val progressColor = when {
+        usageProgress >= 0.90f -> ColorProvider(day = Color(0xFFC84336), night = Color(0xFFFF8A7E))
+        usageProgress >= 0.75f -> ColorProvider(day = Color(0xFFD07A28), night = Color(0xFFFFB76B))
+        else -> ColorProvider(day = Color(0xFF295E4B), night = Color(0xFF7AD3AE))
+    }
 
     Column(
         modifier = GlanceModifier
@@ -87,10 +123,11 @@ private fun CalmWidgetContent(
         ) {
             Text(
                 text = title,
+                maxLines = 1,
                 style = TextStyle(
                     color = titleColor,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    fontSize = 13.sp
                 )
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
@@ -103,25 +140,32 @@ private fun CalmWidgetContent(
                 )
             )
         }
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(6.dp))
         Text(
-            text = speedText,
+            text = primaryHeadline,
             style = TextStyle(
                 color = valueColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 23.sp
+                fontSize = 22.sp
             )
+        )
+        Spacer(modifier = GlanceModifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = usageProgress.coerceIn(0f, 1f),
+            modifier = GlanceModifier.fillMaxWidth().height(6.dp),
+            color = progressColor,
+            backgroundColor = trackColor
         )
         Spacer(modifier = GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
                 text = onlineText,
-                style = TextStyle(color = mutedColor, fontSize = 12.sp)
+                style = TextStyle(color = mutedColor, fontSize = 11.5.sp)
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             Text(
-                text = quotaText,
-                style = TextStyle(color = mutedColor, fontSize = 12.sp)
+                text = quotaSubText,
+                style = TextStyle(color = progressColor, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
             )
         }
     }

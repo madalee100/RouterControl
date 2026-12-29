@@ -103,6 +103,8 @@ fun MoreScreen(
     ispAuthState: IspAuthUiState = IspAuthUiState(),
     savedWeLandline: String = "",
     hasSavedWePassword: Boolean = false,
+    quotaSaverEnabled: Boolean = false,
+    onOpenQuotaHub: () -> Unit = {},
     onSaveQuota: (Double, Int, Double?) -> Unit = { _, _, _ -> },
     onSyncQuotaFromRouter: () -> Unit = {},
     onSyncQuotaFromIsp: () -> Unit = {},
@@ -180,10 +182,10 @@ fun MoreScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        // 1. Interactive Monthly Plan card (WE ISP live sync + Router WAN fallback + Manual edit)
+        // 1. Calm Monthly Plan summary card (taps straight into dedicated QuotaHubScreen)
         CalmStaggeredEntrance(index = 0) {
             CalmCard(
-                onClick = { showQuotaSheet = true },
+                onClick = onOpenQuotaHub,
                 borderColor = if (quota.usagePercent >= 0.85f) p.orange.border else p.border
             ) {
                 Row(
@@ -231,7 +233,7 @@ fun MoreScreen(
                         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         Icon(
                             imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                            contentDescription = stringResource(R.string.quota_configure),
+                            contentDescription = stringResource(R.string.quota_hub_open_details),
                             tint = p.faint,
                             modifier = Modifier
                                 .padding(start = 2.dp)
@@ -240,8 +242,8 @@ fun MoreScreen(
                     }
                 }
 
-                // Live WE status pills (linked / balance / session expired)
-                if (quota.ispConnected) {
+                // Compact live status pills (max 3 calm pills, zero clutter)
+                if (quota.ispConnected || quotaSaverEnabled) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -250,17 +252,21 @@ fun MoreScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CalmPill(
-                            text = stringResource(
-                                if (quota.ispSessionValid) R.string.quota_we_connected_pill
-                                else R.string.quota_we_session_expired_pill
-                            ),
-                            tone = if (quota.ispSessionValid) p.purple else p.orange,
-                            modifier = Modifier.clickable {
-                                lastSyncedSeenInSheet = quota.ispLastSyncedMillis
-                                showWeSheet = true
-                            }
-                        )
+                        if (quota.ispConnected) {
+                            CalmPill(
+                                text = stringResource(
+                                    if (quota.ispSessionValid) R.string.quota_we_connected_pill
+                                    else R.string.quota_we_session_expired_pill
+                                ),
+                                tone = if (quota.ispSessionValid) p.purple else p.orange
+                            )
+                        }
+                        if (quotaSaverEnabled) {
+                            CalmPill(
+                                text = stringResource(R.string.quota_hub_saver_title),
+                                tone = p.green
+                            )
+                        }
                         quota.ispBalanceEgp?.let { bal ->
                             CalmPill(
                                 text = stringResource(

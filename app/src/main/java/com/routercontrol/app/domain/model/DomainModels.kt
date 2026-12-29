@@ -377,11 +377,54 @@ data class IspQuotaSnapshot(
     val expiresMillis: Long = 0L,
     val remainingDaysHint: Int? = null,
     val bundles: List<IspQuotaBundle> = emptyList(),
+    val landlineInfo: WeLandlineInfo? = null,
     val syncedAtMillis: Long = System.currentTimeMillis()
 ) {
     fun displayPlanName(isArabic: Boolean): String =
         if (isArabic) planNameAr.ifBlank { planNameEn } else planNameEn.ifBlank { planNameAr }
 }
+
+data class WeLandlineInfo(
+    val number: String = "",
+    val maskedNumber: String = "",
+    val statusLabel: String = "",
+    val isActive: Boolean = true,
+    val hasUnpaidBill: Boolean = false,
+    val balanceEgp: Double? = null
+)
+
+data class QuotaHistoryPoint(
+    val timestampMillis: Long,
+    val dayKey: String,
+    val consumedGb: Double,
+    val totalGb: Double,
+    val remainingGb: Double,
+    val source: String
+)
+
+data class DailyQuotaBar(
+    val dayKey: String,
+    val shortLabel: String,
+    val usedGb: Double,
+    val isToday: Boolean = false
+)
+
+data class QuotaRenewalReadiness(
+    val balanceEgp: Double?,
+    val renewalCostExVatEgp: Double?,
+    val renewalCostIncVatEgp: Double?,
+    val shortfallEgp: Double,
+    val isReady: Boolean
+)
+
+data class QuotaSaverState(
+    val isEnabled: Boolean = false,
+    val autoEnableEnabled: Boolean = false,
+    val autoEnableThresholdPercent: Int = 15,
+    val previousSmartMode: String = "",
+    val previousSpeedThresholdMbps: Double = 25.0,
+    val activatedAtMillis: Long = 0L
+)
 
 data class IspAuthUiState(
     val provider: IspProviderType = IspProviderType.WE_EGYPT,
@@ -424,13 +467,20 @@ data class QuotaState(
     val ispBundles: List<IspQuotaBundle> = emptyList(),
     val ispConnected: Boolean = false,
     val ispLastSyncedMillis: Long = 0L,
-    val ispSessionValid: Boolean = false
+    val ispSessionValid: Boolean = false,
+    val ispLandlineStatus: String = "",
+    val ispLandlineHasDueBill: Boolean = false,
+    val ispLandlineMaskedNumber: String = "",
+    val ispAutoSyncEnabled: Boolean = true
 ) {
     val usagePercent: Float
         get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)
 
     val remainingGb: Double
         get() = (monthlyCapGb - consumedGb).coerceAtLeast(0.0)
+
+    val remainingPercent: Int
+        get() = ((1f - usagePercent) * 100f).toInt().coerceIn(0, 100)
 
     val dailySafeBudgetGb: Double
         get() = if (daysUntilRenewal <= 0) remainingGb else (remainingGb / daysUntilRenewal.coerceAtLeast(1))

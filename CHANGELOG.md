@@ -5,6 +5,30 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-29 — Smart Quota Hub, Daily Burn Chart, Renewal & WE Ardy Alerts, Plan vs Line Audit & Quota Saver
+
+### Added
+- **Dedicated Calm Bento Quota Hub (`QuotaHubScreen`, `MainActivity`, `DashboardScreen`, `MoreScreen`):**
+  - Tapping the Monthly Plan card on either the Home or More screen now opens the dedicated **Quota Hub** (`route = "quota"`) without adding bottom-bar clutter.
+  - Features a dynamic **Hero Quota Ring** showing exact remaining GB, 3 Bento mini-tiles (**Daily Budget**, **Exhaustion Forecast**, **Renewal Date**), and progressive-disclosure **Active Bundles** pills when add-on bundles are active.
+- **Daily Burn History & Exhaustion Forecaster (`RouterControlDatabase` v5 `MIGRATION_4_5`, `QuotaSnapshotEntity`, `QuotaSnapshotDao`, `MonthlyQuotaTracker`):**
+  - Stores timestamped daily quota snapshots locally in Room DB (`quota_snapshots`, auto-pruned after 60 days).
+  - Renders a native Jetpack Compose `Canvas` **7-Day Daily Usage Bar Chart** with a dashed **Safe Daily Budget** guide line (green bars under budget, soft orange bars above budget) and forecasts whether remaining data will last until renewal.
+- **14% VAT Renewal Readiness & WE Ardy Landline Check (`WeIspQuotaClient`, `MonthlyQuotaTracker`, `RouterControlRepository`):**
+  - Compares your live WE balance against estimated monthly renewal cost including Egypt's **14% telecom VAT**, displaying `Ready for renewal ✓` or the exact recharge shortfall — plus a single daily notification 48 hours before renewal if balance is insufficient.
+  - Best-effort `getAssociatedLines` check detects your home **WE Ardy** voice landline status and warns if an unpaid landline bill risks interrupting home internet.
+- **1-Tap Quota Saver Mode (`RouterControlRepository`, `QuotaHubScreen`):**
+  - Switches to **Browsing** Smart Mode, disables Guest Wi-Fi if active, and tightens high-speed bandwidth hog alerts to `12 Mbps` — with optional **Auto-Enable** when remaining quota drops below a chosen percentage (`10%` / `15%` / `20%` / `25%`), and automatic restoration of your previous mode & threshold when turned off or when the billing cycle renews.
+- **WE Plan Speed vs Actual Line Health Audit (`RouterAuditorEngine`):**
+  - Automatically compares your subscribed WE download tier (`planDownMbps`) against your router's VDSL line rate (or latest speed test) inside the Security & Performance Auditor, flagging lines delivering `< 70%` of subscribed speed with actionable steps.
+- **Upgraded Home Screen Widget & Quiet Background Sync (`RouterGlanceWidget`, `IspQuotaSyncWorker`):**
+  - Upgraded the Glance widget to show live remaining GB, renewal countdown, and a dynamic green/orange/red linear progress bar, updated automatically after every sync.
+  - Added optional 6-hour **Quiet Background Sync** (`WorkManager`) that strictly reuses the active encrypted WE session only — never submits login credentials or CAPTCHA requests in the background, guaranteeing zero account lockout risk.
+
+### Fixed
+- **CI / CodeQL Docs-Only Build Cache Failure (`.github/workflows/security-and-quality.yml`):**
+  - Updated the CodeQL manual Android build step to run `./gradlew clean assembleDebug --no-daemon --no-build-cache` so docs-only commits never fail CodeQL finalization due to cached compilation tasks.
+
 ## [1.9.1] - 2026-12-29 — Live WE (Telecom Egypt) ISP Account Monthly Quota Sync
 
 ### Added

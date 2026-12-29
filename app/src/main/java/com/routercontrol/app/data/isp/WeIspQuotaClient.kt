@@ -7,6 +7,7 @@ import com.routercontrol.app.domain.model.IspErrorKind
 import com.routercontrol.app.domain.model.IspProviderType
 import com.routercontrol.app.domain.model.IspQuotaBundle
 import com.routercontrol.app.domain.model.IspQuotaSnapshot
+import com.routercontrol.app.domain.model.WeLandlineInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -398,12 +399,23 @@ class WeIspQuotaClient(
             messageAr = "لم يرجع سيرفر WE أي باقات إنترنت نشطة لهذا الخط."
         )
 
+        // 4. Optional associated landline (WE Ardy) check — strictly best-effort
+        val landlineInfo = runCatching {
+            val assocHeaders = apiHeaders(csrfToken = session.csrfToken, uToken = session.uToken.ifBlank { null })
+            val assocJson = postJson(client, "$API_BASE/v1/auth/getAssociatedLines", assocHeaders, "{}")
+            if (isRetOk(assocJson)) {
+                parseAssociatedLandlineJson(assocJson, session.landline)
+            } else {
+                null
+            }
+        }.getOrNull()
+
         val now = System.currentTimeMillis()
         val updatedSession = session.copy(
             cookies = jar.exportCookies(),
             lastOkAtMillis = now
         )
-        WeFetchResult.Success(updatedSession, snapshot)
+        WeFetchResult.Success(updatedSession, snapshot.copy(landlineInfo = landlineInfo))
     }
 
     private suspend fun authenticateAndFetch(
@@ -686,6 +698,79 @@ class WeIspQuotaClient(
             val first = list.firstOrNull() as? JsonObject ?: return null
             val raw = first.dbl("totalAmount") ?: return null
             return round2(raw / 10000.0)
+        }
+
+        /**
+         * Best-effort parser for WE `getAssociatedLines` response to detect the voice landline (WE Ardy)
+         * sharing the home internet line and surface active vs due/suspended status.
+         */
+        fun parseAssociatedLandlineJson(root: JsonObject, homeLandline: String): WeLandlineInfo? {
+            val bodyElem = root["body"] ?: return null
+            val rawList: List<JsonObject> = when (bodyElem) {
+                is JsonArray -> bodyElem.mapNotNull { it as? JsonObject }
+                is JsonObject -> {
+                    val nested = listOf("associatedLines", "lineList", "subscriberList", "lines", "list", "accounts")
+                        .firstNotNullOfOrNull { key -> (bodyElem[key] as? JsonArray)?.takeIf { it.isNotEmpty() } }
+                    nested?.mapNotNull { it as? JsonObject } ?: emptyList()
+                }
+                else -> emptyList()
+            }
+            if (rawList.isEmpty()) return null
+
+            val cleanHome = homeLandline.filter(Char::isDigit)
+            val strippedHome = cleanHome.trimStart('0')
+
+            val match = rawList.firstOrNull { item ->
+                val svcType = (
+                    item.str("serviceType") + " " +
+                        item.str("numberServiceType") + " " +
+                        item.str("type") + " " +
+                        item.str("lineType") + " " +
+                        item.str("productName")
+                    ).uppercase()
+                val rawNum = item.str("serviceNumber")
+                    .ifBlank { item.str("msisdn") }
+                    .ifBlank { item.str("acctId") }
+                    .ifBlank { item.str("number") }
+                val isFbb = rawNum.startsWith("FBB", ignoreCase = true) ||
+                    "FBB" in svcType || "ADSL" in svcType || "VDSL" in svcType || "BROADBAND" in svcType
+                if (isFbb) return@firstOrNull false
+
+                val isLandlineType = listOf("FIXED", "VOICE", "ARDY", "LANDLINE", "PSTN", "FL").any { it in svcType }
+                val itemDigits = rawNum.filter(Char::isDigit)
+                val matchesHomeDigits = strippedHome.isNotEmpty() && itemDigits.endsWith(strippedHome)
+                isLandlineType || matchesHomeDigits
+            } ?: return null
+
+            val rawNum = match.str("serviceNumber")
+                .ifBlank { match.str("msisdn") }
+                .ifBlank { match.str("number") }
+                .ifBlank { homeLandline }
+            val normalizedNum = normalizeLandline(rawNum) ?: cleanHome
+            val statusRaw = match.str("status")
+                .ifBlank { match.str("subscriberStatus") }
+                .ifBlank { match.str("lineStatus") }
+                .ifBlank { match.str("state") }
+            val statusLow = statusRaw.lowercase()
+
+            val dueAmount = match.dbl("unpaidAmount")
+                ?: match.dbl("dueAmount")
+                ?: match.dbl("billAmount")
+                ?: match.dbl("openAmount")
+            val balance = match.dbl("balance")?.let { if (it > 10000.0) round2(it / 10000.0) else round2(it) }
+
+            val isSuspended = listOf("suspend", "bar", "inactive", "disconnect", "freeze", "overdue", "unpaid", "stop")
+                .any { it in statusLow }
+            val hasDueBill = isSuspended || (dueAmount != null && dueAmount > 0.0)
+
+            return WeLandlineInfo(
+                number = normalizedNum,
+                maskedNumber = maskLandline(normalizedNum),
+                statusLabel = statusRaw.ifBlank { if (hasDueBill) "Due" else "Active" },
+                isActive = !isSuspended,
+                hasUnpaidBill = hasDueBill,
+                balanceEgp = balance
+            )
         }
 
         fun parseOfferingsJson(root: JsonObject): WeOfferMeta {

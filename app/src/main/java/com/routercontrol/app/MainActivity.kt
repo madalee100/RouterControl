@@ -85,6 +85,7 @@ import com.routercontrol.app.ui.network.NetworkScreen
 import com.routercontrol.app.ui.network.NetworkTab
 import com.routercontrol.app.ui.onboarding.OnboardingScreen
 import com.routercontrol.app.ui.protection.ProtectionScreen
+import com.routercontrol.app.ui.quota.QuotaHubScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
 import com.routercontrol.app.ui.settings.SettingsSection
 import com.routercontrol.app.ui.theme.RouterControlTheme
@@ -253,6 +254,7 @@ private fun RouterControlRootScaffold(
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
     var networkTab by rememberSaveable { mutableStateOf(NetworkTab.GUEST_WIFI) }
     var timelineReturnRoute by rememberSaveable { mutableStateOf("dashboard") }
+    var quotaReturnRoute by rememberSaveable { mutableStateOf("more") }
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
@@ -267,6 +269,8 @@ private fun RouterControlRootScaffold(
     val guestWifi by repo.guestWifi.collectAsState()
     val isTogglingGuestWifi by repo.isTogglingGuestWifi.collectAsState()
     val quota by repo.quota.collectAsState()
+    val quotaHistory by repo.quotaHistory.collectAsState(initial = emptyList())
+    val quotaSaver by repo.quotaSaver.collectAsState()
     val ispAuthState by repo.ispAuthState.collectAsState()
     var savedWeLandline by remember { mutableStateOf("") }
     var hasSavedWePassword by remember { mutableStateOf(false) }
@@ -411,6 +415,11 @@ private fun RouterControlRootScaffold(
             headerTitle = stringResource(R.string.header_title_timeline)
             headerSubtitle = stringResource(R.string.header_sub_timeline, timeline.size)
         }
+        "quota" -> {
+            headerHi = stringResource(R.string.header_hi_quota)
+            headerTitle = stringResource(R.string.header_title_quota)
+            headerSubtitle = stringResource(R.string.header_sub_quota)
+        }
         else -> {
             headerHi = stringResource(R.string.header_hi_home)
             headerTitle = stringResource(R.string.header_title_home)
@@ -419,7 +428,11 @@ private fun RouterControlRootScaffold(
     }
 
     BackHandler(enabled = showHeader && currentRoute !in MAIN_ROUTES) {
-        currentRoute = if (currentRoute == "timeline") timelineReturnRoute else parentRouteOf(currentRoute)
+        currentRoute = when (currentRoute) {
+            "timeline" -> timelineReturnRoute
+            "quota" -> quotaReturnRoute
+            else -> parentRouteOf(currentRoute)
+        }
     }
 
     Scaffold(
@@ -456,10 +469,10 @@ private fun RouterControlRootScaffold(
                         subtitle = headerSubtitle,
                         showBack = currentRoute !in MAIN_ROUTES,
                         onBack = {
-                            currentRoute = if (currentRoute == "timeline") {
-                                timelineReturnRoute
-                            } else {
-                                parentRouteOf(currentRoute)
+                            currentRoute = when (currentRoute) {
+                                "timeline" -> timelineReturnRoute
+                                "quota" -> quotaReturnRoute
+                                else -> parentRouteOf(currentRoute)
                             }
                         },
                         onOpenPreferences = { showPreferencesSheet = true },
@@ -468,9 +481,13 @@ private fun RouterControlRootScaffold(
                                 scope.launch {
                                     isRefreshing = true
                                     try {
-                                        repo.refreshAll()
-                                        if (currentRoute == "aps" || (currentRoute == "network" && networkTab == NetworkTab.ACCESS_POINTS)) {
-                                            repo.discoverAccessPoints()
+                                        if (currentRoute == "quota" && quota.ispConnected) {
+                                            repo.syncQuotaFromIsp()
+                                        } else {
+                                            repo.refreshAll()
+                                            if (currentRoute == "aps" || (currentRoute == "network" && networkTab == NetworkTab.ACCESS_POINTS)) {
+                                                repo.discoverAccessPoints()
+                                            }
                                         }
                                     } finally {
                                         isRefreshing = false
@@ -540,6 +557,10 @@ private fun RouterControlRootScaffold(
                                 onOpenProtection = { currentRoute = "protection" },
                                 onOpenMoods = { currentRoute = "moods" },
                                 onOpenMore = { currentRoute = "more" },
+                                onOpenQuotaHub = {
+                                    quotaReturnRoute = "dashboard"
+                                    currentRoute = "quota"
+                                },
                                 onOpenTimeline = { currentRoute = "timeline" },
                                 onToggleFamilyShield = { en ->
                                     scope.launch { repo.setAdultContentShield(en, adultShield.provider) }
@@ -651,6 +672,11 @@ private fun RouterControlRootScaffold(
                                 ispAuthState = ispAuthState,
                                 savedWeLandline = savedWeLandline,
                                 hasSavedWePassword = hasSavedWePassword,
+                                quotaSaverEnabled = quotaSaver.isEnabled,
+                                onOpenQuotaHub = {
+                                    quotaReturnRoute = "more"
+                                    currentRoute = "quota"
+                                },
                                 onSaveQuota = { cap, day, used ->
                                     scope.launch { repo.updateQuotaSettings(cap, day, used) }
                                 },
@@ -693,6 +719,51 @@ private fun RouterControlRootScaffold(
                                 onOpenUpdatesSettings = {
                                     settingsSection = SettingsSection.UPDATES
                                     currentRoute = "settings"
+                                }
+                            )
+
+                            "quota" -> QuotaHubScreen(
+                                quota = quota,
+                                quotaHistory = quotaHistory,
+                                quotaSaver = quotaSaver,
+                                ispAuthState = ispAuthState,
+                                savedWeLandline = savedWeLandline,
+                                hasSavedWePassword = hasSavedWePassword,
+                                onSaveQuota = { cap, day, used ->
+                                    scope.launch { repo.updateQuotaSettings(cap, day, used) }
+                                },
+                                onSyncQuotaFromRouter = {
+                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromRouter() }
+                                },
+                                onSyncQuotaFromIsp = {
+                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromIsp() }
+                                },
+                                onConnectWeAccount = { landline, pass, rememberPass ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.connectWeAccount(landline, pass, rememberPass)
+                                    }
+                                },
+                                onSubmitWeCaptcha = { code ->
+                                    scope.launch(Dispatchers.IO) { repo.submitWeCaptcha(code) }
+                                },
+                                onRefreshWeCaptcha = {
+                                    scope.launch(Dispatchers.IO) { repo.refreshWeCaptcha() }
+                                },
+                                onDisconnectIsp = {
+                                    scope.launch(Dispatchers.IO) { repo.disconnectIspAccount() }
+                                },
+                                onClearIspAuthState = { repo.clearIspAuthState() },
+                                onResetQuota = {
+                                    scope.launch { repo.resetQuotaNow() }
+                                },
+                                onToggleQuotaSaver = { en ->
+                                    scope.launch(Dispatchers.IO) { repo.setQuotaSaverEnabled(en) }
+                                },
+                                onUpdateQuotaSaverAuto = { en, pct ->
+                                    scope.launch { repo.setQuotaSaverAuto(en, pct) }
+                                },
+                                onToggleAutoSync = { en ->
+                                    scope.launch { repo.setIspAutoSyncEnabled(en) }
                                 }
                             )
 

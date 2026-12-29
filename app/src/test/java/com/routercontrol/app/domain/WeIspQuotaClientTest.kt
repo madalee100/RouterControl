@@ -4,10 +4,15 @@
 package com.routercontrol.app.domain
 
 import com.routercontrol.app.data.isp.WeIspQuotaClient
+import com.routercontrol.app.domain.audit.RouterAuditorEngine
+import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.IspErrorKind
 import com.routercontrol.app.domain.model.IspProviderType
+import com.routercontrol.app.domain.model.QuotaHistoryPoint
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
+import com.routercontrol.app.domain.model.RouterConfigSnapshot
+import com.routercontrol.app.domain.model.VdslLineStats
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +22,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class WeIspQuotaClientTest {
 
@@ -272,5 +278,115 @@ class WeIspQuotaClientTest {
         )
         assertFalse(afterExplicitRouter.usageSource == QuotaUsageSource.ISP_ACCOUNT)
         assertTrue(afterExplicitRouter.consumedGb > 150.0)
+    }
+
+    @Test
+    fun renewalReadiness_calculatesEgypt14PercentVatAndShortfall() {
+        val tracker = MonthlyQuotaTracker()
+
+        val notEnough = tracker.evaluateRenewalReadiness(balanceEgp = 150.0, renewalCostExVatEgp = 260.0)
+        assertEquals(296.4, notEnough.renewalCostIncVatEgp!!, 0.01)
+        assertEquals(146.4, notEnough.shortfallEgp, 0.01)
+        assertFalse(notEnough.isReady)
+
+        val ready = tracker.evaluateRenewalReadiness(balanceEgp = 300.0, renewalCostExVatEgp = 260.0)
+        assertEquals(0.0, ready.shortfallEgp, 0.01)
+        assertTrue(ready.isReady)
+
+        val unknown = tracker.evaluateRenewalReadiness(balanceEgp = 100.0, renewalCostExVatEgp = null)
+        assertNull(unknown.renewalCostIncVatEgp)
+        assertFalse(unknown.isReady)
+    }
+
+    @Test
+    fun dailyUsageBars_andBurnForecast_handleMultiDayDeltasAndRollover() {
+        val tracker = MonthlyQuotaTracker()
+        val dayMs = 86_400_000L
+        val nowMs = 1766966400000L // Dec 29, 2025 00:00 UTC
+
+        val snapshots = listOf(
+            QuotaHistoryPoint(nowMs - 3 * dayMs, MonthlyQuotaTracker.formatDayKey(nowMs - 3 * dayMs), 100.0, 250.0, 150.0, "ISP_ACCOUNT"),
+            QuotaHistoryPoint(nowMs - 2 * dayMs, MonthlyQuotaTracker.formatDayKey(nowMs - 2 * dayMs), 115.0, 250.0, 135.0, "ISP_ACCOUNT"),
+            QuotaHistoryPoint(nowMs - 1 * dayMs, MonthlyQuotaTracker.formatDayKey(nowMs - 1 * dayMs), 135.0, 250.0, 115.0, "ISP_ACCOUNT"),
+            QuotaHistoryPoint(nowMs, MonthlyQuotaTracker.formatDayKey(nowMs), 150.0, 250.0, 100.0, "ISP_ACCOUNT")
+        )
+
+        val bars = tracker.buildDailyUsageBars(snapshots, days = 7, nowMillis = nowMs, locale = Locale.US)
+        assertEquals(7, bars.size)
+        assertTrue(bars.last().isToday)
+        assertEquals(15.0, bars[4].usedGb, 0.01)
+        assertEquals(20.0, bars[5].usedGb, 0.01)
+        assertEquals(15.0, bars[6].usedGb, 0.01)
+
+        // 100 GB left at ~16.67 GB/day = ~6 days left, while 10 days remain -> short by 4 days
+        val state = QuotaState(monthlyCapGb = 250.0, consumedGb = 150.0, daysUntilRenewal = 10)
+        val forecast = tracker.computeBurnRateForecast(state, bars)
+        assertFalse(forecast.willLastUntilRenewal)
+        assertEquals(6, forecast.estimatedDaysLeft)
+        assertEquals(4, forecast.daysShortOfRenewal)
+    }
+
+    @Test
+    fun parseAssociatedLandlineJson_detectsWeArdyAndDueBill() {
+        val activeRaw = """
+            {
+              "header": { "retCode": "0" },
+              "body": {
+                "associatedLines": [
+                  { "serviceNumber": "FBB223456789", "serviceType": "FBB", "status": "Active" },
+                  { "serviceNumber": "0223456789", "serviceType": "FIXED_VOICE", "status": "Active", "unpaidAmount": 0 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val active = WeIspQuotaClient.parseAssociatedLandlineJson(parseObj(activeRaw), "0223456789")
+        assertNotNull(active)
+        assertTrue(active!!.isActive)
+        assertFalse(active.hasUnpaidBill)
+        assertEquals("02****6789", active.maskedNumber)
+
+        val dueRaw = """
+            {
+              "header": { "retCode": "0" },
+              "body": [
+                { "msisdn": "0223456789", "lineType": "ARDY", "status": "Suspended", "dueAmount": 120.5 }
+              ]
+            }
+        """.trimIndent()
+        val due = WeIspQuotaClient.parseAssociatedLandlineJson(parseObj(dueRaw), "0223456789")
+        assertNotNull(due)
+        assertFalse(due!!.isActive)
+        assertTrue(due.hasUnpaidBill)
+    }
+
+    @Test
+    fun auditorEngine_flagsWePlanSpeedGapAndPassesHealthyLine() {
+        val auditor = RouterAuditorEngine()
+        val slowLineConfig = RouterConfigSnapshot(
+            wifiEncryption = "WPA2-AES",
+            vdslStats = VdslLineStats(11.0, 12.0, 18.0, 9.0, 48.0, 42.0, 2)
+        )
+        val slowReport = auditor.evaluateAudit(
+            config = slowLineConfig,
+            openPorts = emptyList(),
+            nearbyChannelCounts = emptyMap(),
+            dnsBenchmarks = emptyList(),
+            ispPlanDownMbps = 70.0
+        )
+        val gapRec = slowReport.recommendations.firstOrNull { it.id == "isp_plan_speed_gap" }
+        assertNotNull(gapRec)
+        assertEquals(AuditSeverity.WARNING, gapRec!!.severity)
+
+        val healthyReport = auditor.evaluateAudit(
+            config = RouterConfigSnapshot(wifiEncryption = "WPA2-AES"),
+            openPorts = emptyList(),
+            nearbyChannelCounts = emptyMap(),
+            dnsBenchmarks = emptyList(),
+            ispPlanDownMbps = 30.0,
+            measuredDownMbps = 28.5
+        )
+        val okRec = healthyReport.recommendations.firstOrNull { it.id == "isp_plan_speed_ok" }
+        assertNotNull(okRec)
+        assertEquals(AuditSeverity.PASS, okRec!!.severity)
     }
 }

@@ -137,6 +137,7 @@ fun DashboardScreen(
     onOpenProtection: () -> Unit = {},
     onOpenMoods: () -> Unit,
     onOpenMore: () -> Unit = {},
+    onOpenQuotaHub: () -> Unit = onOpenMore,
     onOpenTimeline: () -> Unit = {},
     onToggleFamilyShield: (Boolean) -> Unit = {}
 ) {
@@ -633,7 +634,7 @@ fun DashboardScreen(
         // 5. Monthly Quota Snapshot Card
         CalmStaggeredEntrance(index = 4) {
             CalmCard(
-                onClick = onOpenMore,
+                onClick = onOpenQuotaHub,
                 contentPadding = PaddingValues(14.dp)
             ) {
                 Row(

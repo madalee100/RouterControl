@@ -54,6 +54,7 @@ import com.routercontrol.app.data.isp.WeIspSession
 import com.routercontrol.app.data.isp.WeLoginResult
 import com.routercontrol.app.data.local.entity.AccessPointEntity
 import com.routercontrol.app.data.local.entity.DeviceEntity
+import com.routercontrol.app.data.local.entity.QuotaSnapshotEntity
 import com.routercontrol.app.data.local.entity.RouterProfileEntity
 import com.routercontrol.app.data.local.entity.ScheduleEntity
 import com.routercontrol.app.data.local.entity.TimelineEventEntity
@@ -80,6 +81,8 @@ import com.routercontrol.app.domain.model.IspProviderType
 import com.routercontrol.app.domain.model.IspQuotaBundle
 import com.routercontrol.app.domain.model.IspQuotaSnapshot
 import com.routercontrol.app.domain.model.NetworkStatusSummary
+import com.routercontrol.app.domain.model.QuotaHistoryPoint
+import com.routercontrol.app.domain.model.QuotaSaverState
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
 import com.routercontrol.app.domain.model.RemoteAccessMode
@@ -94,6 +97,9 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.modes.SmartModesEngine
 import com.routercontrol.app.core.work.DeviceResumeWorker
+import com.routercontrol.app.core.work.IspQuotaSyncWorker
+import com.routercontrol.app.ui.widgets.RouterGlanceWidget
+import androidx.glance.appwidget.updateAll
 import com.routercontrol.app.domain.monitor.AnomalyDetector
 import com.routercontrol.app.domain.parental.AdultContentShieldEngine
 import com.routercontrol.app.domain.parental.AdultContentShieldState
@@ -213,6 +219,22 @@ class RouterControlRepository(
 
     private val _quota = MutableStateFlow(QuotaState())
     val quota: StateFlow<QuotaState> = _quota.asStateFlow()
+
+    private val _quotaSaver = MutableStateFlow(QuotaSaverState())
+    val quotaSaver: StateFlow<QuotaSaverState> = _quotaSaver.asStateFlow()
+
+    val quotaHistory: Flow<List<QuotaHistoryPoint>> = db.quotaSnapshotDao().observeAll().map { rows ->
+        rows.map {
+            QuotaHistoryPoint(
+                timestampMillis = it.timestampMillis,
+                dayKey = it.dayKey,
+                consumedGb = it.consumedGb,
+                totalGb = it.totalGb,
+                remainingGb = it.remainingGb,
+                source = it.source
+            )
+        }
+    }
 
     private val _ispAuthState = MutableStateFlow(IspAuthUiState())
     val ispAuthState: StateFlow<IspAuthUiState> = _ispAuthState.asStateFlow()
@@ -348,27 +370,12 @@ class RouterControlRepository(
         return count
     }
 
-    suspend fun ensureInitializedForWorker() {
-        if (isInitializedForWorker) return
-        val prefs = context.appPrefs.data.first()
-        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
-        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
-        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
-        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
-        db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
-        loadSmartHomePrefs(prefs)
-        isInitializedForWorker = true
-    }
-
-    suspend fun initialize() {
-        notifications.ensureChannelsCreated()
-        val prefs = context.appPrefs.data.first()
-        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+    private fun hydrateQuotaFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): QuotaState {
         val savedBundles = prefs[KEY_QUOTA_ISP_BUNDLES_JSON]?.let { raw ->
             runCatching { ispJson.decodeFromString<List<IspQuotaBundle>>(raw) }.getOrNull()
         } ?: emptyList()
         val hasEncryptedWeSession = !prefs[KEY_WE_ENC_SESSION].isNullOrBlank()
-        val loadedQuota = QuotaState(
+        return QuotaState(
             monthlyCapGb = prefs[KEY_QUOTA_CAP] ?: 250.0,
             consumedGb = prefs[KEY_QUOTA_CONSUMED_GB] ?: 0.0,
             renewalDayOfMonth = prefs[KEY_QUOTA_RENEWAL] ?: 1,
@@ -390,12 +397,58 @@ class RouterControlRepository(
             ispBundles = savedBundles,
             ispConnected = (prefs[KEY_QUOTA_ISP_CONNECTED] ?: false) && hasEncryptedWeSession,
             ispLastSyncedMillis = prefs[KEY_QUOTA_ISP_LAST_SYNCED] ?: 0L,
-            ispSessionValid = (prefs[KEY_QUOTA_ISP_SESSION_VALID] ?: false) && hasEncryptedWeSession
+            ispSessionValid = (prefs[KEY_QUOTA_ISP_SESSION_VALID] ?: false) && hasEncryptedWeSession,
+            ispLandlineStatus = prefs[KEY_QUOTA_ISP_LANDLINE_STATUS] ?: "",
+            ispLandlineHasDueBill = prefs[KEY_QUOTA_ISP_LANDLINE_DUE] ?: false,
+            ispLandlineMaskedNumber = prefs[KEY_QUOTA_ISP_LANDLINE_NUM] ?: "",
+            ispAutoSyncEnabled = prefs[KEY_QUOTA_ISP_AUTO_SYNC] ?: true
         )
+    }
+
+    private fun hydrateQuotaSaverFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): QuotaSaverState =
+        QuotaSaverState(
+            isEnabled = prefs[KEY_QUOTA_SAVER_ON] ?: false,
+            autoEnableEnabled = prefs[KEY_QUOTA_SAVER_AUTO] ?: false,
+            autoEnableThresholdPercent = (prefs[KEY_QUOTA_SAVER_THRESHOLD] ?: 15).coerceIn(5, 50),
+            previousSmartMode = prefs[KEY_QUOTA_SAVER_PREV_MODE] ?: "",
+            previousSpeedThresholdMbps = prefs[KEY_QUOTA_SAVER_PREV_SPEED] ?: 25.0,
+            activatedAtMillis = prefs[KEY_QUOTA_SAVER_ACTIVATED_AT] ?: 0L
+        )
+
+    suspend fun ensureInitializedForWorker() {
+        if (isInitializedForWorker) return
+        val prefs = context.appPrefs.data.first()
+        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
+        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
+        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
+        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
+        val (rolledQuota, _) = quotaTracker.rollOverCycleIfDue(hydrateQuotaFromPrefs(prefs))
+        _quota.value = rolledQuota
+        _quotaSaver.value = hydrateQuotaSaverFromPrefs(prefs)
+        db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
+        loadSmartHomePrefs(prefs)
+        isInitializedForWorker = true
+    }
+
+    suspend fun initialize() {
+        notifications.ensureChannelsCreated()
+        val prefs = context.appPrefs.data.first()
+        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+        val loadedQuota = hydrateQuotaFromPrefs(prefs)
         val (rolledQuota, didResetOnLaunch) = quotaTracker.rollOverCycleIfDue(loadedQuota)
         _quota.value = rolledQuota
+        _quotaSaver.value = hydrateQuotaSaverFromPrefs(prefs)
         if (didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
             persistQuotaState(rolledQuota)
+        }
+        if (didResetOnLaunch && _quotaSaver.value.isEnabled) {
+            setQuotaSaverEnabled(false)
+        }
+        if (rolledQuota.ispConnected && rolledQuota.ispAutoSyncEnabled) {
+            IspQuotaSyncWorker.schedule(context)
+        } else {
+            IspQuotaSyncWorker.cancel(context)
         }
         val guestExp = prefs[KEY_GUEST_EXPIRES] ?: 0L
         val savedGuestEnabled = prefs[KEY_GUEST_ENABLED] ?: false
@@ -2756,7 +2809,9 @@ class RouterControlRepository(
             gatewayIp = _activeProfile.value.gatewayIp,
             config = _routerConfig.value,
             nearbyChannelCounts = channelCounts,
-            probeLiveNetwork = true
+            probeLiveNetwork = true,
+            ispPlanDownMbps = _quota.value.ispPlanSpeedDownMbps,
+            measuredDownMbps = _bandwidth.value.downloadMbps.takeIf { it > 0.0 }
         )
         _auditReport.value = report
         return report
@@ -2791,6 +2846,8 @@ class RouterControlRepository(
         val updated = quotaTracker.updateUsage(base, 0.0, dayOfCycle = bounds.daysElapsed)
         _quota.value = updated
         persistQuotaState(updated)
+        recordQuotaSnapshot(updated)
+        refreshGlanceWidget()
         postBanner("Monthly plan updated (${"%.0f".format(safeCap)} GB • renews day $safeDay)")
     }
 
@@ -2814,6 +2871,8 @@ class RouterControlRepository(
         }
         _quota.value = updated
         persistQuotaState(updated)
+        recordQuotaSnapshot(updated)
+        refreshGlanceWidget()
         val isAr = Locale.getDefault().language.startsWith("ar")
         if (stats != null && (stats.wanRxBytesTotal > 0L || stats.wanTxBytesTotal > 0L)) {
             val routerCounterGb = (stats.wanRxBytesTotal + stats.wanTxBytesTotal).toDouble() / (1024.0 * 1024.0 * 1024.0)
@@ -3132,8 +3191,138 @@ class RouterControlRepository(
         }
     }
 
+    /**
+     * Strictly session-only silent sync invoked by [IspQuotaSyncWorker].
+     * Never sends credentials or triggers CAPTCHA in the background (anti-lockout guarantee).
+     */
+    suspend fun syncQuotaFromIspSilentlyForWorker(): Boolean = ispSyncMutex.withLock {
+        if (!_quota.value.ispAutoSyncEnabled) return@withLock false
+        val session = loadWeSession() ?: return@withLock false
+        when (val res = weIspClient.fetchQuotaWithSession(session)) {
+            is WeFetchResult.Success -> {
+                applyWeAuthenticatedSnapshot(res.updatedSession, res.snapshot, silent = true)
+                true
+            }
+            is WeFetchResult.Failure -> {
+                if (res.kind == IspErrorKind.SESSION_EXPIRED) {
+                    val expiredState = _quota.value.copy(ispSessionValid = false)
+                    _quota.value = expiredState
+                    persistQuotaState(expiredState)
+                    refreshGlanceWidget()
+                }
+                false
+            }
+        }
+    }
+
+    suspend fun setIspAutoSyncEnabled(enabled: Boolean) {
+        val updated = _quota.value.copy(ispAutoSyncEnabled = enabled)
+        _quota.value = updated
+        persistQuotaState(updated)
+        if (enabled && updated.ispConnected) {
+            IspQuotaSyncWorker.schedule(context)
+        } else {
+            IspQuotaSyncWorker.cancel(context)
+        }
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (enabled) {
+                if (isAr) "تم تفعيل المزامنة الهادئة للباقة كل 6 ساعات"
+                else "Quiet 6-hour background WE sync enabled"
+            } else {
+                if (isAr) "تم إيقاف المزامنة التلقائية في الخلفية"
+                else "Background WE sync paused"
+            }
+        )
+    }
+
+    suspend fun setQuotaSaverEnabled(enabled: Boolean) {
+        val current = _quotaSaver.value
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        if (enabled && !current.isEnabled) {
+            val prevMode = _smartMode.value.activeMode.name
+            val prevThreshold = _speedThresholdMbps.value
+            val tightenedThreshold = minOf(prevThreshold, 12.0)
+
+            val next = current.copy(
+                isEnabled = true,
+                previousSmartMode = prevMode,
+                previousSpeedThresholdMbps = prevThreshold,
+                activatedAtMillis = System.currentTimeMillis()
+            )
+            _quotaSaver.value = next
+            persistQuotaSaverState(next)
+
+            runCatching {
+                if (_smartMode.value.activeMode != SmartModeType.BROWSING) {
+                    activateSmartMode(SmartModeType.BROWSING)
+                }
+                if (tightenedThreshold < prevThreshold) {
+                    setSpeedThreshold(tightenedThreshold)
+                }
+                if (_guestWifi.value.isEnabled) {
+                    disableGuestWifi()
+                }
+            }
+            logEvent(
+                category = "QUOTA",
+                titleEn = "Quota Saver Enabled",
+                titleAr = "تم تفعيل وضع توفير الباقة",
+                detailEn = "Switched to Browsing mode and tightened high-speed alerts to ${"%.0f".format(Locale.US, tightenedThreshold)} Mbps.",
+                detailAr = "تم التحويل لوضع التصفح وتشديد تنبيه السحب العالي إلى ${"%.0f".format(Locale.US, tightenedThreshold)} ميجا.",
+                severity = AuditSeverity.INFO
+            )
+            postBanner(
+                if (isAr) "تم تفعيل وضع توفير الباقة (وضع التصفح + تنبيه سحب ${"%.0f".format(Locale.US, tightenedThreshold)} ميجا)"
+                else "Quota Saver ON (Browsing mode + ${"%.0f".format(Locale.US, tightenedThreshold)} Mbps alert)"
+            )
+        } else if (!enabled && current.isEnabled) {
+            val restoreMode = runCatching {
+                SmartModeType.valueOf(current.previousSmartMode)
+            }.getOrDefault(SmartModeType.NORMAL)
+            val restoreThreshold = current.previousSpeedThresholdMbps.coerceIn(5.0, 500.0)
+
+            val next = current.copy(isEnabled = false, activatedAtMillis = 0L)
+            _quotaSaver.value = next
+            persistQuotaSaverState(next)
+
+            runCatching {
+                if (_smartMode.value.activeMode != restoreMode) {
+                    activateSmartMode(restoreMode)
+                }
+                setSpeedThreshold(restoreThreshold)
+            }
+            postBanner(
+                if (isAr) "تم إيقاف وضع توفير الباقة واستعادة إعداداتك السابقة"
+                else "Quota Saver OFF — previous mode & alert threshold restored"
+            )
+        }
+    }
+
+    suspend fun setQuotaSaverAuto(enabled: Boolean, thresholdPercent: Int = _quotaSaver.value.autoEnableThresholdPercent) {
+        val safePct = thresholdPercent.coerceIn(5, 50)
+        val next = _quotaSaver.value.copy(
+            autoEnableEnabled = enabled,
+            autoEnableThresholdPercent = safePct
+        )
+        _quotaSaver.value = next
+        persistQuotaSaverState(next)
+    }
+
+    private suspend fun persistQuotaSaverState(s: QuotaSaverState) {
+        context.appPrefs.edit {
+            it[KEY_QUOTA_SAVER_ON] = s.isEnabled
+            it[KEY_QUOTA_SAVER_AUTO] = s.autoEnableEnabled
+            it[KEY_QUOTA_SAVER_THRESHOLD] = s.autoEnableThresholdPercent
+            it[KEY_QUOTA_SAVER_PREV_MODE] = s.previousSmartMode
+            it[KEY_QUOTA_SAVER_PREV_SPEED] = s.previousSpeedThresholdMbps
+            it[KEY_QUOTA_SAVER_ACTIVATED_AT] = s.activatedAtMillis
+        }
+    }
+
     suspend fun disconnectIspAccount() = ispSyncMutex.withLock {
         pendingWeAuth = null
+        IspQuotaSyncWorker.cancel(context)
         context.appPrefs.edit {
             it.remove(KEY_WE_ENC_SESSION)
             it.remove(KEY_QUOTA_ISP_PROVIDER)
@@ -3146,6 +3335,9 @@ class RouterControlRepository(
             it.remove(KEY_QUOTA_ISP_CONNECTED)
             it.remove(KEY_QUOTA_ISP_LAST_SYNCED)
             it.remove(KEY_QUOTA_ISP_SESSION_VALID)
+            it.remove(KEY_QUOTA_ISP_LANDLINE_STATUS)
+            it.remove(KEY_QUOTA_ISP_LANDLINE_DUE)
+            it.remove(KEY_QUOTA_ISP_LANDLINE_NUM)
         }
         val updated = _quota.value.copy(
             usageSource = if (_quota.value.consumedGb > 0.0) QuotaUsageSource.ROUTER_PLUS_BASELINE else QuotaUsageSource.MANUAL,
@@ -3158,10 +3350,14 @@ class RouterControlRepository(
             ispBundles = emptyList(),
             ispConnected = false,
             ispLastSyncedMillis = 0L,
-            ispSessionValid = false
+            ispSessionValid = false,
+            ispLandlineStatus = "",
+            ispLandlineHasDueBill = false,
+            ispLandlineMaskedNumber = ""
         )
         _quota.value = updated
         persistQuotaState(updated)
+        refreshGlanceWidget()
         _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
         val isAr = Locale.getDefault().language.startsWith("ar")
         postBanner(
@@ -3170,10 +3366,15 @@ class RouterControlRepository(
         )
     }
 
-    private suspend fun applyWeAuthenticatedSnapshot(session: WeIspSession, snapshot: IspQuotaSnapshot) {
+    private suspend fun applyWeAuthenticatedSnapshot(
+        session: WeIspSession,
+        snapshot: IspQuotaSnapshot,
+        silent: Boolean = false
+    ) {
         saveWeSession(session)
         val isAr = Locale.getDefault().language.startsWith("ar")
         val prevPct = _quota.value.usagePercent
+        val prevNextRenewal = _quota.value.nextRenewalMillis
         val updated = quotaTracker.applyIspAccountReading(
             current = _quota.value,
             snapshot = snapshot,
@@ -3181,6 +3382,22 @@ class RouterControlRepository(
         )
         _quota.value = updated
         persistQuotaState(updated)
+        recordQuotaSnapshot(updated)
+        refreshGlanceWidget()
+
+        if (updated.ispAutoSyncEnabled) {
+            IspQuotaSyncWorker.schedule(context)
+        }
+
+        // Auto-deactivate Quota Saver if the monthly cycle just renewed cleanly
+        if (prevNextRenewal > 0L && updated.nextRenewalMillis > prevNextRenewal + 7L * 86_400_000L && _quotaSaver.value.isEnabled) {
+            setQuotaSaverEnabled(false)
+        }
+        // Auto-enable Quota Saver if remaining percentage dropped below user's auto threshold
+        val saver = _quotaSaver.value
+        if (saver.autoEnableEnabled && !saver.isEnabled && updated.remainingPercent <= saver.autoEnableThresholdPercent) {
+            setQuotaSaverEnabled(true)
+        }
 
         quotaTracker.checkThresholdAlert(prevPct, updated)?.let { pct ->
             notifications.notifySystemInfo(
@@ -3189,22 +3406,75 @@ class RouterControlRepository(
                 "${"%.1f".format(Locale.US, updated.consumedGb)} / ${"%.0f".format(Locale.US, updated.monthlyCapGb)} GB"
             )
         }
+        maybeSendRenewalAndArdyAlerts(updated, isAr)
 
         val remText = String.format(Locale.US, "%.1f", updated.remainingGb)
         val totalText = String.format(Locale.US, "%.0f", updated.monthlyCapGb)
         val planLabel = updated.ispPlanName.ifBlank { "WE" }
         logEvent(
             category = "QUOTA",
-            titleEn = "WE Account Synced",
-            titleAr = "تمت مزامنة حساب WE",
+            titleEn = if (silent) "WE Auto-Sync" else "WE Account Synced",
+            titleAr = if (silent) "مزامنة تلقائية لحساب WE" else "تمت مزامنة حساب WE",
             detailEn = "$planLabel • $remText GB left of $totalText GB (${updated.daysUntilRenewal}d left)",
             detailAr = "$planLabel • متبقي $remText GB من $totalText GB (التجديد بعد ${updated.daysUntilRenewal} يوم)",
             severity = if (updated.usagePercent >= 0.85f) AuditSeverity.WARNING else AuditSeverity.INFO
         )
-        postBanner(
-            if (isAr) "تم تحديث باقة WE: متبقي $remText GB من $totalText GB ($planLabel)"
-            else "Synced WE plan: $remText GB left of $totalText GB ($planLabel)"
-        )
+        if (!silent) {
+            postBanner(
+                if (isAr) "تم تحديث باقة WE: متبقي $remText GB من $totalText GB ($planLabel)"
+                else "Synced WE plan: $remText GB left of $totalText GB ($planLabel)"
+            )
+        }
+    }
+
+    private suspend fun recordQuotaSnapshot(q: QuotaState) {
+        val now = System.currentTimeMillis()
+        runCatching {
+            db.quotaSnapshotDao().insert(
+                QuotaSnapshotEntity(
+                    timestampMillis = now,
+                    dayKey = MonthlyQuotaTracker.formatDayKey(now),
+                    consumedGb = q.consumedGb,
+                    totalGb = q.monthlyCapGb,
+                    remainingGb = q.remainingGb,
+                    source = q.usageSource.name
+                )
+            )
+            db.quotaSnapshotDao().pruneOlderThan(now - 60L * 86_400_000L)
+        }
+    }
+
+    private suspend fun maybeSendRenewalAndArdyAlerts(q: QuotaState, isAr: Boolean) {
+        val todayKey = MonthlyQuotaTracker.formatDayKey()
+        val prefs = context.appPrefs.data.first()
+        val lastRenewalDay = prefs[KEY_QUOTA_LAST_RENEWAL_ALERT_DAY].orEmpty()
+
+        val readiness = quotaTracker.evaluateRenewalReadiness(q.ispBalanceEgp, q.ispRenewalCostEgp)
+        if (q.daysUntilRenewal in 0..2 && !readiness.isReady && readiness.shortfallEgp >= 1.0 && lastRenewalDay != todayKey) {
+            val needText = String.format(Locale.US, "%.0f", readiness.shortfallEgp)
+            notifications.notifySystemInfo(
+                8102,
+                if (isAr) "تذكير شحن باقة WE" else "WE Renewal Recharge Reminder",
+                if (isAr) "التجديد خلال ${q.daysUntilRenewal} يوم — اشحن حوالي $needText ج.م زيادة لتغطية التجديد بالضريبة"
+                else "Renews in ${q.daysUntilRenewal}d — recharge ~$needText EGP more to cover renewal (incl. 14% VAT)"
+            )
+            context.appPrefs.edit { it[KEY_QUOTA_LAST_RENEWAL_ALERT_DAY] = todayKey }
+        }
+
+        val lastArdyDay = prefs[KEY_QUOTA_LAST_ARDY_ALERT_DAY].orEmpty()
+        if (q.ispLandlineHasDueBill && lastArdyDay != todayKey) {
+            notifications.notifySystemInfo(
+                8103,
+                if (isAr) "تنبيه فاتورة التليفون الأرضي (WE Ardy)" else "WE Landline Bill Alert",
+                if (isAr) "توجد فاتورة مستحقة على خط الأرضي ${q.ispLandlineMaskedNumber} — سددها لتفادي توقف الإنترنت"
+                else "Your WE landline (${q.ispLandlineMaskedNumber}) has a due bill — pay it to keep home internet active"
+            )
+            context.appPrefs.edit { it[KEY_QUOTA_LAST_ARDY_ALERT_DAY] = todayKey }
+        }
+    }
+
+    private suspend fun refreshGlanceWidget() {
+        runCatching { RouterGlanceWidget().updateAll(context) }
     }
 
     private suspend fun saveWeSession(session: WeIspSession) {
@@ -3237,6 +3507,7 @@ class RouterControlRepository(
         )
         _quota.value = updated
         persistQuotaState(updated)
+        refreshGlanceWidget()
         postBanner("Monthly usage reset to 0 GB")
     }
 
@@ -3263,6 +3534,10 @@ class RouterControlRepository(
             it[KEY_QUOTA_ISP_CONNECTED] = q.ispConnected
             it[KEY_QUOTA_ISP_LAST_SYNCED] = q.ispLastSyncedMillis
             it[KEY_QUOTA_ISP_SESSION_VALID] = q.ispSessionValid
+            it[KEY_QUOTA_ISP_LANDLINE_STATUS] = q.ispLandlineStatus
+            it[KEY_QUOTA_ISP_LANDLINE_DUE] = q.ispLandlineHasDueBill
+            it[KEY_QUOTA_ISP_LANDLINE_NUM] = q.ispLandlineMaskedNumber
+            it[KEY_QUOTA_ISP_AUTO_SYNC] = q.ispAutoSyncEnabled
         }
     }
 
@@ -4386,6 +4661,18 @@ class RouterControlRepository(
         private val KEY_QUOTA_ISP_CONNECTED = booleanPreferencesKey("quota_isp_connected")
         private val KEY_QUOTA_ISP_LAST_SYNCED = longPreferencesKey("quota_isp_last_synced_ms")
         private val KEY_QUOTA_ISP_SESSION_VALID = booleanPreferencesKey("quota_isp_session_valid")
+        private val KEY_QUOTA_ISP_LANDLINE_STATUS = stringPreferencesKey("quota_isp_landline_status")
+        private val KEY_QUOTA_ISP_LANDLINE_DUE = booleanPreferencesKey("quota_isp_landline_due")
+        private val KEY_QUOTA_ISP_LANDLINE_NUM = stringPreferencesKey("quota_isp_landline_num")
+        private val KEY_QUOTA_ISP_AUTO_SYNC = booleanPreferencesKey("quota_isp_auto_sync")
+        private val KEY_QUOTA_LAST_RENEWAL_ALERT_DAY = stringPreferencesKey("quota_last_renewal_alert_day")
+        private val KEY_QUOTA_LAST_ARDY_ALERT_DAY = stringPreferencesKey("quota_last_ardy_alert_day")
+        private val KEY_QUOTA_SAVER_ON = booleanPreferencesKey("quota_saver_enabled")
+        private val KEY_QUOTA_SAVER_AUTO = booleanPreferencesKey("quota_saver_auto")
+        private val KEY_QUOTA_SAVER_THRESHOLD = intPreferencesKey("quota_saver_threshold_pct")
+        private val KEY_QUOTA_SAVER_PREV_MODE = stringPreferencesKey("quota_saver_prev_mode")
+        private val KEY_QUOTA_SAVER_PREV_SPEED = doublePreferencesKey("quota_saver_prev_speed")
+        private val KEY_QUOTA_SAVER_ACTIVATED_AT = longPreferencesKey("quota_saver_activated_at")
         private val KEY_GUEST_ENABLED = booleanPreferencesKey("guest_enabled")
         private val KEY_GUEST_SSID = stringPreferencesKey("guest_ssid")
         private val KEY_GUEST_PASS = stringPreferencesKey("guest_pass")

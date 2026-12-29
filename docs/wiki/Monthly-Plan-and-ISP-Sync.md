@@ -35,8 +35,21 @@ Starting in **`v1.9.1`**, you can connect your **WE (Telecom Egypt / `my.te.eg`)
 - **Plan Name & Masked Number:** e.g. `WE Space Super 250GB` and `02****6789`.
 - **Multi-Bundle Totals:** Automatically sums your primary quota plus any active extra add-on quota bundles (converting `GB`/`MB`/`KB`/`Bytes`/`TB` and ignoring non-data voice/SMS units) and displays an **Active Bundles** breakdown whenever multiple bundles are active.
 - **Exact Renewal Date & Safe Daily Budget:** Derives the exact renewal date and days remaining from WE's expiry timestamp and calculates your safe daily budget (`remaining GB ÷ days left`).
-- **Account Balance (Optional):** Displays your current WE account balance (`EGP`) as a pill on the Monthly Plan card.
+- **Account Balance & 14% VAT Renewal Readiness (`v2.0.0`):** Compares your WE balance against the estimated renewal total including Egypt's 14% telecom VAT, showing `Ready for renewal ✓` or the exact recharge shortfall (with a gentle 48-hour pre-renewal reminder notification).
+- **WE Ardy Voice Landline Check (`v2.0.0`):** Best-effort detection of your associated home landline status so unpaid landline bills never surprise-disconnect your internet.
 - **Threshold Alerts & Timeline:** Fires 75% / 90% usage notifications and logs each sync to your local Security & Activity Timeline.
+
+---
+
+## Smart Quota Hub & Router Integrations (`v2.0.0`)
+
+Tap the **Monthly Plan** card from either the **Home** or **More** screen to open the dedicated **Quota Hub**:
+
+- **Hero Quota Ring & Bento Forecast Tiles:** Displays remaining GB inside a color-coded ring alongside your **Daily Budget**, **Exhaustion Forecast** (`Lasts cycle ✓` or `Short by Xd`), and **Renewal Date**.
+- **7-Day Daily Burn Chart:** Recorded locally in Room DB (`quota_snapshots`), plotting daily GB burned against a dashed **Safe Daily Budget** line (green under budget, orange above budget).
+- **1-Tap Quota Saver Mode:** Switches your router Smart Mode to **Browsing**, turns off Guest Wi-Fi if active, and tightens high-speed bandwidth alerts to `12 Mbps`. Supports optional **Auto-Enable** when remaining data drops to `10%`–`25%`, and automatically restores your previous settings when turned off or when the cycle renews.
+- **Plan Speed vs Actual Line Health Audit:** Inside **Protection → Security & Performance Audit**, Router Control compares your subscribed WE download speed against your router's VDSL line rate (or latest speed test) and flags lines delivering `< 70%` of your paid tier.
+- **Upgraded Home Screen Widget & Quiet 6h Background Sync:** The **Router Control** Glance widget displays remaining GB, days until renewal, and a dynamic green/orange/red progress bar. Optional 6-hour **Quiet Background Sync** (`WorkManager`) refreshes strictly using the active encrypted session only — never submitting logins or triggering CAPTCHA in the background.
 
 ---
 

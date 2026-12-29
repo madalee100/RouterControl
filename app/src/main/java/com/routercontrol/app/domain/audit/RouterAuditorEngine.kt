@@ -24,7 +24,9 @@ class RouterAuditorEngine(
         gatewayIp: String,
         config: RouterConfigSnapshot,
         nearbyChannelCounts: Map<Int, Int> = emptyMap(),
-        probeLiveNetwork: Boolean = true
+        probeLiveNetwork: Boolean = true,
+        ispPlanDownMbps: Double? = null,
+        measuredDownMbps: Double? = null
     ): AuditReport = withContext(Dispatchers.IO) {
         val openPorts = if (probeLiveNetwork) {
             listOf(21, 22, 23, 53, 80, 443, 7547, 8080).filter { port ->
@@ -44,7 +46,9 @@ class RouterAuditorEngine(
             config = config,
             openPorts = openPorts,
             nearbyChannelCounts = nearbyChannelCounts,
-            dnsBenchmarks = dnsResults
+            dnsBenchmarks = dnsResults,
+            ispPlanDownMbps = ispPlanDownMbps,
+            measuredDownMbps = measuredDownMbps
         )
     }
 
@@ -55,7 +59,9 @@ class RouterAuditorEngine(
         config: RouterConfigSnapshot,
         openPorts: List<Int>,
         nearbyChannelCounts: Map<Int, Int>,
-        dnsBenchmarks: List<DnsBenchmarkResult>
+        dnsBenchmarks: List<DnsBenchmarkResult>,
+        ispPlanDownMbps: Double? = null,
+        measuredDownMbps: Double? = null
     ): AuditReport {
         var score = 100
         val recs = mutableListOf<AuditRecommendation>()
@@ -268,6 +274,44 @@ class RouterAuditorEngine(
                     actionHintEn = "Line quality is stable.",
                     actionHintAr = "جودة الخط مستقرة وممتازة."
                 )
+            }
+        }
+
+        // 7b. WE Plan Speed vs Actual Line Rate Comparison
+        if (ispPlanDownMbps != null && ispPlanDownMbps > 0.0) {
+            val actualMbps = config.vdslStats?.actualRateDownMbps?.takeIf { it > 0.0 }
+                ?: measuredDownMbps?.takeIf { it > 0.0 }
+            if (actualMbps != null) {
+                val ratioPct = ((actualMbps / ispPlanDownMbps) * 100.0).toInt().coerceIn(0, 150)
+                val planText = "%.0f".format(ispPlanDownMbps)
+                val actualText = "%.1f".format(actualMbps)
+                if (ratioPct < 70) {
+                    score -= 8
+                    recs += AuditRecommendation(
+                        id = "isp_plan_speed_gap",
+                        category = "Line Health",
+                        severity = AuditSeverity.WARNING,
+                        titleEn = "Line Below Subscribed WE Plan ($actualText / $planText Mbps)",
+                        titleAr = "سرعة الخط أقل من باقة WE ($actualText من $planText ميجا)",
+                        detailEn = "Your line is delivering only $ratioPct% of your $planText Mbps WE package.",
+                        detailAr = "خطك واصل $ratioPct% فقط من سرعة باقتك ($planText ميجا).",
+                        actionHintEn = "Check your phone cable/splitter or report a line fault to WE support (111).",
+                        actionHintAr = "افحص السبلتر والوصلات الداخلية أو بلّغ دعم WE (111) عن مشكلة في الخط.",
+                        fixType = AuditFixType.CHECK_VDSL_LINE
+                    )
+                } else {
+                    recs += AuditRecommendation(
+                        id = "isp_plan_speed_ok",
+                        category = "Line Health",
+                        severity = AuditSeverity.PASS,
+                        titleEn = "Line Matches WE Plan ($actualText / $planText Mbps)",
+                        titleAr = "سرعة الخط مطابقة لباقة WE ($actualText من $planText ميجا)",
+                        detailEn = "Your connection delivers $ratioPct% of your subscribed $planText Mbps speed.",
+                        detailAr = "اتصالك يحقق $ratioPct% من سرعة باقتك المشترك بها ($planText ميجا).",
+                        actionHintEn = "Your line speed matches your subscribed tier.",
+                        actionHintAr = "سرعة الخط ممتازة ومطابقة لباقتك."
+                    )
+                }
             }
         }
 
