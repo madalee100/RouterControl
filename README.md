@@ -35,10 +35,10 @@
 > **Current Version:** `v2.2.1` (Build `52` • Released `2026-12-29 — RE200 Login Fix, Coverage Map Radar Layout, Huawei HG8145V5 Native DNS & Real UDP DNS Benchmark`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
 > **What's New in `v2.2.1`:**
-> - **TP-Link `RE200` Login Fix:** explicit `isConfirmedMerDevice` + strict MER wire-format validation lets RE200 fall through cleanly to LuCI while preserving RE315 lockout protection.
-> - **Coverage Map Radar & AP Labels:** outward AP labels (`compactMapLabel`) with exact `absoluteOffset` alignment (LTR & RTL) — never covers the center Router or overlaps.
-> - **Huawei `HG8145V5` Native DNS:** upgraded `setOntDnsServers` to authenticated root `/set.cgi` with token reuse, 403 re-auth, read-back verification, and `parseHuaweiOntDhcpDns`.
-> - **Real Live UDP DNS Benchmark:** parallel 3-sample RFC 1035 UDP:53 test (median RTT, current DNS comparison, Quad9/OpenDNS, no fake `45 ms` timeouts) runs automatically before switching DNS.
+> - **TP-Link `RE200` Login Rejection Regression (`TpLinkDriver`, `TpLinkDriverTest`):**
+> - Replaced fragile substring short-circuiting (`message.contains("MER")`) with explicit `MerLoginOutcome.isConfirmedMerDevice` verification.
+> - Tightened `MerAuthChallenge.isConfirmedMer` and `isMerStatusOk` so non-MER HTTP 200 HTML / 403 error responses from **RE200** cleanly fall through to **LuCI** (without sending a wasted `code=7&asyn=0` request), while confirmed **RE315** MER/GDPR rejections and `00001` lockouts still stop immediately to protect against the 2-hour lockout.
+> - **Wi-Fi Coverage Map Radar & AP Labels (`AccessPointsScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---
