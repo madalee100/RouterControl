@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.core.network
 
@@ -69,7 +69,7 @@ object DeviceDeduplicator {
 
     /**
      * Returns true only when [name] is specific enough to identify a single device across an
-     * IP change (e.g. `DESKTOP-MADA`, `Mohamed-iPhone`, `Galaxy-S24-Ultra`), excluding generic
+     * IP change (e.g. `DESKTOP-MADA`, `MADA-iPhone`, `Galaxy-S24-Ultra`), excluding generic
      * vendor/category labels (`iPhone`, `Windows PC`, `Wi-Fi Device`, `android-xxxx`).
      */
     fun isSpecificHostname(name: String): Boolean {

@@ -190,5 +190,5 @@ Router Control supports **in-place live APK updates** directly from **GitHub Rel
 
 ## License
 
-Copyright © 2026 **Mohamed Mahfouz**.  
+Copyright © 2026 **MADA**.  
 Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.

@@ -113,7 +113,6 @@
     <string name="guest_wifi_title">شبكة الضيوف</string>
     <string name="guest_enable">تشغيل شبكة الضيوف</string>
     <string name="guest_disable">إغلاق شبكة الضيوف</string>
-    <string name="guest_force_turn_off">مفتوحة بالفعل؟ إغلاق من الراوتر</string>
     <string name="guest_extend_30">تمديد +30 دقيقة</string>
     <string name="guest_isolation">عزل الضيوف عن أجهزتك الخاصة</string>
     <string name="guest_qr_hint">امسح الكود للاتصال بشبكة الضيوف بدون كشف باسورد شبكتك الأساسية</string>

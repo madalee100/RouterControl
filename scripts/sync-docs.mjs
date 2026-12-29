@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  *
  * Automatically synchronizes README.md and docs/wiki/* from the codebase
  * single source of truth (app/build.gradle.kts, CHANGELOG.md, data/drivers/).

@@ -1,6 +1,6 @@
 # Security Policy — Router Control
 
-Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
 
 ## Supported Versions
 

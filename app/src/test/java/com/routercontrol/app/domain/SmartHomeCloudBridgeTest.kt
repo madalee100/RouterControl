@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.domain
 
@@ -250,5 +250,55 @@ class SmartHomeCloudBridgeTest {
         assertEquals(1, merged.size)
         assertTrue(merged.first().isGuestWifi)
         assertEquals("2.4 GHz • Guest", merged.first().band)
+    }
+
+    @Test
+    fun guestWifiStateSync_validationAndBackwardCompatibility() {
+        // SSID sanitization (trim, strip newlines, clamp to 32 chars, fallback on blank)
+        assertEquals("Home_Guest", SmartHomeCapabilityResolver.sanitizeGuestSsid("  Home_Guest\r\n  "))
+        assertEquals("FallbackNet", SmartHomeCapabilityResolver.sanitizeGuestSsid("   ", fallback = "FallbackNet"))
+        assertEquals(32, SmartHomeCapabilityResolver.sanitizeGuestSsid("A".repeat(40)).length)
+
+        // WPA2-PSK password validation (8..63 chars, no CR/LF)
+        assertEquals("Guest2027!", SmartHomeCapabilityResolver.validateGuestPassword("  Guest2027!  "))
+        assertNull(SmartHomeCapabilityResolver.validateGuestPassword("short7"))
+        assertNull(SmartHomeCapabilityResolver.validateGuestPassword("A".repeat(64)))
+        assertNull(SmartHomeCapabilityResolver.validateGuestPassword("Pass\n12345"))
+        assertNull(SmartHomeCapabilityResolver.validateGuestPassword(null))
+
+        // SYNC_GUEST_STATE command + snapshot round-trip with password & client isolation
+        val env = CloudRelayEnvelope(
+            type = "COMMAND",
+            command = CloudRelayCommand(
+                commandId = "gsync_1",
+                source = "controller",
+                action = "SYNC_GUEST_STATE",
+                enabled = true,
+                ssid = "MADA_Guest",
+                password = "Strong#Pass99",
+                clientIsolation = true
+            ),
+            state = com.routercontrol.app.core.smarthome.RouterLiveStateSnapshot(
+                guestWifiEnabled = true,
+                guestSsid = "MADA_Guest",
+                guestPassword = "Strong#Pass99",
+                guestClientIsolation = true
+            )
+        )
+        val decoded = SmartHomeCapabilityResolver.decodeEnvelope(SmartHomeCapabilityResolver.encodeEnvelope(env))
+        assertNotNull(decoded)
+        assertEquals("SYNC_GUEST_STATE", decoded!!.command?.action)
+        assertEquals("Strong#Pass99", decoded.command?.password)
+        assertEquals("Strong#Pass99", decoded.state?.guestPassword)
+        assertEquals(true, decoded.state?.guestClientIsolation)
+
+        // Legacy snapshot JSON without guestPassword / guestClientIsolation deserializes safely
+        val legacyJson = """{"type":"STATE_PUSH","state":{"online":true,"guestWifiEnabled":true,"guestSsid":"Old_Guest"}}"""
+        val legacy = SmartHomeCapabilityResolver.decodeEnvelope(legacyJson)
+        assertNotNull(legacy)
+        assertEquals(true, legacy!!.state?.guestWifiEnabled)
+        assertEquals("Old_Guest", legacy.state?.guestSsid)
+        assertEquals("", legacy.state?.guestPassword)
+        assertEquals(true, legacy.state?.guestClientIsolation)
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.core.smarthome
 
@@ -62,6 +62,8 @@ data class RouterLiveStateSnapshot(
     val mainSsid: String = "",
     val guestWifiEnabled: Boolean = false,
     val guestSsid: String = "",
+    val guestPassword: String = "",
+    val guestClientIsolation: Boolean = true,
     val familyShieldEnabled: Boolean = false,
     val activeMode: String = "NORMAL",
     val connectedDevicesCount: Int = 0,
@@ -141,11 +143,14 @@ data class RelayPairingPayload(
 data class CloudRelayCommand(
     val commandId: String,
     val source: String = "cloud", // "google_home", "alexa", "controller"
-    val action: String,           // "SYNC", "QUERY", "REBOOT", "SET_GUEST_WIFI", "SET_MAIN_WIFI", "SET_FAMILY_SHIELD", "SET_SMART_MODE", "RUN_SPEED_TEST", "PING"
+    val action: String,           // "SYNC", "QUERY", "SYNC_GUEST_STATE", "REBOOT", "SET_GUEST_WIFI", "SET_MAIN_WIFI", "SET_FAMILY_SHIELD", "SET_SMART_MODE", "RUN_SPEED_TEST", "PING"
     val enabled: Boolean? = null,
     val mode: String? = null,
     val pin: String? = null,
-    val confirmed: Boolean = false
+    val confirmed: Boolean = false,
+    val ssid: String? = null,
+    val password: String? = null,
+    val clientIsolation: Boolean? = null
 )
 
 @Serializable
@@ -302,6 +307,29 @@ object SmartHomeCapabilityResolver {
             }
             else -> "https://$trimmed"
         }
+    }
+
+    /**
+     * Sanitizes a Guest Wi-Fi SSID (strips control characters, trims, clamps to IEEE 802.11 32-char limit).
+     */
+    fun sanitizeGuestSsid(raw: String?, fallback: String = "Home_Guest"): String {
+        val cleaned = raw.orEmpty()
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+            .take(32)
+        return cleaned.ifBlank { fallback.ifBlank { "Home_Guest" } }
+    }
+
+    /**
+     * Validates a WPA2-PSK Guest Wi-Fi password (8..63 characters, no control line breaks).
+     * Returns the trimmed password if valid, or null if invalid/blank.
+     */
+    fun validateGuestPassword(raw: String?): String? {
+        if (raw == null) return null
+        if (raw.contains('\r') || raw.contains('\n')) return null
+        val trimmed = raw.trim()
+        return trimmed.takeIf { it.length in 8..63 }
     }
 
     fun encodeEnvelope(envelope: CloudRelayEnvelope): String = protocolJson.encodeToString(envelope)

@@ -23,8 +23,8 @@ android {
         applicationId = "com.routercontrol.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.8.8"
+        versionCode = 40
+        versionName = "1.8.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -32,7 +32,7 @@ android {
         }
 
         buildConfigField("String", "GITHUB_REPO", "\"madalee100/RouterControl\"")
-        buildConfigField("String", "COPYRIGHT_HOLDER", "\"Mohamed Mahfouz\"")
+        buildConfigField("String", "COPYRIGHT_HOLDER", "\"MADA\"")
         buildConfigField("String", "LICENSE_NAME", "\"GNU GPLv3\"")
     }
 

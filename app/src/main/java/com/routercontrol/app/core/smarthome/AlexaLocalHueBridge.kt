@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.core.smarthome
 
@@ -209,7 +209,7 @@ class AlexaLocalHueBridge(
           <device>
             <deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
             <friendlyName>Router Control Bridge ($ip)</friendlyName>
-            <manufacturer>Mohamed Mahfouz</manufacturer>
+            <manufacturer>MADA</manufacturer>
             <modelName>Philips hue bridge 2015</modelName>
             <modelNumber>BSB002</modelNumber>
             <UDN>uuid:2f402f80-da50-11e1-9b23-001788241027</UDN>

@@ -12,4 +12,4 @@ All usernames and passwords (for both your main router and every individual Acce
 Yes! Go to **Settings → Encrypted Backup & Restore**, choose a strong passphrase (6+ characters), and export a `PBKDF2WithHmacSHA256 + AES-256-GCM` encrypted backup containing your profiles, Access Points, custom device names, and schedules.
 
 ## What license is Router Control released under?
-Router Control is free and open-source software copyrighted by **Mohamed Mahfouz** and licensed under the **GNU General Public License v3.0 (GPL-3.0)**. Anyone redistributing or modifying the project must preserve attribution and keep derivative works open-source under GPLv3.
+Router Control is free and open-source software copyrighted by **MADA** and licensed under the **GNU General Public License v3.0 (GPL-3.0)**. Anyone redistributing or modifying the project must preserve attribution and keep derivative works open-source under GPLv3.

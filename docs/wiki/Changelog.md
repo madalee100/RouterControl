@@ -521,7 +521,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opt-In Remote Control (From Work / 4G-5G):** Disabled by default; supports Auto Local ↔ Remote switching via WireGuard/Tailscale VPN, HTTPS-only DDNS, or Home Hub Relay.
 - **Jetpack Glance 2027 Bento Home Screen Widget & Quick Settings Tiles** (`Game Mode`, `Guest Wi-Fi`, `Reboot Router`).
 - **Live In-Place APK Updates via GitHub Releases (`madalee100/RouterControl`)** with SHA-256 verification and automated GitHub Actions CI + Release workflows.
-- **GNU GPLv3 (`LICENSE`)** & `NOTICE` (`Copyright (C) 2026 Mohamed Mahfouz`).
+- **GNU GPLv3 (`LICENSE`)** & `NOTICE` (`Copyright (C) 2026 MADA`).
 
 ### Verified
 - All JVM unit tests (`testDebugUnitTest`) passed.

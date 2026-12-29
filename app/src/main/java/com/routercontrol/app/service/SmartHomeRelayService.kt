@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.service
 
@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.WebSocket
 
 /**
@@ -160,6 +161,20 @@ class SmartHomeRelayService : Service() {
             state = routerState
         )
         socket.send(SmartHomeCapabilityResolver.encodeEnvelope(hello))
+        // Immediately follow HELLO with a non-blocking live router sync so Cloud Bridge heals any missed changes
+        serviceScope.launch {
+            val liveState = withTimeoutOrNull(10_000L) {
+                repo.buildRouterLiveStateSnapshot(syncLiveFromRouter = true)
+            } ?: return@launch
+            if (activeSocket === socket) {
+                val push = CloudRelayEnvelope(
+                    type = "STATE_PUSH",
+                    device = deviceInfo,
+                    state = liveState
+                )
+                socket.send(SmartHomeCapabilityResolver.encodeEnvelope(push))
+            }
+        }
     }
 
     private fun startHeartbeat(repo: com.routercontrol.app.data.repository.RouterControlRepository, socket: WebSocket) {

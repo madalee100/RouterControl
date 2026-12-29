@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.ui.guest
 
@@ -47,7 +47,6 @@ import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
-import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.Radio
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Share2
@@ -307,22 +306,6 @@ fun GuestWifiScreen(
                         )
                     }
                 }
-            }
-
-            AnimatedVisibility(
-                visible = !guestState.isEnabled && !isUpdating,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                CalmSoftButton(
-                    text = stringResource(R.string.guest_force_turn_off),
-                    tone = p.sand,
-                    icon = Lucide.Power,
-                    onClick = onDisableGuest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                )
             }
         }
 

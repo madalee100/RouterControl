@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  */
 package com.routercontrol.app.domain
 
@@ -176,12 +176,12 @@ class RouterControlEnginesTest {
         assertEquals(DeviceCategory.SMART_TV, zteHosts.first().category)
         assertEquals("SamsungTV", zteHosts.first().hostname)
 
-        val tpLinkHosts = TpLinkDriver.parseTpLinkOnlineHosts("""{"hosts_info":{"online_host":[{"mac":"F0-18-98-11-22-33","ip":"192.168.0.105","hostname":"Mohamed-iPhone"}]}}""")
+        val tpLinkHosts = TpLinkDriver.parseTpLinkOnlineHosts("""{"hosts_info":{"online_host":[{"mac":"F0-18-98-11-22-33","ip":"192.168.0.105","hostname":"MADA-iPhone"}]}}""")
         assertEquals(1, tpLinkHosts.size)
         assertEquals("F0:18:98:11:22:33", tpLinkHosts.first().mac)
-        assertEquals("Mohamed-iPhone", tpLinkHosts.first().hostname)
+        assertEquals("MADA-iPhone", tpLinkHosts.first().hostname)
 
-        val openWrtHosts = OpenWrtDriver.parseDhcpLeases("1700000000 f0:18:98:11:22:33 192.168.1.33 iPhone-Mohamed 01:f0")
+        val openWrtHosts = OpenWrtDriver.parseDhcpLeases("1700000000 f0:18:98:11:22:33 192.168.1.33 iPhone-MADA 01:f0")
         assertEquals(1, openWrtHosts.size)
         assertEquals("Apple", OuiVendorDatabase.lookup("F0:18:98:11:22:33").vendor)
     }
@@ -236,7 +236,7 @@ class RouterControlEnginesTest {
         assertNotNull(query)
         assertTrue(query!!.size > 20)
 
-        // Build a synthetic mDNS PTR response answering "Mohameds-iPhone.local"
+        // Build a synthetic mDNS PTR response answering "MADA-Test-Phone.local"
         val ptrResp = byteArrayOf(
             0x00, 0x00, 0x84.toByte(), 0x00, // ID, Flags (Response)
             0x00, 0x00, 0x00, 0x01,          // QD=0, AN=1
@@ -245,14 +245,14 @@ class RouterControlEnginesTest {
             0x00, 0x0C, 0x00, 0x01,          // Type PTR, Class IN
             0x00, 0x00, 0x00, 0x78,          // TTL
             0x00, 0x17,                      // RDLENGTH = 23
-            15, 'M'.code.toByte(), 'o'.code.toByte(), 'h'.code.toByte(), 'a'.code.toByte(),
-            'm'.code.toByte(), 'e'.code.toByte(), 'd'.code.toByte(), 's'.code.toByte(),
-            '-'.code.toByte(), 'i'.code.toByte(), 'P'.code.toByte(), 'h'.code.toByte(),
+            15, 'M'.code.toByte(), 'A'.code.toByte(), 'D'.code.toByte(), 'A'.code.toByte(),
+            '-'.code.toByte(), 'T'.code.toByte(), 'e'.code.toByte(), 's'.code.toByte(),
+            't'.code.toByte(), '-'.code.toByte(), 'P'.code.toByte(), 'h'.code.toByte(),
             'o'.code.toByte(), 'n'.code.toByte(), 'e'.code.toByte(),
             5, 'l'.code.toByte(), 'o'.code.toByte(), 'c'.code.toByte(), 'a'.code.toByte(), 'l'.code.toByte(),
             0x00
         )
-        assertEquals("Mohameds-iPhone", LanNameResolver.parsePtrResponseHostname(ptrResp, ptrResp.size))
+        assertEquals("MADA-Test-Phone", LanNameResolver.parsePtrResponseHostname(ptrResp, ptrResp.size))
 
         // 2. NetBIOS NBNS Node Status response (hostname + real MAC)
         val nbns = ByteArray(57 + 18 + 6)
@@ -313,7 +313,7 @@ class RouterControlEnginesTest {
         val ontAsp = """
             var UserDevices = new Array(
                 new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.1","192.168.100.5","48\x3a44\x3aF7\x3a11\x3a22\x3a33","SSID\x2d5","802.11","WIFI","Online","2026\x2d12\x2d27","1","Samsung\x2dTV\x2dLiving","TV",""),
-                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.2","192.168.100.8","F0\x3a18\x3a98\x3aAA\x3aBB\x3aCC","SSID\x2d1","802.11","WIFI","Online","2026\x2d12\x2d27","1","Mohamed\x2diPhone","Phone",""),
+                new USERDevice("InternetGatewayDevice.LANDevice.1.X_HW_UserDev.2","192.168.100.8","F0\x3a18\x3a98\x3aAA\x3aBB\x3aCC","SSID\x2d1","802.11","WIFI","Online","2026\x2d12\x2d27","1","MADA\x2diPhone","Phone",""),
                 null
             );
         """.trimIndent()
@@ -325,7 +325,7 @@ class RouterControlEnginesTest {
         assertEquals(DeviceCategory.SMART_TV, parsed[0].category)
 
         assertEquals("F0:18:98:AA:BB:CC", parsed[1].mac)
-        assertEquals("Mohamed-iPhone", parsed[1].hostname)
+        assertEquals("MADA-iPhone", parsed[1].hostname)
         assertEquals("Apple", parsed[1].vendor)
     }
 
@@ -430,8 +430,8 @@ class RouterControlEnginesTest {
 
         // 3. Device changed IP with randomized MAC leaving Offline ghost + Online new IP with same specific hostname
         val offlineAndOnlineSameHost = listOf(
-            ClientDevice(mac = "12:34:56:78:9A:01", ip = "192.168.1.15", hostname = "Mohamed-Galaxy-S24", isOnline = false, customName = "My Phone"),
-            ClientDevice(mac = "12:34:56:78:9A:02", ip = "192.168.1.42", hostname = "Mohamed-Galaxy-S24", isOnline = true)
+            ClientDevice(mac = "12:34:56:78:9A:01", ip = "192.168.1.15", hostname = "MADA-Galaxy-S24", isOnline = false, customName = "My Phone"),
+            ClientDevice(mac = "12:34:56:78:9A:02", ip = "192.168.1.42", hostname = "MADA-Galaxy-S24", isOnline = true)
         )
         val mergedRand = DeviceDeduplicator.deduplicate(offlineAndOnlineSameHost)
         assertEquals(1, mergedRand.size)
@@ -826,7 +826,7 @@ class RouterControlEnginesTest {
         val routerRandomMac = ClientDevice(
             mac = "E2:56:00:98:AA:BB",
             ip = "192.168.100.20",
-            hostname = "Mohamed-S24-Ultra",
+            hostname = "MADA-S24-Ultra",
             customName = "تليفوني",
             isOnline = true,
             isTrusted = true,
@@ -835,7 +835,7 @@ class RouterControlEnginesTest {
         val apRandomMac = ClientDevice(
             mac = "DA:11:22:33:44:55",
             ip = "192.168.100.55",
-            hostname = "Mohamed-S24-Ultra",
+            hostname = "MADA-S24-Ultra",
             isOnline = true,
             isTrusted = false,
             connectedApBssid = "C0:25:E9:AA:BB:CC",

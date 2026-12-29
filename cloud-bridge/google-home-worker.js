@@ -1,5 +1,5 @@
 /**
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  *
  * Legacy entrypoint kept for backwards compatibility.
  * Re-exports the unified Cloud-to-Cloud Bridge (Google Home + Amazon Alexa + Outbound WSS Relay)

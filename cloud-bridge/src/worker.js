@@ -1,5 +1,5 @@
 /**
- * Copyright (C) 2026 Mohamed Mahfouz — Licensed under GNU GPLv3.
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
  *
  * Router Control — Production Cloud-to-Cloud Smart Home Bridge
  * Runs on Cloudflare Workers + Durable Objects (zero external DB required).
