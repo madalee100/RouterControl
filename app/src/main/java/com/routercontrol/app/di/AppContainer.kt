@@ -6,6 +6,7 @@ package com.routercontrol.app.di
 import android.content.Context
 import com.routercontrol.app.core.network.GatewayDiscovery
 import com.routercontrol.app.core.network.OfflineLanScanner
+import com.routercontrol.app.core.network.RouterFingerprintCollector
 import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.KeystoreCryptoManager
@@ -29,6 +30,7 @@ class AppContainer(context: Context) {
     private val gatewayDiscovery = GatewayDiscovery(appContext)
     private val lanScanner = OfflineLanScanner()
     private val driverRegistry = RouterDriverRegistry(lanScanner)
+    private val fingerprintCollector = RouterFingerprintCollector(gatewayDiscovery, driverRegistry)
     private val remoteSwitcher = LocalRemoteAutoSwitcher()
     private val weIspClient = WeIspQuotaClient()
     val notifications = NotificationHelper(appContext)
@@ -50,6 +52,7 @@ class AppContainer(context: Context) {
         anomalyDetector = AnomalyDetector(),
         backupManager = EncryptedBackupManager(),
         updater = GitHubReleaseUpdater(appContext),
-        weIspClient = weIspClient
+        weIspClient = weIspClient,
+        fingerprintCollector = fingerprintCollector
     )
 }

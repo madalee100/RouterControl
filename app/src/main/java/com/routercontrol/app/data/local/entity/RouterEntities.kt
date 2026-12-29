@@ -20,7 +20,28 @@ data class RouterProfileEntity(
     val remoteMode: String,
     val remoteEndpoint: String,
     val encryptedRemoteToken: String,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val tlsCertSha256: String = "",
+    val ssdpUuid: String = "",
+    val gatewayMac: String = "",
+    val knownBssidsJson: String = "[]",
+    val knownSsidsJson: String = "[]",
+    val subnetPrefix: String = "",
+    val lastSeenMillis: Long = 0L
+)
+
+@Entity(tableName = "ignored_networks")
+data class IgnoredNetworkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val label: String,
+    val gatewayIp: String,
+    val subnetPrefix: String,
+    val ssid: String,
+    val bssid: String,
+    val tlsCertSha256: String,
+    val ssdpUuid: String,
+    val gatewayMac: String,
+    val createdAtMillis: Long
 )
 
 @Entity(tableName = "access_points")
@@ -47,9 +68,13 @@ data class AccessPointEntity(
     val customIcon: String? = null
 )
 
-@Entity(tableName = "known_devices")
+@Entity(
+    tableName = "known_devices",
+    primaryKeys = ["profileId", "mac"]
+)
 data class DeviceEntity(
-    @PrimaryKey val mac: String,
+    val profileId: Long = 1L,
+    val mac: String,
     val ip: String,
     val hostname: String,
     val customName: String,
@@ -67,6 +92,7 @@ data class DeviceEntity(
 @Entity(tableName = "router_schedules")
 data class ScheduleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long = 1L,
     val title: String,
     val type: String,
     val targetId: String?,
@@ -82,6 +108,7 @@ data class ScheduleEntity(
 @Entity(tableName = "timeline_events")
 data class TimelineEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long = 1L,
     val timestampMillis: Long,
     val category: String,
     val titleEn: String,
@@ -94,6 +121,7 @@ data class TimelineEventEntity(
 @Entity(tableName = "quota_snapshots")
 data class QuotaSnapshotEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long = 1L,
     val timestampMillis: Long,
     val dayKey: String,
     val consumedGb: Double,

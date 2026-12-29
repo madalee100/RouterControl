@@ -5,6 +5,9 @@ package com.routercontrol.app.data.repository
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -18,6 +21,9 @@ import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.network.GatewayDiscovery
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
+import com.routercontrol.app.core.network.PlaceMatchEngine
+import com.routercontrol.app.core.network.PlaceMatchOutcome
+import com.routercontrol.app.core.network.RouterFingerprintCollector
 import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.KeystoreCryptoManager
@@ -54,6 +60,7 @@ import com.routercontrol.app.data.isp.WeIspSession
 import com.routercontrol.app.data.isp.WeLoginResult
 import com.routercontrol.app.data.local.entity.AccessPointEntity
 import com.routercontrol.app.data.local.entity.DeviceEntity
+import com.routercontrol.app.data.local.entity.IgnoredNetworkEntity
 import com.routercontrol.app.data.local.entity.QuotaSnapshotEntity
 import com.routercontrol.app.data.local.entity.RouterProfileEntity
 import com.routercontrol.app.data.local.entity.ScheduleEntity
@@ -70,17 +77,20 @@ import com.routercontrol.app.domain.model.AuditFixType
 import com.routercontrol.app.domain.model.AuditRecommendation
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
+import com.routercontrol.app.domain.model.AwayDisplayMode
 import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
+import com.routercontrol.app.domain.model.IgnoredNetworkEntry
 import com.routercontrol.app.domain.model.IspAuthUiState
 import com.routercontrol.app.domain.model.IspErrorKind
 import com.routercontrol.app.domain.model.IspProviderType
 import com.routercontrol.app.domain.model.IspQuotaBundle
 import com.routercontrol.app.domain.model.IspQuotaSnapshot
 import com.routercontrol.app.domain.model.NetworkStatusSummary
+import com.routercontrol.app.domain.model.PlacePromptState
 import com.routercontrol.app.domain.model.QuotaHistoryPoint
 import com.routercontrol.app.domain.model.QuotaSaverState
 import com.routercontrol.app.domain.model.QuotaState
@@ -89,6 +99,7 @@ import com.routercontrol.app.domain.model.RemoteAccessMode
 import com.routercontrol.app.domain.model.RouterAdminWebViewRequest
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterFingerprint
 import com.routercontrol.app.domain.model.RouterProfile
 import com.routercontrol.app.domain.model.RouterSchedule
 import com.routercontrol.app.domain.model.ScheduleType
@@ -110,6 +121,7 @@ import com.routercontrol.app.domain.toolkit.PingStats
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -120,13 +132,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -134,6 +149,18 @@ import java.util.Locale
 
 private val Context.appPrefs by preferencesDataStore(name = "router_control_prefs")
 
+@Serializable
+private data class PlacePrefsBundle(
+    val quota: QuotaState = QuotaState(),
+    val quotaSaver: QuotaSaverState = QuotaSaverState(),
+    val guestWifi: GuestWifiState = GuestWifiState(),
+    val pausedGroups: Map<String, Long> = emptyMap(),
+    val savedGroups: List<String> = emptyList(),
+    val adultShieldEnabled: Boolean = false,
+    val adultShieldProvider: String = FamilyShieldProvider.ADGUARD_FAMILY.name
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class RouterControlRepository(
     private val context: Context,
     private val db: RouterControlDatabase,
@@ -151,15 +178,50 @@ class RouterControlRepository(
     val anomalyDetector: AnomalyDetector,
     val backupManager: EncryptedBackupManager,
     val updater: GitHubReleaseUpdater,
-    private val weIspClient: WeIspQuotaClient = WeIspQuotaClient()
+    private val weIspClient: WeIspQuotaClient = WeIspQuotaClient(),
+    private val fingerprintCollector: RouterFingerprintCollector = RouterFingerprintCollector(gatewayDiscovery, driverRegistry)
 ) {
     private val scopeExceptionHandler = CoroutineExceptionHandler { _, _ ->
         // Prevent background network failures (e.g. Wi-Fi dropping during reboot) from crashing the app
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
 
-    private val _activeProfile = MutableStateFlow(RouterProfile(driverType = RouterDriverType.AUTO))
+    private val _activeProfile = MutableStateFlow(RouterProfile(id = 1L, driverType = RouterDriverType.AUTO))
     val activeProfile: StateFlow<RouterProfile> = _activeProfile.asStateFlow()
+
+    val allProfiles: Flow<List<RouterProfile>> = db.routerProfileDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val ignoredNetworks: Flow<List<IgnoredNetworkEntry>> = db.ignoredNetworkDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    private val _placePrompt = MutableStateFlow<PlacePromptState>(PlacePromptState.None)
+    val placePrompt: StateFlow<PlacePromptState> = _placePrompt.asStateFlow()
+
+    private val _awayDisplayMode = MutableStateFlow(AwayDisplayMode.READ_ONLY_CACHE)
+    val awayDisplayMode: StateFlow<AwayDisplayMode> = _awayDisplayMode.asStateFlow()
+
+    private val _isAwayFromActivePlace = MutableStateFlow(false)
+    val isAwayFromActivePlace: StateFlow<Boolean> = _isAwayFromActivePlace.asStateFlow()
+
+    private val _lastDetectedFingerprint = MutableStateFlow<RouterFingerprint?>(null)
+    val lastDetectedFingerprint: StateFlow<RouterFingerprint?> = _lastDetectedFingerprint.asStateFlow()
+
+    @Volatile
+    private var dismissedPromptKey: String? = null
+    @Volatile
+    private var authFailedProfileIdThisSession: Long? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkChangeDebounceJob: Job? = null
+    private val placeSwitchMutex = Mutex()
+
+    private fun activeProfileId(): Long = _activeProfile.value.id.coerceAtLeast(1L)
+
+    private val activeProfileIdFlow: Flow<Long> = _activeProfile
+        .map { it.id.coerceAtLeast(1L) }
+        .distinctUntilChanged()
 
     private val _networkStatus = MutableStateFlow(NetworkStatusSummary())
     val networkStatus: StateFlow<NetworkStatusSummary> = _networkStatus.asStateFlow()
@@ -223,16 +285,18 @@ class RouterControlRepository(
     private val _quotaSaver = MutableStateFlow(QuotaSaverState())
     val quotaSaver: StateFlow<QuotaSaverState> = _quotaSaver.asStateFlow()
 
-    val quotaHistory: Flow<List<QuotaHistoryPoint>> = db.quotaSnapshotDao().observeAll().map { rows ->
-        rows.map {
-            QuotaHistoryPoint(
-                timestampMillis = it.timestampMillis,
-                dayKey = it.dayKey,
-                consumedGb = it.consumedGb,
-                totalGb = it.totalGb,
-                remainingGb = it.remainingGb,
-                source = it.source
-            )
+    val quotaHistory: Flow<List<QuotaHistoryPoint>> = activeProfileIdFlow.flatMapLatest { pid ->
+        db.quotaSnapshotDao().observeByProfile(pid).map { rows ->
+            rows.map {
+                QuotaHistoryPoint(
+                    timestampMillis = it.timestampMillis,
+                    dayKey = it.dayKey,
+                    consumedGb = it.consumedGb,
+                    totalGb = it.totalGb,
+                    remainingGb = it.remainingGb,
+                    source = it.source
+                )
+            }
         }
     }
 
@@ -315,12 +379,16 @@ class RouterControlRepository(
     private val _updateDismissedTag = MutableStateFlow<String?>(null)
     val updateDismissedTag: StateFlow<String?> = _updateDismissedTag.asStateFlow()
 
-    val schedules: Flow<List<RouterSchedule>> = db.scheduleDao().observeAll().map { list ->
-        list.map { it.toDomain() }
+    val schedules: Flow<List<RouterSchedule>> = activeProfileIdFlow.flatMapLatest { pid ->
+        db.scheduleDao().observeByProfile(pid).map { list ->
+            list.map { it.toDomain() }
+        }
     }
 
-    val timeline: Flow<List<TimelineEvent>> = db.timelineDao().observeRecent().map { list ->
-        list.map { it.toDomain() }
+    val timeline: Flow<List<TimelineEvent>> = activeProfileIdFlow.flatMapLatest { pid ->
+        db.timelineDao().observeRecentByProfile(pid).map { list ->
+            list.map { it.toDomain() }
+        }
     }
 
     val themeMode: Flow<AppThemeMode> = context.appPrefs.data.map { prefs ->
@@ -370,6 +438,9 @@ class RouterControlRepository(
         return count
     }
 
+    private fun placeBundleKey(profileId: Long) = stringPreferencesKey("place_bundle_${profileId.coerceAtLeast(1L)}")
+    private fun placeWeSessionKey(profileId: Long) = stringPreferencesKey("place_we_enc_session_${profileId.coerceAtLeast(1L)}")
+
     private fun hydrateQuotaFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): QuotaState {
         val savedBundles = prefs[KEY_QUOTA_ISP_BUNDLES_JSON]?.let { raw ->
             runCatching { ispJson.decodeFromString<List<IspQuotaBundle>>(raw) }.getOrNull()
@@ -415,39 +486,93 @@ class RouterControlRepository(
             activatedAtMillis = prefs[KEY_QUOTA_SAVER_ACTIVATED_AT] ?: 0L
         )
 
-    suspend fun ensureInitializedForWorker() {
-        if (isInitializedForWorker) return
-        val prefs = context.appPrefs.data.first()
-        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
-        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
-        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
-        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
-        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
-        val (rolledQuota, _) = quotaTracker.rollOverCycleIfDue(hydrateQuotaFromPrefs(prefs))
-        _quota.value = rolledQuota
-        _quotaSaver.value = hydrateQuotaSaverFromPrefs(prefs)
-        db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
-        loadSmartHomePrefs(prefs)
-        isInitializedForWorker = true
+    private suspend fun persistCurrentPlaceBundle(profileId: Long = activeProfileId()) {
+        val bundle = PlacePrefsBundle(
+            quota = _quota.value,
+            quotaSaver = _quotaSaver.value,
+            guestWifi = _guestWifi.value,
+            pausedGroups = _pausedGroups.value,
+            savedGroups = _savedGroups.value,
+            adultShieldEnabled = _adultShield.value.isEnabled,
+            adultShieldProvider = _adultShield.value.provider.name
+        )
+        val encoded = runCatching { ispJson.encodeToString(bundle) }.getOrNull() ?: return
+        context.appPrefs.edit { it[placeBundleKey(profileId)] = encoded }
     }
 
-    suspend fun initialize() {
-        notifications.ensureChannelsCreated()
-        val prefs = context.appPrefs.data.first()
-        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
-        var loadedQuota = hydrateQuotaFromPrefs(prefs)
-        // One-time migration: the 6h background sync used to be ON by default. Battery-first policy:
-        // turn it OFF once for everyone; users can opt in again explicitly from Quota Hub.
+    /**
+     * Loads per-place state (WE Quota, Quota Saver, Guest Wi-Fi, Groups, Adult Shield) for [profileId].
+     * Seamlessly migrates pre-v2.1 flat DataStore keys into the user's primary place on first upgrade.
+     */
+    private suspend fun loadPlaceStateForProfile(
+        profileId: Long,
+        prefs: androidx.datastore.preferences.core.Preferences,
+        allowLegacyMigration: Boolean = true
+    ) {
+        val existingJson = prefs[placeBundleKey(profileId)]
+        var migratedLegacy = false
+        val rawBundle = if (!existingJson.isNullOrBlank()) {
+            runCatching { ispJson.decodeFromString<PlacePrefsBundle>(existingJson) }.getOrDefault(PlacePrefsBundle())
+        } else if (allowLegacyMigration && prefs[KEY_LEGACY_PLACE_MIGRATED_ID] == null) {
+            migratedLegacy = true
+            val guestExp = prefs[KEY_GUEST_EXPIRES] ?: 0L
+            val savedGuestEnabled = prefs[KEY_GUEST_ENABLED] ?: false
+            val guestEnabled = savedGuestEnabled && (guestExp == 0L || guestExp > System.currentTimeMillis())
+            PlacePrefsBundle(
+                quota = hydrateQuotaFromPrefs(prefs),
+                quotaSaver = hydrateQuotaSaverFromPrefs(prefs),
+                guestWifi = GuestWifiState(
+                    isEnabled = guestEnabled,
+                    ssid = prefs[KEY_GUEST_SSID] ?: "Home_Guest",
+                    password = prefs[KEY_GUEST_PASS] ?: "Guest2027!",
+                    clientIsolation = prefs[KEY_GUEST_ISOLATION] ?: true,
+                    maxSpeedMbps = prefs[KEY_GUEST_MAX_SPEED] ?: 0,
+                    durationMinutes = prefs[KEY_GUEST_DURATION] ?: 0,
+                    expiresAtMillis = if (guestEnabled) guestExp else 0L
+                ),
+                pausedGroups = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON]),
+                savedGroups = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON]),
+                adultShieldEnabled = prefs[KEY_ADULT_SHIELD_ON] ?: false,
+                adultShieldProvider = prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.ADGUARD_FAMILY.name
+            )
+        } else {
+            PlacePrefsBundle()
+        }
+
+        if (migratedLegacy) {
+            val legacyWeEnc = prefs[KEY_WE_ENC_SESSION].orEmpty()
+            context.appPrefs.edit {
+                if (legacyWeEnc.isNotBlank() && it[placeWeSessionKey(profileId)].isNullOrBlank()) {
+                    it[placeWeSessionKey(profileId)] = legacyWeEnc
+                }
+                it[KEY_LEGACY_PLACE_MIGRATED_ID] = profileId
+            }
+        }
+
+        val hasPlaceWeSession = !context.appPrefs.data.first()[placeWeSessionKey(profileId)].isNullOrBlank()
+        var loadedQuota = rawBundle.quota.copy(
+            ispConnected = rawBundle.quota.ispConnected && hasPlaceWeSession,
+            ispSessionValid = rawBundle.quota.ispSessionValid && hasPlaceWeSession
+        )
         if (prefs[KEY_QUOTA_BG_SYNC_MIGRATED] != true) {
             loadedQuota = loadedQuota.copy(ispAutoSyncEnabled = false)
-            persistQuotaState(loadedQuota)
             context.appPrefs.edit { it[KEY_QUOTA_BG_SYNC_MIGRATED] = true }
         }
         val (rolledQuota, didResetOnLaunch) = quotaTracker.rollOverCycleIfDue(loadedQuota)
         _quota.value = rolledQuota
-        _quotaSaver.value = hydrateQuotaSaverFromPrefs(prefs)
-        if (didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
-            persistQuotaState(rolledQuota)
+        _quotaSaver.value = rawBundle.quotaSaver
+        val g = rawBundle.guestWifi
+        val gEnabled = g.isEnabled && (g.expiresAtMillis == 0L || g.expiresAtMillis > System.currentTimeMillis())
+        _guestWifi.value = g.copy(isEnabled = gEnabled, expiresAtMillis = if (gEnabled) g.expiresAtMillis else 0L)
+        _pausedGroups.value = rawBundle.pausedGroups
+        _savedGroups.value = rawBundle.savedGroups
+        val shieldProv = runCatching {
+            FamilyShieldProvider.valueOf(rawBundle.adultShieldProvider)
+        }.getOrDefault(FamilyShieldProvider.ADGUARD_FAMILY)
+        _adultShield.value = adultShieldEngine.buildState(rawBundle.adultShieldEnabled, shieldProv, appliedNatively = true)
+
+        if (migratedLegacy || didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
+            persistCurrentPlaceBundle(profileId)
         }
         if (didResetOnLaunch && _quotaSaver.value.isEnabled) {
             setQuotaSaverEnabled(false)
@@ -457,32 +582,39 @@ class RouterControlRepository(
         } else {
             IspQuotaSyncWorker.cancel(context)
         }
-        val guestExp = prefs[KEY_GUEST_EXPIRES] ?: 0L
-        val savedGuestEnabled = prefs[KEY_GUEST_ENABLED] ?: false
-        val guestEnabled = savedGuestEnabled && (guestExp == 0L || guestExp > System.currentTimeMillis())
-        _guestWifi.value = GuestWifiState(
-            isEnabled = guestEnabled,
-            ssid = prefs[KEY_GUEST_SSID] ?: "Home_Guest",
-            password = prefs[KEY_GUEST_PASS] ?: "Guest2027!",
-            clientIsolation = prefs[KEY_GUEST_ISOLATION] ?: true,
-            maxSpeedMbps = prefs[KEY_GUEST_MAX_SPEED] ?: 0,
-            durationMinutes = prefs[KEY_GUEST_DURATION] ?: 0,
-            expiresAtMillis = if (guestEnabled) guestExp else 0L
-        )
+    }
+
+    suspend fun ensureInitializedForWorker() {
+        if (isInitializedForWorker) return
+        val prefs = context.appPrefs.data.first()
+        _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
+        _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
+        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+        _awayDisplayMode.value = runCatching {
+            AwayDisplayMode.valueOf(prefs[KEY_AWAY_DISPLAY_MODE] ?: AwayDisplayMode.READ_ONLY_CACHE.name)
+        }.getOrDefault(AwayDisplayMode.READ_ONLY_CACHE)
+        db.routerProfileDao().getActive()?.let { _activeProfile.value = it.toDomain() }
+        loadPlaceStateForProfile(activeProfileId(), prefs)
+        loadSmartHomePrefs(prefs)
+        isInitializedForWorker = true
+    }
+
+    suspend fun initialize() {
+        notifications.ensureChannelsCreated()
+        val prefs = context.appPrefs.data.first()
+        _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
         _alexaBridgeEnabled.value = false
         _liveGuardEnabled.value = prefs[KEY_LIVE_GUARD] ?: false
         _notifyAllConnections.value = prefs[KEY_NOTIFY_ALL_CONNECTIONS] ?: true
-        _pausedGroups.value = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON])
-        _savedGroups.value = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON])
-        val savedShieldOn = prefs[KEY_ADULT_SHIELD_ON] ?: false
-        val savedProvider = runCatching {
-            FamilyShieldProvider.valueOf(prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.ADGUARD_FAMILY.name)
-        }.getOrDefault(FamilyShieldProvider.ADGUARD_FAMILY)
-        _adultShield.value = adultShieldEngine.buildState(savedShieldOn, savedProvider, appliedNatively = true)
+        _awayDisplayMode.value = runCatching {
+            AwayDisplayMode.valueOf(prefs[KEY_AWAY_DISPLAY_MODE] ?: AwayDisplayMode.READ_ONLY_CACHE.name)
+        }.getOrDefault(AwayDisplayMode.READ_ONLY_CACHE)
 
-        val savedProfile = db.routerProfileDao().getActive()
+        // 1. Resolve active Place FIRST so all per-place DataStore & Room state loads for the right profileId
+        val savedProfile = db.routerProfileDao().getActive() ?: db.routerProfileDao().getAll().firstOrNull()
         if (savedProfile != null) {
-            _activeProfile.value = savedProfile.toDomain()
+            if (!savedProfile.isActive) db.routerProfileDao().setActive(savedProfile.id)
+            _activeProfile.value = savedProfile.toDomain().copy(isActive = true)
         } else {
             val gw = gatewayDiscovery.discover()
             val defaultProfile = RouterProfile(
@@ -496,10 +628,14 @@ class RouterControlRepository(
             _activeProfile.value = defaultProfile.copy(id = id)
         }
 
-        // Seed realistic default schedules & Access Points on first launch if empty
-        if (db.scheduleDao().getEnabled().isEmpty()) {
+        val pid = activeProfileId()
+        loadPlaceStateForProfile(pid, prefs)
+
+        // Seed realistic default schedules on first launch for this place if empty
+        if (db.scheduleDao().getEnabledByProfile(pid).isEmpty()) {
             db.scheduleDao().upsert(
                 ScheduleEntity(
+                    profileId = pid,
                     title = "Night Wi-Fi Sleep",
                     type = ScheduleType.WIFI_SLEEP.name,
                     targetId = null,
@@ -514,6 +650,7 @@ class RouterControlRepository(
             )
             db.scheduleDao().upsert(
                 ScheduleEntity(
+                    profileId = pid,
                     title = "Weekly Friday 4 AM Reboot",
                     type = ScheduleType.AUTO_REBOOT.name,
                     targetId = null,
@@ -529,7 +666,7 @@ class RouterControlRepository(
         }
 
         val gwInit = gatewayDiscovery.discover()
-        val savedApsRaw = db.accessPointDao().getAll().map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
+        val savedApsRaw = db.accessPointDao().getByProfile(pid).map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
         val sanitizedAps = AccessPointSanitizer.sanitizeCachedAccessPoints(
             saved = savedApsRaw,
             subnetPrefix = if (gwInit.isOnWifi) gwInit.subnetPrefix else "",
@@ -537,8 +674,8 @@ class RouterControlRepository(
         )
         if (gwInit.isOnWifi && sanitizedAps.size < savedApsRaw.size) {
             val keepIds = sanitizedAps.mapNotNull { it.id.takeIf { id -> id > 0L } }
-            if (keepIds.isEmpty()) db.accessPointDao().deleteAll()
-            else db.accessPointDao().deleteNotInIds(keepIds)
+            if (keepIds.isEmpty()) db.accessPointDao().deleteByProfile(pid)
+            else db.accessPointDao().deleteNotInIds(pid, keepIds)
         }
         _accessPoints.value = sanitizedAps
 
@@ -547,14 +684,14 @@ class RouterControlRepository(
         // so upgrading users never need to manually Clear App Data.
         if (prefs[KEY_AUTO_CLEAN_CACHE_V203] != true) {
             runCatching {
-                val cachedAll = db.deviceDao().getAll().map { it.toDomain() }
+                val cachedAll = db.deviceDao().getByProfile(pid).map { it.toDomain() }
                 val pollutedMacs = DeviceDeduplicator.findPollutedCacheMacsToPrune(
                     knownDevices = cachedAll,
                     activeSubnetPrefix = if (gwInit.isOnWifi) gwInit.subnetPrefix else ""
                 )
                 if (pollutedMacs.isNotEmpty()) {
                     pollutedMacs.chunked(200).forEach { chunk ->
-                        db.deviceDao().deleteByMacs(chunk)
+                        db.deviceDao().deleteByMacs(pid, chunk)
                     }
                 }
                 // Repair previously misclassified network switches (e.g. switch0baaca saved as CONSOLE)
@@ -564,7 +701,7 @@ class RouterControlRepository(
                         val combined = "${dev.customName} ${dev.hostname}".trim()
                         if (combined.isNotBlank() && !ClientDevice.matchesConsoleName(combined)) {
                             val rechecked = com.routercontrol.app.core.network.OuiVendorDatabase.lookup(dev.mac, dev.hostname)
-                            db.deviceDao().setCategory(dev.mac, rechecked.defaultCategory.name)
+                            db.deviceDao().setCategory(pid, dev.mac, rechecked.defaultCategory.name)
                         }
                     }
                 context.appPrefs.edit { it[KEY_AUTO_CLEAN_CACHE_V203] = true }
@@ -586,7 +723,7 @@ class RouterControlRepository(
         startRelayHubServiceIfDedicatedHub()
         // Refresh router devices FIRST so LAN AP discovery has the router's authoritative device table
         refreshAll()
-        if (gwInit.isOnWifi) {
+        if (gwInit.isOnWifi && !_isAwayFromActivePlace.value) {
             runCatching { discoverAccessPoints() }
         }
         runFullAudit()
@@ -738,10 +875,13 @@ class RouterControlRepository(
         // when Remote Access is disabled — doing so can hit carrier CGNAT/internal nodes and
         // wipe or pollute the user's cached home devices with false alerts.
         if (!gw.isOnWifi && !initialResolved.isRemote) {
-            val cachedDevices = db.deviceDao().getAll().map { it.toDomain().copy(isOnline = false) }
-            if (cachedDevices.isNotEmpty() || _devices.value.isEmpty()) {
-                _devices.value = cachedDevices
+            _isAwayFromActivePlace.value = true
+            val cachedDevices = if (_awayDisplayMode.value == AwayDisplayMode.HIDE_DEVICES) {
+                emptyList()
+            } else {
+                db.deviceDao().getByProfile(activeProfileId()).map { it.toDomain().copy(isOnline = false) }
             }
+            _devices.value = cachedDevices
             val guest = _guestWifi.value
             if (guest.isEnabled && guest.expiresAtMillis > 0L) {
                 val rem = guest.remainingMinutes()
@@ -765,6 +905,109 @@ class RouterControlRepository(
             return
         }
 
+        // Strict Credential Gate (LAN only): fingerprint the connected router WITHOUT sending any
+        // credentials. Never transmit saved admin passwords to a different or unknown router.
+        var matchedFingerprint: RouterFingerprint? = null
+        var shouldLearnFingerprint = false
+        if (gw.isOnWifi && !initialResolved.isRemote) {
+            val fp = runCatching { fingerprintCollector.collect(gw, probeDriverBrand = false) }
+                .getOrElse { RouterFingerprint(gatewayIp = gw.gatewayIp, subnetPrefix = gw.subnetPrefix, ssid = gw.ssid, bssid = gw.bssid, isOnWifi = true) }
+            _lastDetectedFingerprint.value = fp
+
+            val allProfilesList = db.routerProfileDao().getAll().map { it.toDomain() }
+            val apBssidsByProfile = db.accessPointDao().getAll()
+                .groupBy { it.routerProfileId }
+                .mapValues { (_, list) -> list.map { it.bssid }.toSet() }
+            val ignoredList = db.ignoredNetworkDao().getAll().map { it.toDomain() }
+
+            when (val match = PlaceMatchEngine.evaluate(fp, initialProfile, allProfilesList, apBssidsByProfile, ignoredList)) {
+                is PlaceMatchOutcome.NotApplicable -> {
+                    _isAwayFromActivePlace.value = true
+                    applyAwayDevicesView(initialProfile.id)
+                    _networkStatus.value = _networkStatus.value.copy(
+                        connectionMode = "OFFLINE",
+                        gatewayIp = initialProfile.gatewayIp,
+                        ssid = gw.ssid,
+                        activeDriverName = initialProfile.driverType.name,
+                        isRouterAuthenticated = false,
+                        routerAuthMessage = "Away from ${initialProfile.name}"
+                    )
+                    return
+                }
+                is PlaceMatchOutcome.Ignored -> {
+                    _isAwayFromActivePlace.value = true
+                    if (_placePrompt.value !is PlacePromptState.None) {
+                        _placePrompt.value = PlacePromptState.None
+                    }
+                    applyAwayDevicesView(initialProfile.id)
+                    _networkStatus.value = _networkStatus.value.copy(
+                        connectionMode = "OFFLINE",
+                        gatewayIp = initialProfile.gatewayIp,
+                        ssid = gw.ssid,
+                        activeDriverName = initialProfile.driverType.name,
+                        isRouterAuthenticated = false,
+                        routerAuthMessage = "On ignored network (${match.entry.label.ifBlank { gw.ssid }})"
+                    )
+                    return
+                }
+                is PlaceMatchOutcome.MatchedOther -> {
+                    _isAwayFromActivePlace.value = true
+                    applyAwayDevicesView(initialProfile.id)
+                    val promptKey = "switch:${match.profile.id}:${fp.gatewayIp}:${fp.bssid}:${fp.tlsCertSha256}"
+                    if (dismissedPromptKey != promptKey) {
+                        _placePrompt.value = PlacePromptState.SwitchToSavedPlace(match.profile, fp)
+                    }
+                    _networkStatus.value = _networkStatus.value.copy(
+                        connectionMode = "OFFLINE",
+                        gatewayIp = initialProfile.gatewayIp,
+                        ssid = gw.ssid,
+                        activeDriverName = initialProfile.driverType.name,
+                        isRouterAuthenticated = false,
+                        routerAuthMessage = "Connected to ${match.profile.name} — tap to switch"
+                    )
+                    return
+                }
+                is PlaceMatchOutcome.NewRouter -> {
+                    _isAwayFromActivePlace.value = true
+                    applyAwayDevicesView(initialProfile.id)
+                    val promptKey = "new:${fp.gatewayIp}:${fp.bssid}:${fp.tlsCertSha256}:${fp.ssdpUuid}"
+                    if (dismissedPromptKey != promptKey && _placePrompt.value !is PlacePromptState.NewRouterDetected) {
+                        val detected = runCatching { driverRegistry.autoDetect(fp.gatewayIp) }.getOrNull()
+                        val enrichedFp = fp.copy(
+                            detectedDriver = detected?.driver?.type ?: RouterDriverType.AUTO,
+                            detectedUseHttps = detected?.useHttps ?: false
+                        )
+                        _lastDetectedFingerprint.value = enrichedFp
+                        _placePrompt.value = PlacePromptState.NewRouterDetected(
+                            fingerprint = enrichedFp,
+                            suggestedName = enrichedFp.displayNetworkName
+                        )
+                    }
+                    _networkStatus.value = _networkStatus.value.copy(
+                        connectionMode = "OFFLINE",
+                        gatewayIp = initialProfile.gatewayIp,
+                        ssid = gw.ssid,
+                        activeDriverName = initialProfile.driverType.name,
+                        isRouterAuthenticated = false,
+                        routerAuthMessage = "Different router detected (${fp.displayNetworkName})"
+                    )
+                    return
+                }
+                is PlaceMatchOutcome.MatchedActive -> {
+                    _isAwayFromActivePlace.value = false
+                    matchedFingerprint = fp
+                    shouldLearnFingerprint = match.shouldLearnSignals
+                    if (_placePrompt.value is PlacePromptState.SwitchToSavedPlace ||
+                        _placePrompt.value is PlacePromptState.NewRouterDetected
+                    ) {
+                        _placePrompt.value = PlacePromptState.None
+                    }
+                }
+            }
+        } else {
+            _isAwayFromActivePlace.value = false
+        }
+
         val (profile, driver) = if (gw.isOnWifi) {
             ensureBestDriverForProfile(initialProfile)
         } else {
@@ -774,10 +1017,33 @@ class RouterControlRepository(
 
         val loginResult = if (profile.driverType == RouterDriverType.GENERIC || profile.driverType == RouterDriverType.AUTO) {
             DriverActionResult(false, "Generic offline mode — select your router brand in Settings")
-        } else if (profile.encryptedPassword.isNotBlank()) {
-            driver.login(creds)
-        } else {
+        } else if (profile.encryptedPassword.isBlank()) {
             DriverActionResult(false, "Router password not saved — enter credentials in Settings")
+        } else if (authFailedProfileIdThisSession == profile.id) {
+            DriverActionResult(false, "Router password rejected — update password to retry")
+        } else {
+            driver.login(creds)
+        }
+
+        if (loginResult.success) {
+            authFailedProfileIdThisSession = null
+            if (_placePrompt.value is PlacePromptState.PasswordChanged) {
+                _placePrompt.value = PlacePromptState.None
+            }
+            if (matchedFingerprint != null && (shouldLearnFingerprint || !profile.hasHardwareFingerprint)) {
+                val learned = PlaceMatchEngine.mergeFingerprintIntoProfile(profile, matchedFingerprint)
+                db.routerProfileDao().upsert(learned.toEntity())
+                _activeProfile.value = learned
+            }
+        } else if (profile.encryptedPassword.isNotBlank() &&
+            authFailedProfileIdThisSession != profile.id &&
+            isLikelyAuthRejection(loginResult.message)
+        ) {
+            authFailedProfileIdThisSession = profile.id
+            _placePrompt.value = PlacePromptState.PasswordChanged(
+                profile = profile,
+                reason = loginResult.message
+            )
         }
 
         // Unified Network Discovery: query Main Router + all configured Access Points + active LAN subnet in parallel
@@ -827,7 +1093,8 @@ class RouterControlRepository(
         // Ensure any expired timed pauses are reconnected right away
         runCatching { checkAndResumeExpiredPauses() }
 
-        val knownDomain = db.deviceDao().getAll().map { it.toDomain() }
+        val pid = activeProfileId()
+        val knownDomain = db.deviceDao().getByProfile(pid).map { it.toDomain() }
         val reconciled = DeviceDeduplicator.reconcileWithKnownDevices(
             fetchedDevices = fetchedDevices,
             knownDevices = knownDomain,
@@ -839,11 +1106,11 @@ class RouterControlRepository(
         val recognizedKnownMacs = reconciled.recognizedKnownMacs
 
         if (reconciled.obsoleteMacsToDelete.isNotEmpty()) {
-            db.deviceDao().deleteByMacs(reconciled.obsoleteMacsToDelete.toList())
+            db.deviceDao().deleteByMacs(pid, reconciled.obsoleteMacsToDelete.toList())
         }
         // Clear stale DHCP IPs from older offline cached rows so reassigned IPs never inherit old device names
         reconciled.staleIpsToClear.forEach { (ip, activeMac) ->
-            db.deviceDao().clearIpForOtherMacs(ip, activeMac)
+            db.deviceDao().clearIpForOtherMacs(pid, ip, activeMac)
         }
 
         // Sync savedGroups dropdown list with any groups currently on devices
@@ -927,7 +1194,7 @@ class RouterControlRepository(
         previouslyOnlineMacs.addAll(currentOnlineMacs)
         hasConnectionBaseline = true
 
-        mergedDevices.forEach { db.deviceDao().upsert(it.toEntity()) }
+        mergedDevices.forEach { db.deviceDao().upsert(it.toEntity(pid)) }
         _devices.value = mergedDevices
 
         // Speed anomalies detection
@@ -1125,9 +1392,444 @@ class RouterControlRepository(
 
         val driver = driverRegistry.getDriver(resolvedDriver)
         val result = driver.login(buildCredentials(_activeProfile.value, gw.ssid, gw.isOnWifi))
+        if (result.success) {
+            authFailedProfileIdThisSession = null
+            if (_placePrompt.value is PlacePromptState.PasswordChanged) {
+                _placePrompt.value = PlacePromptState.None
+            }
+            if (gw.isOnWifi) {
+                val fp = runCatching { fingerprintCollector.collect(gw, probeDriverBrand = false) }.getOrNull()
+                if (fp != null) {
+                    val fingerprinted = PlaceMatchEngine.mergeFingerprintIntoProfile(_activeProfile.value, fp)
+                    db.routerProfileDao().upsert(fingerprinted.toEntity())
+                    _activeProfile.value = fingerprinted
+                }
+            }
+        }
         postBanner(result.message)
         refreshAll()
         return result
+    }
+
+    // =========================================================================
+    // Multi-Place Detection, Switching & Isolation
+    // =========================================================================
+
+    private suspend fun applyAwayDevicesView(profileId: Long) {
+        val pid = profileId.coerceAtLeast(1L)
+        _devices.value = if (_awayDisplayMode.value == AwayDisplayMode.HIDE_DEVICES) {
+            emptyList()
+        } else {
+            db.deviceDao().getByProfile(pid).map { it.toDomain().copy(isOnline = false) }
+        }
+        _accessPoints.value = if (_awayDisplayMode.value == AwayDisplayMode.HIDE_DEVICES) {
+            emptyList()
+        } else {
+            db.accessPointDao().getByProfile(pid).map { PlacementAdvisor.enrichAccessPoint(it.toDomain().copy(isOnline = false)) }
+        }
+    }
+
+    private fun isLikelyAuthRejection(message: String): Boolean {
+        val m = message.lowercase(Locale.US)
+        if (m.isBlank()) return false
+        val isConnectivity = m.contains("timeout") || m.contains("unreachable") ||
+            m.contains("connect") || m.contains("failed to reach") ||
+            m.contains("no route") || m.contains("refused") || m.contains("busy") ||
+            m.contains("already logged in") || m.contains("another session")
+        if (isConnectivity) return false
+        return m.contains("password") || m.contains("credential") || m.contains("unauthorized") ||
+            m.contains("401") || m.contains("403") || m.contains("invalid") ||
+            m.contains("incorrect") || m.contains("login failed") || m.contains("auth")
+    }
+
+    /**
+     * Registers an event-driven network callback while the Activity is in the foreground.
+     * Unregistered on stop — zero background battery drain.
+     */
+    fun startNetworkMonitoring() {
+        if (networkCallback != null) return
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = cm.getNetworkCapabilities(network)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                    scheduleForegroundNetworkRecheck()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                scheduleForegroundNetworkRecheck()
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }
+    }
+
+    fun stopNetworkMonitoring() {
+        networkChangeDebounceJob?.cancel()
+        networkChangeDebounceJob = null
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
+    private fun scheduleForegroundNetworkRecheck() {
+        networkChangeDebounceJob?.cancel()
+        networkChangeDebounceJob = scope.launch {
+            delay(1_200L)
+            dismissedPromptKey = null
+            if (isInitializedForWorker) {
+                runCatching { refreshAll(includeLanSweep = false) }
+            }
+        }
+    }
+
+    /** Returns the set of Place IDs that currently have a WE ISP account linked. */
+    val placesWithWeLinked: Flow<Set<Long>> = context.appPrefs.data.map { prefs ->
+        val result = HashSet<Long>()
+        prefs.asMap().forEach { (key, value) ->
+            if (key.name.startsWith("place_we_enc_session_") && (value as? String)?.isNotBlank() == true) {
+                key.name.removePrefix("place_we_enc_session_").toLongOrNull()?.let { result += it }
+            }
+        }
+        result
+    }
+
+    suspend fun setAwayDisplayMode(mode: AwayDisplayMode) {
+        _awayDisplayMode.value = mode
+        context.appPrefs.edit { it[KEY_AWAY_DISPLAY_MODE] = mode.name }
+        if (_isAwayFromActivePlace.value) {
+            applyAwayDevicesView(activeProfileId())
+        }
+    }
+
+    fun dismissPlacePromptForSession(newAwayMode: AwayDisplayMode? = null) {
+        val current = _placePrompt.value
+        dismissedPromptKey = when (current) {
+            is PlacePromptState.SwitchToSavedPlace ->
+                "switch:${current.targetProfile.id}:${current.fingerprint.gatewayIp}:${current.fingerprint.bssid}:${current.fingerprint.tlsCertSha256}"
+            is PlacePromptState.NewRouterDetected ->
+                "new:${current.fingerprint.gatewayIp}:${current.fingerprint.bssid}:${current.fingerprint.tlsCertSha256}:${current.fingerprint.ssdpUuid}"
+            is PlacePromptState.PasswordChanged ->
+                "pass:${current.profile.id}"
+            PlacePromptState.None -> dismissedPromptKey
+        }
+        _placePrompt.value = PlacePromptState.None
+        if (newAwayMode != null) {
+            scope.launch { setAwayDisplayMode(newAwayMode) }
+        }
+    }
+
+    suspend fun switchActivePlace(profileId: Long): Boolean = placeSwitchMutex.withLock {
+        val target = db.routerProfileDao().findById(profileId)?.toDomain() ?: return@withLock false
+        val currentPid = activeProfileId()
+        if (currentPid != target.id) {
+            persistCurrentPlaceBundle(currentPid)
+        }
+        db.routerProfileDao().setActive(target.id)
+        val activated = target.copy(isActive = true)
+        _activeProfile.value = activated
+        _placePrompt.value = PlacePromptState.None
+        dismissedPromptKey = null
+        authFailedProfileIdThisSession = null
+        pendingWeAuth = null
+        _ispAuthState.value = IspAuthUiState()
+        lastVerifiedApSubnet = null
+
+        val prefs = context.appPrefs.data.first()
+        loadPlaceStateForProfile(activated.id, prefs, allowLegacyMigration = false)
+        _devices.value = db.deviceDao().getByProfile(activated.id).map { it.toDomain().copy(isOnline = false) }
+        _accessPoints.value = db.accessPointDao().getByProfile(activated.id).map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
+        _routerConfig.value = RouterConfigSnapshot()
+        _auditReport.value = null
+
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (isAr) "تم التبديل إلى «${activated.name}»"
+            else "Switched to \"${activated.name}\""
+        )
+        refreshGlanceWidget()
+        scope.launch {
+            runCatching { refreshAll() }
+            runCatching { syncQuotaOnAppOpen() }
+            runCatching { runFullAudit() }
+        }
+        true
+    }
+
+    suspend fun addNewPlace(
+        name: String,
+        gatewayIp: String,
+        driverType: RouterDriverType,
+        useHttps: Boolean,
+        username: String,
+        password: String,
+        fingerprint: RouterFingerprint? = null,
+        testConnectionFirst: Boolean = true
+    ): DriverActionResult = placeSwitchMutex.withLock {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val gw = gatewayDiscovery.discover()
+        val fp = fingerprint ?: _lastDetectedFingerprint.value
+        val targetIp = gatewayIp.trim().ifBlank { fp?.gatewayIp?.ifBlank { gw.gatewayIp } ?: "192.168.1.1" }
+        val cleanName = name.trim().ifBlank { fp?.displayNetworkName?.ifBlank { "Home 2" } ?: "Home 2" }
+
+        val (resolvedDriver, resolvedUseHttps) = if (driverType == RouterDriverType.AUTO && gw.isOnWifi) {
+            val detected = runCatching { driverRegistry.autoDetect(targetIp, useHttps) }.getOrNull()
+            if (detected != null) detected.driver.type to detected.useHttps else driverType to useHttps
+        } else {
+            driverType to useHttps
+        }
+
+        val cleanUser = username.trim().ifBlank { "admin" }
+        val port = if (resolvedUseHttps) 443 else 80
+        val scheme = if (resolvedUseHttps) "https" else "http"
+        val testCreds = RouterCredentials(
+            baseUrl = "$scheme://$targetIp",
+            username = cleanUser,
+            password = password,
+            allowLanFallback = gw.isOnWifi
+        )
+
+        if (testConnectionFirst &&
+            gw.isOnWifi &&
+            password.isNotBlank() &&
+            resolvedDriver != RouterDriverType.GENERIC &&
+            resolvedDriver != RouterDriverType.AUTO
+        ) {
+            val testResult = runCatching { driverRegistry.getDriver(resolvedDriver).login(testCreds) }
+                .getOrElse { DriverActionResult(false, it.message ?: "Login error") }
+            if (!testResult.success) {
+                return@withLock testResult
+            }
+        }
+
+        persistCurrentPlaceBundle(activeProfileId())
+        db.routerProfileDao().clearActiveFlags()
+
+        val baseProfile = RouterProfile(
+            id = 0L,
+            name = cleanName,
+            gatewayIp = targetIp,
+            port = port,
+            useHttps = resolvedUseHttps,
+            driverType = resolvedDriver,
+            wifiSsid = fp?.ssid?.takeIf { !PlaceMatchEngine.isGenericSsid(it) }
+                ?: gw.ssid.takeIf { !PlaceMatchEngine.isGenericSsid(it) }
+                ?: "",
+            encryptedUsername = crypto.encrypt(cleanUser),
+            encryptedPassword = if (password.isNotBlank()) crypto.encrypt(password) else "",
+            isActive = true
+        )
+        val merged = if (fp != null && fp.isOnWifi) {
+            PlaceMatchEngine.mergeFingerprintIntoProfile(baseProfile, fp)
+        } else {
+            baseProfile
+        }
+        val newId = db.routerProfileDao().upsert(merged.toEntity())
+        val saved = merged.copy(id = newId, isActive = true)
+        _activeProfile.value = saved
+        _placePrompt.value = PlacePromptState.None
+        dismissedPromptKey = null
+        authFailedProfileIdThisSession = null
+        pendingWeAuth = null
+        _ispAuthState.value = IspAuthUiState()
+        lastVerifiedApSubnet = null
+
+        val prefs = context.appPrefs.data.first()
+        loadPlaceStateForProfile(newId, prefs, allowLegacyMigration = false)
+        _devices.value = emptyList()
+        _accessPoints.value = emptyList()
+        _routerConfig.value = RouterConfigSnapshot()
+        _auditReport.value = null
+
+        // Seed clean default schedules for the new place
+        db.scheduleDao().upsert(
+            ScheduleEntity(
+                profileId = newId,
+                title = "Night Wi-Fi Sleep",
+                type = ScheduleType.WIFI_SLEEP.name,
+                targetId = null,
+                startHour = 1,
+                startMinute = 30,
+                endHour = 7,
+                endMinute = 0,
+                daysOfWeekMask = 0b1111111,
+                enabled = false,
+                syncToRouterNative = true
+            )
+        )
+
+        val okMsg = if (isAr) "تمت إضافة المكان «$cleanName» بنجاح" else "Added place \"$cleanName\""
+        postBanner(okMsg)
+        refreshGlanceWidget()
+        scope.launch {
+            runCatching { refreshAll() }
+            runCatching { if (gw.isOnWifi) discoverAccessPoints() }
+            runCatching { runFullAudit() }
+        }
+        DriverActionResult(true, okMsg)
+    }
+
+    /**
+     * Handles "This is my same home": either attaches a new AP/BSSID to the active place,
+     * or updates credentials & hardware identity when the user replaced their main router.
+     */
+    suspend fun attachCurrentNetworkToActivePlace(
+        fingerprint: RouterFingerprint,
+        replaceRouterCredentials: Boolean = false,
+        newGatewayIp: String = "",
+        newDriverType: RouterDriverType? = null,
+        newUseHttps: Boolean? = null,
+        newUsername: String = "",
+        newPassword: String = ""
+    ): DriverActionResult = placeSwitchMutex.withLock {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val current = _activeProfile.value
+        val targetIp = newGatewayIp.trim().ifBlank { fingerprint.gatewayIp.ifBlank { current.gatewayIp } }
+        val targetDriver = newDriverType ?: fingerprint.detectedDriver.takeIf { it != RouterDriverType.AUTO } ?: current.driverType
+        val targetHttps = newUseHttps ?: if (replaceRouterCredentials) fingerprint.detectedUseHttps else current.useHttps
+
+        if (replaceRouterCredentials && newPassword.isNotBlank() &&
+            targetDriver != RouterDriverType.GENERIC && targetDriver != RouterDriverType.AUTO
+        ) {
+            val cleanUser = newUsername.trim().ifBlank { crypto.decrypt(current.encryptedUsername).ifBlank { "admin" } }
+            val scheme = if (targetHttps) "https" else "http"
+            val testRes = runCatching {
+                driverRegistry.getDriver(targetDriver).login(
+                    RouterCredentials(
+                        baseUrl = "$scheme://$targetIp",
+                        username = cleanUser,
+                        password = newPassword,
+                        allowLanFallback = true
+                    )
+                )
+            }.getOrElse { DriverActionResult(false, it.message ?: "Login error") }
+            if (!testRes.success) return@withLock testRes
+        }
+
+        val baseForMerge = if (replaceRouterCredentials) {
+            // Router was physically replaced: reset old cert/UUID/gatewayMac so new router identity takes over
+            current.copy(
+                gatewayIp = targetIp,
+                port = if (targetHttps) 443 else 80,
+                useHttps = targetHttps,
+                driverType = targetDriver,
+                encryptedUsername = if (newUsername.isNotBlank()) crypto.encrypt(newUsername.trim()) else current.encryptedUsername,
+                encryptedPassword = if (newPassword.isNotBlank()) crypto.encrypt(newPassword) else current.encryptedPassword,
+                tlsCertSha256 = "",
+                ssdpUuid = "",
+                gatewayMac = ""
+            )
+        } else {
+            current
+        }
+
+        val updated = PlaceMatchEngine.mergeFingerprintIntoProfile(baseForMerge, fingerprint)
+        db.routerProfileDao().upsert(updated.toEntity())
+        _activeProfile.value = updated
+        _placePrompt.value = PlacePromptState.None
+        dismissedPromptKey = null
+        authFailedProfileIdThisSession = null
+
+        val msg = if (replaceRouterCredentials) {
+            if (isAr) "تم تحديث راوتر «${updated.name}» مع الحفاظ على كل الأجهزة"
+            else "Updated router for \"${updated.name}\" (devices & WE quota preserved)"
+        } else {
+            if (isAr) "تم ربط الشبكة بـ «${updated.name}»"
+            else "Linked network to \"${updated.name}\""
+        }
+        postBanner(msg)
+        scope.launch { runCatching { refreshAll() } }
+        DriverActionResult(true, msg)
+    }
+
+    suspend fun updateActivePlacePassword(username: String, password: String): DriverActionResult {
+        val current = _activeProfile.value
+        val cleanUser = username.trim().ifBlank { crypto.decrypt(current.encryptedUsername).ifBlank { "admin" } }
+        authFailedProfileIdThisSession = null
+        val res = saveRouterProfile(
+            name = current.name,
+            gatewayIp = current.gatewayIp,
+            driverType = current.driverType,
+            username = cleanUser,
+            password = password,
+            remoteMode = current.remoteMode,
+            remoteEndpoint = current.remoteEndpoint
+        )
+        if (res.success) {
+            _placePrompt.value = PlacePromptState.None
+        }
+        return res
+    }
+
+    suspend fun ignoreCurrentNetwork(fingerprint: RouterFingerprint, customLabel: String = "") {
+        val label = customLabel.trim().ifBlank { fingerprint.displayNetworkName }
+        db.ignoredNetworkDao().insert(
+            IgnoredNetworkEntry(
+                label = label,
+                gatewayIp = fingerprint.gatewayIp,
+                subnetPrefix = fingerprint.subnetPrefix,
+                ssid = fingerprint.ssid,
+                bssid = PlaceMatchEngine.normalizeMac(fingerprint.bssid),
+                tlsCertSha256 = fingerprint.tlsCertSha256,
+                ssdpUuid = fingerprint.ssdpUuid,
+                gatewayMac = PlaceMatchEngine.normalizeMac(fingerprint.gatewayMac)
+            ).toEntity()
+        )
+        _placePrompt.value = PlacePromptState.None
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (isAr) "تم تجاهل الشبكة «$label» — لن نسألك عنها مرة أخرى"
+            else "Ignored \"$label\" — won't prompt for this network again"
+        )
+    }
+
+    suspend fun removeIgnoredNetwork(id: Long) {
+        db.ignoredNetworkDao().deleteById(id)
+        dismissedPromptKey = null
+    }
+
+    suspend fun renamePlace(profileId: Long, newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isBlank()) return
+        db.routerProfileDao().rename(profileId, cleaned)
+        if (_activeProfile.value.id == profileId) {
+            _activeProfile.value = _activeProfile.value.copy(name = cleaned)
+        }
+    }
+
+    suspend fun deletePlace(profileId: Long): Boolean = placeSwitchMutex.withLock {
+        val all = db.routerProfileDao().getAll()
+        if (all.size <= 1) return@withLock false
+        val remaining = all.firstOrNull { it.id != profileId } ?: return@withLock false
+        val deletingActive = _activeProfile.value.id == profileId
+
+        db.deviceDao().deleteByProfile(profileId)
+        db.accessPointDao().deleteByProfile(profileId)
+        db.scheduleDao().deleteByProfile(profileId)
+        db.timelineDao().clearByProfile(profileId)
+        db.quotaSnapshotDao().clearByProfile(profileId)
+        db.routerProfileDao().deleteById(profileId)
+        context.appPrefs.edit {
+            it.remove(placeBundleKey(profileId))
+            it.remove(placeWeSessionKey(profileId))
+        }
+
+        if (deletingActive) {
+            db.routerProfileDao().setActive(remaining.id)
+            val next = remaining.toDomain().copy(isActive = true)
+            _activeProfile.value = next
+            val prefs = context.appPrefs.data.first()
+            loadPlaceStateForProfile(next.id, prefs, allowLegacyMigration = false)
+            _devices.value = db.deviceDao().getByProfile(next.id).map { it.toDomain().copy(isOnline = false) }
+            _accessPoints.value = db.accessPointDao().getByProfile(next.id).map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
+            refreshGlanceWidget()
+            scope.launch { runCatching { refreshAll() } }
+        }
+        true
     }
 
     suspend fun autoDetectGatewayIp(): String {
@@ -1203,7 +1905,7 @@ class RouterControlRepository(
             null
         }
         if (res.success) {
-            db.deviceDao().setBlockedWithTimer(normMac, blocked = true, blockedUntilMillis = blockedUntil)
+            db.deviceDao().setBlockedWithTimer(activeProfileId(), normMac, blocked = true, blockedUntilMillis = blockedUntil)
             _devices.value = _devices.value.map {
                 if (it.mac.equals(normMac, true)) it.copy(isBlocked = true, blockedUntilMillis = blockedUntil) else it
             }
@@ -1246,7 +1948,7 @@ class RouterControlRepository(
     suspend fun resumeDevice(mac: String, fromAutoTimer: Boolean = false): DriverActionResult {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         if (OfflineLanScanner.isSyntheticMac(normMac)) {
-            db.deviceDao().setBlockedWithTimer(normMac, blocked = false, blockedUntilMillis = null)
+            db.deviceDao().setBlockedWithTimer(activeProfileId(), normMac, blocked = false, blockedUntilMillis = null)
             _devices.value = _devices.value.map {
                 if (it.mac.equals(normMac, true)) it.copy(isBlocked = false, blockedUntilMillis = null) else it
             }
@@ -1266,10 +1968,10 @@ class RouterControlRepository(
             mainRes
         }
         val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel
-            ?: db.deviceDao().findByMac(normMac)?.let { it.customName.ifBlank { it.hostname.ifBlank { normMac } } }
+            ?: db.deviceDao().findByMac(activeProfileId(), normMac)?.let { it.customName.ifBlank { it.hostname.ifBlank { normMac } } }
             ?: normMac
         if (res.success) {
-            db.deviceDao().setBlockedWithTimer(normMac, blocked = false, blockedUntilMillis = null)
+            db.deviceDao().setBlockedWithTimer(activeProfileId(), normMac, blocked = false, blockedUntilMillis = null)
             _devices.value = _devices.value.map {
                 if (it.mac.equals(normMac, true)) it.copy(isBlocked = false, blockedUntilMillis = null) else it
             }
@@ -1302,7 +2004,7 @@ class RouterControlRepository(
 
     suspend fun trustDevice(mac: String) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
-        db.deviceDao().setTrusted(normMac, true)
+        db.deviceDao().setTrusted(activeProfileId(), normMac, true)
         _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(isTrusted = true) else it }
         val isAr = Locale.getDefault().language.startsWith("ar")
         val label = _devices.value.firstOrNull { it.mac.equals(normMac, true) }?.displayLabel ?: normMac
@@ -1311,7 +2013,7 @@ class RouterControlRepository(
 
     suspend fun trustAllDevices() {
         val untrustedCount = _devices.value.count { !it.isTrusted && !it.isBlocked }
-        val updatedRows = db.deviceDao().trustAllUnblocked()
+        val updatedRows = db.deviceDao().trustAllUnblocked(activeProfileId())
         _devices.value = _devices.value.map { dev ->
             if (!dev.isBlocked && !dev.isTrusted) dev.copy(isTrusted = true) else dev
         }
@@ -1341,10 +2043,10 @@ class RouterControlRepository(
     suspend fun renameDevice(mac: String, newName: String) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         val trimmed = newName.trim()
-        db.deviceDao().setCustomName(normMac, trimmed)
+        db.deviceDao().setCustomName(activeProfileId(), normMac, trimmed)
         val isConsoleName = ClientDevice.matchesConsoleName(trimmed)
         if (isConsoleName) {
-            db.deviceDao().setCategory(normMac, DeviceCategory.CONSOLE.name)
+            db.deviceDao().setCategory(activeProfileId(), normMac, DeviceCategory.CONSOLE.name)
         }
         _devices.value = _devices.value.map {
             if (it.mac.equals(normMac, true)) {
@@ -1360,7 +2062,7 @@ class RouterControlRepository(
 
     suspend fun selectConsoleForGameMode(mac: String) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
-        db.deviceDao().setCategory(normMac, DeviceCategory.CONSOLE.name)
+        db.deviceDao().setCategory(activeProfileId(), normMac, DeviceCategory.CONSOLE.name)
         _devices.value = _devices.value.map {
             if (it.mac.equals(normMac, true)) it.copy(category = DeviceCategory.CONSOLE) else it
         }
@@ -1370,7 +2072,7 @@ class RouterControlRepository(
     suspend fun assignParentalGroup(mac: String, groupName: String?) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         val cleaned = groupName?.trim()?.takeIf { it.isNotBlank() }
-        db.deviceDao().setParentalGroup(normMac, cleaned)
+        db.deviceDao().setParentalGroup(activeProfileId(), normMac, cleaned)
         _devices.value = _devices.value.map { if (it.mac.equals(normMac, true)) it.copy(parentalGroup = cleaned) else it }
         if (cleaned != null && _savedGroups.value.none { it.equals(cleaned, ignoreCase = true) }) {
             persistSavedGroups(_savedGroups.value + cleaned)
@@ -1380,7 +2082,7 @@ class RouterControlRepository(
     suspend fun setDeviceCustomIcon(mac: String, iconKey: String?) {
         val normMac = DeviceDeduplicator.normalizeMac(mac)
         val cleaned = iconKey?.trim()?.takeIf { it.isNotBlank() }
-        db.deviceDao().setCustomIcon(normMac, cleaned)
+        db.deviceDao().setCustomIcon(activeProfileId(), normMac, cleaned)
         _devices.value = _devices.value.map {
             if (it.mac.equals(normMac, true)) it.copy(customIcon = cleaned) else it
         }
@@ -1433,7 +2135,7 @@ class RouterControlRepository(
             }
         }
         // Also check persisted DB entries in case a member wasn't in the last live scan
-        db.deviceDao().getAll()
+        db.deviceDao().getByProfile(activeProfileId())
             .filter { it.parentalGroup.equals(cleaned, ignoreCase = true) && it.isBlocked }
             .forEach { saved ->
                 if (members.none { it.mac.equals(saved.mac, true) }) {
@@ -1462,7 +2164,7 @@ class RouterControlRepository(
     suspend fun checkAndResumeExpiredPauses(nowMillis: Long = System.currentTimeMillis()): Boolean {
         var allResolved = true
 
-        val expiredDevices = db.deviceDao().getExpiredPausedDevices(nowMillis)
+        val expiredDevices = db.deviceDao().getExpiredPausedDevices(activeProfileId(), nowMillis)
         for (entity in expiredDevices) {
             val res = resumeDevice(entity.mac, fromAutoTimer = true)
             if (!res.success) allResolved = false
@@ -1473,7 +2175,7 @@ class RouterControlRepository(
             .keys
             .toList()
         for (groupName in expiredGroups) {
-            val groupMembersStillBlocked = db.deviceDao().getAll()
+            val groupMembersStillBlocked = db.deviceDao().getByProfile(activeProfileId())
                 .filter { it.parentalGroup.equals(groupName, ignoreCase = true) && it.isBlocked }
             var groupOk = true
             groupMembersStillBlocked.forEach { member ->
@@ -1496,7 +2198,7 @@ class RouterControlRepository(
 
     private suspend fun restorePendingPauseTimers() {
         val now = System.currentTimeMillis()
-        db.deviceDao().getPausedDevices().forEach { entity ->
+        db.deviceDao().getPausedDevices(activeProfileId()).forEach { entity ->
             val until = entity.blockedUntilMillis ?: return@forEach
             if (until > now) {
                 scheduleAutoResume("dev_${entity.mac}", until)
@@ -1530,15 +2232,13 @@ class RouterControlRepository(
 
     private suspend fun persistPausedGroups(map: Map<String, Long>) {
         _pausedGroups.value = map
-        val json = Json.encodeToString(map)
-        context.appPrefs.edit { it[KEY_PAUSED_GROUPS_JSON] = json }
+        persistCurrentPlaceBundle()
     }
 
     private suspend fun persistSavedGroups(groups: List<String>) {
         val cleaned = groups.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         _savedGroups.value = cleaned
-        val json = Json.encodeToString(cleaned)
-        context.appPrefs.edit { it[KEY_SAVED_GROUPS_JSON] = json }
+        persistCurrentPlaceBundle()
     }
 
     private fun decodePausedGroups(raw: String?): Map<String, Long> =
@@ -1847,7 +2547,7 @@ class RouterControlRepository(
             try {
                 val profile = _activeProfile.value
                 val gw = gatewayDiscovery.discover()
-                val savedDomain = db.accessPointDao().getAll().map { it.toDomain() }
+                val savedDomain = db.accessPointDao().getByProfile(activeProfileId()).map { it.toDomain() }
 
                 // When off Wi-Fi (e.g. cellular/remote), do not wipe verified APs — just return sanitized cache
                 if (!gw.isOnWifi || gw.subnetPrefix.isBlank()) {
@@ -2034,16 +2734,16 @@ class RouterControlRepository(
                 )
 
                 val persisted = finalNodes.map { ap ->
-                    val id = db.accessPointDao().upsert(ap.toEntity())
+                    val id = db.accessPointDao().upsert(ap.copy(routerProfileId = activeProfileId()).toEntity())
                     ap.copy(id = if (ap.id == 0L) id else ap.id)
                 }
 
                 // Strictly sync Room table to ONLY the persisted verified IDs — zero zombie/neighbor/duplicate rows!
                 val keepIds = persisted.mapNotNull { it.id.takeIf { id -> id > 0L } }
                 if (keepIds.isEmpty()) {
-                    db.accessPointDao().deleteAll()
+                    db.accessPointDao().deleteByProfile(activeProfileId())
                 } else {
-                    db.accessPointDao().deleteNotInIds(keepIds)
+                    db.accessPointDao().deleteNotInIds(activeProfileId(), keepIds)
                 }
 
                 lastVerifiedApSubnet = gw.subnetPrefix
@@ -2279,7 +2979,7 @@ class RouterControlRepository(
             // Also include any previously known consoles from Room DB as offline if absent from live scan
             val currentList = _devices.value
             val currentMacs = currentList.map { DeviceDeduplicator.normalizeMac(it.mac) }.toSet()
-            val savedOfflineConsoles = db.deviceDao().getAll().mapNotNull { entity ->
+            val savedOfflineConsoles = db.deviceDao().getByProfile(activeProfileId()).mapNotNull { entity ->
                 val norm = DeviceDeduplicator.normalizeMac(entity.mac)
                 if (norm in currentMacs) return@mapNotNull null
                 val cat = runCatching { DeviceCategory.valueOf(entity.category) }.getOrDefault(DeviceCategory.UNKNOWN)
@@ -3000,12 +3700,12 @@ class RouterControlRepository(
     }
 
     suspend fun upsertSchedule(schedule: RouterSchedule) {
-        db.scheduleDao().upsert(schedule.toEntity())
+        db.scheduleDao().upsert(schedule.toEntity(activeProfileId()))
         postBanner("Saved schedule: ${schedule.title}")
     }
 
     suspend fun deleteSchedule(schedule: RouterSchedule) {
-        db.scheduleDao().delete(schedule.toEntity())
+        db.scheduleDao().delete(schedule.toEntity(activeProfileId()))
     }
 
     suspend fun updateQuotaSettings(
@@ -3531,34 +4231,15 @@ class RouterControlRepository(
     }
 
     private suspend fun persistQuotaSaverState(s: QuotaSaverState) {
-        context.appPrefs.edit {
-            it[KEY_QUOTA_SAVER_ON] = s.isEnabled
-            it[KEY_QUOTA_SAVER_AUTO] = s.autoEnableEnabled
-            it[KEY_QUOTA_SAVER_THRESHOLD] = s.autoEnableThresholdPercent
-            it[KEY_QUOTA_SAVER_PREV_MODE] = s.previousSmartMode
-            it[KEY_QUOTA_SAVER_PREV_SPEED] = s.previousSpeedThresholdMbps
-            it[KEY_QUOTA_SAVER_ACTIVATED_AT] = s.activatedAtMillis
-        }
+        persistCurrentPlaceBundle()
     }
 
     suspend fun disconnectIspAccount() = ispSyncMutex.withLock {
         pendingWeAuth = null
         IspQuotaSyncWorker.cancel(context)
+        val pid = activeProfileId()
         context.appPrefs.edit {
-            it.remove(KEY_WE_ENC_SESSION)
-            it.remove(KEY_QUOTA_ISP_PROVIDER)
-            it.remove(KEY_QUOTA_ISP_PLAN_NAME)
-            it.remove(KEY_QUOTA_ISP_MASKED_NUM)
-            it.remove(KEY_QUOTA_ISP_BALANCE)
-            it.remove(KEY_QUOTA_ISP_RENEWAL_COST)
-            it.remove(KEY_QUOTA_ISP_SPEED_DOWN)
-            it.remove(KEY_QUOTA_ISP_BUNDLES_JSON)
-            it.remove(KEY_QUOTA_ISP_CONNECTED)
-            it.remove(KEY_QUOTA_ISP_LAST_SYNCED)
-            it.remove(KEY_QUOTA_ISP_SESSION_VALID)
-            it.remove(KEY_QUOTA_ISP_LANDLINE_STATUS)
-            it.remove(KEY_QUOTA_ISP_LANDLINE_DUE)
-            it.remove(KEY_QUOTA_ISP_LANDLINE_NUM)
+            it.remove(placeWeSessionKey(pid))
         }
         val updated = _quota.value.copy(
             usageSource = if (_quota.value.consumedGb > 0.0) QuotaUsageSource.ROUTER_PLUS_BASELINE else QuotaUsageSource.MANUAL,
@@ -3651,8 +4332,10 @@ class RouterControlRepository(
     private suspend fun recordQuotaSnapshot(q: QuotaState) {
         val now = System.currentTimeMillis()
         runCatching {
+            val pid = activeProfileId()
             db.quotaSnapshotDao().insert(
                 QuotaSnapshotEntity(
+                    profileId = pid,
                     timestampMillis = now,
                     dayKey = MonthlyQuotaTracker.formatDayKey(now),
                     consumedGb = q.consumedGb,
@@ -3661,7 +4344,7 @@ class RouterControlRepository(
                     source = q.usageSource.name
                 )
             )
-            db.quotaSnapshotDao().pruneOlderThan(now - 60L * 86_400_000L)
+            db.quotaSnapshotDao().pruneOlderThan(pid, now - 60L * 86_400_000L)
         }
     }
 
@@ -3698,16 +4381,16 @@ class RouterControlRepository(
         runCatching { RouterGlanceWidget().updateAll(context) }
     }
 
-    private suspend fun saveWeSession(session: WeIspSession) {
+    private suspend fun saveWeSession(session: WeIspSession, profileId: Long = activeProfileId()) {
         val raw = ispJson.encodeToString(session)
         val enc = crypto.encrypt(raw)
         if (enc.isNotBlank()) {
-            context.appPrefs.edit { it[KEY_WE_ENC_SESSION] = enc }
+            context.appPrefs.edit { it[placeWeSessionKey(profileId)] = enc }
         }
     }
 
-    private suspend fun loadWeSession(): WeIspSession? {
-        val enc = context.appPrefs.data.first()[KEY_WE_ENC_SESSION].orEmpty()
+    private suspend fun loadWeSession(profileId: Long = activeProfileId()): WeIspSession? {
+        val enc = context.appPrefs.data.first()[placeWeSessionKey(profileId)].orEmpty()
         if (enc.isBlank()) return null
         val plain = crypto.decrypt(enc)
         if (plain.isBlank()) return null
@@ -3733,45 +4416,11 @@ class RouterControlRepository(
     }
 
     private suspend fun persistQuotaState(q: QuotaState) {
-        val bundlesJson = runCatching { ispJson.encodeToString(q.ispBundles) }.getOrDefault("[]")
-        context.appPrefs.edit {
-            it[KEY_QUOTA_CAP] = q.monthlyCapGb
-            it[KEY_QUOTA_CONSUMED_GB] = q.consumedGb
-            it[KEY_QUOTA_RENEWAL] = q.renewalDayOfMonth
-            it[KEY_QUOTA_CYCLE_START] = q.cycleStartMillis
-            it[KEY_QUOTA_NEXT_RENEWAL] = q.nextRenewalMillis
-            it[KEY_QUOTA_LAST_RX] = q.lastRouterRxBytes
-            it[KEY_QUOTA_LAST_TX] = q.lastRouterTxBytes
-            it[KEY_QUOTA_LAST_SYNCED] = q.lastSyncedMillis
-            it[KEY_QUOTA_ARCHIVED_GB] = q.archivedLastCycleGb
-            it[KEY_QUOTA_SOURCE] = q.usageSource.name
-            it[KEY_QUOTA_ISP_PROVIDER] = q.ispProvider
-            it[KEY_QUOTA_ISP_PLAN_NAME] = q.ispPlanName
-            it[KEY_QUOTA_ISP_MASKED_NUM] = q.ispMaskedNumber
-            if (q.ispBalanceEgp != null) it[KEY_QUOTA_ISP_BALANCE] = q.ispBalanceEgp else it.remove(KEY_QUOTA_ISP_BALANCE)
-            if (q.ispRenewalCostEgp != null) it[KEY_QUOTA_ISP_RENEWAL_COST] = q.ispRenewalCostEgp else it.remove(KEY_QUOTA_ISP_RENEWAL_COST)
-            if (q.ispPlanSpeedDownMbps != null) it[KEY_QUOTA_ISP_SPEED_DOWN] = q.ispPlanSpeedDownMbps else it.remove(KEY_QUOTA_ISP_SPEED_DOWN)
-            it[KEY_QUOTA_ISP_BUNDLES_JSON] = bundlesJson
-            it[KEY_QUOTA_ISP_CONNECTED] = q.ispConnected
-            it[KEY_QUOTA_ISP_LAST_SYNCED] = q.ispLastSyncedMillis
-            it[KEY_QUOTA_ISP_SESSION_VALID] = q.ispSessionValid
-            it[KEY_QUOTA_ISP_LANDLINE_STATUS] = q.ispLandlineStatus
-            it[KEY_QUOTA_ISP_LANDLINE_DUE] = q.ispLandlineHasDueBill
-            it[KEY_QUOTA_ISP_LANDLINE_NUM] = q.ispLandlineMaskedNumber
-            it[KEY_QUOTA_ISP_AUTO_SYNC] = q.ispAutoSyncEnabled
-        }
+        persistCurrentPlaceBundle()
     }
 
     private suspend fun persistGuestWifiState(g: GuestWifiState) {
-        context.appPrefs.edit {
-            it[KEY_GUEST_ENABLED] = g.isEnabled
-            it[KEY_GUEST_SSID] = g.ssid
-            it[KEY_GUEST_PASS] = g.password
-            it[KEY_GUEST_ISOLATION] = g.clientIsolation
-            it[KEY_GUEST_MAX_SPEED] = g.maxSpeedMbps
-            it[KEY_GUEST_DURATION] = g.durationMinutes
-            it[KEY_GUEST_EXPIRES] = g.expiresAtMillis
-        }
+        persistCurrentPlaceBundle()
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
@@ -3847,10 +4496,7 @@ class RouterControlRepository(
             needsDeviceRefresh = true
         )
         _adultShield.value = newState
-        context.appPrefs.edit {
-            it[KEY_ADULT_SHIELD_ON] = enabled
-            it[KEY_ADULT_SHIELD_PROVIDER] = provider.name
-        }
+        persistCurrentPlaceBundle()
         logEvent(
             category = "Family Shield",
             titleEn = if (enabled) "Adult Content Blocker ON (${provider.primaryDns})" else "Adult Content Blocker OFF",
@@ -3881,16 +4527,17 @@ class RouterControlRepository(
             profiles = listOf(_activeProfile.value),
             accessPoints = _accessPoints.value,
             devices = _devices.value,
-            schedules = db.scheduleDao().getEnabled().map { it.toDomain() }
+            schedules = db.scheduleDao().getEnabledByProfile(activeProfileId()).map { it.toDomain() }
         )
         return backupManager.encryptBackup(payload, passphrase)
     }
 
     suspend fun importEncryptedBackup(encoded: String, passphrase: String): Result<Unit> = runCatching {
         val payload = backupManager.decryptBackup(encoded, passphrase)
-        payload.devices.forEach { db.deviceDao().upsert(it.toEntity()) }
-        payload.accessPoints.forEach { db.accessPointDao().upsert(it.toEntity()) }
-        payload.schedules.forEach { db.scheduleDao().upsert(it.toEntity()) }
+        val pid = activeProfileId()
+        payload.devices.forEach { db.deviceDao().upsert(it.toEntity(pid)) }
+        payload.accessPoints.forEach { db.accessPointDao().upsert(it.copy(routerProfileId = pid).toEntity()) }
+        payload.schedules.forEach { db.scheduleDao().upsert(it.toEntity(pid)) }
         refreshAll()
         postBanner("Encrypted backup restored successfully")
     }
@@ -4063,6 +4710,7 @@ class RouterControlRepository(
     ) {
         db.timelineDao().insert(
             TimelineEventEntity(
+                profileId = activeProfileId(),
                 timestampMillis = System.currentTimeMillis(),
                 category = category,
                 titleEn = titleEn,
@@ -4918,8 +5566,12 @@ class RouterControlRepository(
         private val KEY_SH_ENC_DEVICE_TOKEN = stringPreferencesKey("smarthome_enc_device_token")
         private val KEY_SH_EXPOSURE_JSON = stringPreferencesKey("smarthome_exposure_json")
         private val KEY_AUTO_CLEAN_CACHE_V203 = booleanPreferencesKey("auto_clean_cache_v203")
+        private val KEY_LEGACY_PLACE_MIGRATED_ID = longPreferencesKey("legacy_place_migrated_id_v1")
+        private val KEY_AWAY_DISPLAY_MODE = stringPreferencesKey("away_display_mode")
     }
 }
+
+private val profileMapperJson = Json { ignoreUnknownKeys = true }
 
 private fun RouterProfileEntity.toDomain() = RouterProfile(
     id = id,
@@ -4934,7 +5586,14 @@ private fun RouterProfileEntity.toDomain() = RouterProfile(
     remoteMode = runCatching { RemoteAccessMode.valueOf(remoteMode) }.getOrDefault(RemoteAccessMode.DISABLED),
     remoteEndpoint = remoteEndpoint,
     encryptedRemoteToken = encryptedRemoteToken,
-    isActive = isActive
+    isActive = isActive,
+    tlsCertSha256 = tlsCertSha256,
+    ssdpUuid = ssdpUuid,
+    gatewayMac = gatewayMac,
+    knownBssids = runCatching { profileMapperJson.decodeFromString<List<String>>(knownBssidsJson) }.getOrDefault(emptyList()),
+    knownSsids = runCatching { profileMapperJson.decodeFromString<List<String>>(knownSsidsJson) }.getOrDefault(emptyList()),
+    subnetPrefix = subnetPrefix,
+    lastSeenMillis = lastSeenMillis
 )
 
 private fun RouterProfile.toEntity() = RouterProfileEntity(
@@ -4950,7 +5609,40 @@ private fun RouterProfile.toEntity() = RouterProfileEntity(
     remoteMode = remoteMode.name,
     remoteEndpoint = remoteEndpoint,
     encryptedRemoteToken = encryptedRemoteToken,
-    isActive = isActive
+    isActive = isActive,
+    tlsCertSha256 = tlsCertSha256,
+    ssdpUuid = ssdpUuid,
+    gatewayMac = gatewayMac,
+    knownBssidsJson = runCatching { profileMapperJson.encodeToString(knownBssids) }.getOrDefault("[]"),
+    knownSsidsJson = runCatching { profileMapperJson.encodeToString(knownSsids) }.getOrDefault("[]"),
+    subnetPrefix = subnetPrefix,
+    lastSeenMillis = lastSeenMillis
+)
+
+private fun IgnoredNetworkEntity.toDomain() = IgnoredNetworkEntry(
+    id = id,
+    label = label,
+    gatewayIp = gatewayIp,
+    subnetPrefix = subnetPrefix,
+    ssid = ssid,
+    bssid = bssid,
+    tlsCertSha256 = tlsCertSha256,
+    ssdpUuid = ssdpUuid,
+    gatewayMac = gatewayMac,
+    createdAtMillis = createdAtMillis
+)
+
+private fun IgnoredNetworkEntry.toEntity() = IgnoredNetworkEntity(
+    id = id,
+    label = label,
+    gatewayIp = gatewayIp,
+    subnetPrefix = subnetPrefix,
+    ssid = ssid,
+    bssid = bssid,
+    tlsCertSha256 = tlsCertSha256,
+    ssdpUuid = ssdpUuid,
+    gatewayMac = gatewayMac,
+    createdAtMillis = createdAtMillis
 )
 
 private fun AccessPointEntity.toDomain() = AccessPointNode(
@@ -4999,7 +5691,8 @@ private fun AccessPointNode.toEntity() = AccessPointEntity(
     customIcon = customIcon
 )
 
-private fun ClientDevice.toEntity() = DeviceEntity(
+private fun ClientDevice.toEntity(profileId: Long = 1L) = DeviceEntity(
+    profileId = profileId,
     mac = mac.uppercase(),
     ip = ip,
     hostname = hostname,
@@ -5046,8 +5739,9 @@ private fun ScheduleEntity.toDomain() = RouterSchedule(
     syncToRouterNative = syncToRouterNative
 )
 
-private fun RouterSchedule.toEntity() = ScheduleEntity(
+private fun RouterSchedule.toEntity(profileId: Long = 1L) = ScheduleEntity(
     id = id,
+    profileId = profileId,
     title = title,
     type = type.name,
     targetId = targetId,

@@ -394,6 +394,7 @@ data class SmartModeState(
     val isTargetOffline: Boolean = false
 )
 
+@Serializable
 data class GuestWifiState(
     val isEnabled: Boolean = false,
     val ssid: String = "Home_Guest",
@@ -482,6 +483,7 @@ data class QuotaRenewalReadiness(
     val isReady: Boolean
 )
 
+@Serializable
 data class QuotaSaverState(
     val isEnabled: Boolean = false,
     val autoEnableEnabled: Boolean = false,
@@ -507,6 +509,7 @@ data class IspAuthUiState(
         get() = !captchaToken.isNullOrBlank() && !captchaImageBase64.isNullOrBlank()
 }
 
+@Serializable
 data class QuotaState(
     val monthlyCapGb: Double = 250.0,
     val consumedGb: Double = 0.0,
