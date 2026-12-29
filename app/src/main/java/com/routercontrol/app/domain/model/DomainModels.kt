@@ -201,8 +201,73 @@ data class RouterProfile(
     val remoteMode: RemoteAccessMode = RemoteAccessMode.DISABLED,
     val remoteEndpoint: String = "",
     val encryptedRemoteToken: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val tlsCertSha256: String = "",
+    val ssdpUuid: String = "",
+    val gatewayMac: String = "",
+    val knownBssids: List<String> = emptyList(),
+    val knownSsids: List<String> = emptyList(),
+    val subnetPrefix: String = "",
+    val lastSeenMillis: Long = 0L
+) {
+    val hasHardwareFingerprint: Boolean
+        get() = tlsCertSha256.isNotBlank() ||
+            ssdpUuid.isNotBlank() ||
+            gatewayMac.isNotBlank() ||
+            knownBssids.isNotEmpty()
+}
+
+@Serializable
+data class IgnoredNetworkEntry(
+    val id: Long = 0,
+    val label: String = "",
+    val gatewayIp: String = "",
+    val subnetPrefix: String = "",
+    val ssid: String = "",
+    val bssid: String = "",
+    val tlsCertSha256: String = "",
+    val ssdpUuid: String = "",
+    val gatewayMac: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+enum class AwayDisplayMode {
+    READ_ONLY_CACHE,
+    HIDE_DEVICES
+}
+
+data class RouterFingerprint(
+    val gatewayIp: String = "",
+    val subnetPrefix: String = "",
+    val ssid: String = "",
+    val bssid: String = "",
+    val gatewayMac: String = "",
+    val tlsCertSha256: String = "",
+    val ssdpUuid: String = "",
+    val isOnWifi: Boolean = false,
+    val detectedDriver: RouterDriverType = RouterDriverType.AUTO,
+    val detectedUseHttps: Boolean = false
+) {
+    val displayNetworkName: String
+        get() = ssid.takeIf { it.isNotBlank() && !it.equals("Wi-Fi Network", ignoreCase = true) }
+            ?: gatewayIp.ifBlank { "Wi-Fi" }
+}
+
+sealed class PlacePromptState {
+    data object None : PlacePromptState()
+    data class SwitchToSavedPlace(
+        val targetProfile: RouterProfile,
+        val fingerprint: RouterFingerprint
+    ) : PlacePromptState()
+    data class NewRouterDetected(
+        val fingerprint: RouterFingerprint,
+        val suggestedName: String
+    ) : PlacePromptState()
+    data class PasswordChanged(
+        val profile: RouterProfile,
+        val reason: String
+    ) : PlacePromptState()
+}
 
 @Serializable
 data class AccessPointNode(
