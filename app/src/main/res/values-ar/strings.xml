@@ -991,4 +991,68 @@
     <string name="device_spec_host">اسم الجهاز</string>
     <string name="device_spec_network">شبكة الواي فاي</string>
     <string name="device_mac_private_short">مخفي / خاص</string>
+
+    <!-- تعدد الأماكن واكتشاف الراوتر الجديد -->
+    <string name="places_title">أماكني</string>
+    <string name="places_subtitle">كل بيت له راوتر مستقل، أجهزته، جداوله، وحساب WE الخاص بيه.</string>
+    <string name="places_cd_switch">تبديل أو إدارة الأماكن</string>
+    <string name="places_active_badge">نشط</string>
+    <string name="places_away_badge">خارج المكان</string>
+    <string name="places_we_linked">مربوط بحساب WE</string>
+    <string name="places_switch_btn">تبديل</string>
+    <string name="places_add_new">إضافة مكان جديد</string>
+    <string name="places_add_subtitle">أضف بيت تاني أو مكتب أو مصيف براوتر مستقل وباقة WE خاصة بيه.</string>
+    <string name="places_rename">تغيير الاسم</string>
+    <string name="places_rename_title">تغيير اسم المكان</string>
+    <string name="places_delete">حذف</string>
+    <string name="places_delete_title">حذف «%1$s»؟</string>
+    <string name="places_delete_confirm">سيتم حذف إعدادات الراوتر، الأجهزة المحفوظة، الجداول، وحساب WE المرتبط بهذا المكان فقط. باقي الأماكن لن تتأثر.</string>
+    <string name="places_away_mode_title">لما تكون بعيد عن المكان النشط</string>
+    <string name="places_away_mode_sub">اختر طريقة العرض لما تكون على واي فاي تاني أو بيانات الهاتف.</string>
+    <string name="places_away_read_only">عرض الأجهزة المحفوظة (للقراءة فقط)</string>
+    <string name="places_away_hide">إخفاء الأجهزة لحد ما ترجع البيت</string>
+    <string name="places_ignored_title">الشبكات المتجاهلة</string>
+    <string name="places_ignored_sub">شبكات طلبت عدم السؤال عنها مرة أخرى.</string>
+    <string name="places_unignore">إلغاء التجاهل</string>
+
+    <!-- إشعار التبديل لمكان محفوظ -->
+    <string name="place_prompt_switch_title">تم اكتشاف «%1$s»</string>
+    <string name="place_prompt_switch_sub">أنت متصل الآن براوتر يطابق مكانك المحفوظ «%1$s». تحب تبدّل ليه؟</string>
+    <string name="place_prompt_switch_cta">تبديل إلى «%1$s»</string>
+    <string name="place_prompt_stay_readonly">خليك في «%1$s» (للقراءة فقط)</string>
+    <string name="place_prompt_stay_hide">خليك في «%1$s» (إخفاء الأجهزة)</string>
+
+    <!-- إشعار اكتشاف راوتر جديد -->
+    <string name="place_prompt_new_title">تم اكتشاف راوتر جديد</string>
+    <string name="place_prompt_new_sub">راوتر الشبكة دي مختلف عن «%1$s».</string>
+    <string name="place_prompt_password_safe">حماية: لم يتم إرسال باسورد الأدمن المحفوظ لهذا الراوتر.</string>
+    <string name="place_prompt_detected_network">الشبكة: %1$s</string>
+    <string name="place_prompt_detected_gateway">عنوان الراوتر: %1$s</string>
+    <string name="place_prompt_detected_brand">النوع المكتشف: %1$s</string>
+    <string name="place_prompt_add_new">إضافة كمكان جديد</string>
+    <string name="place_prompt_add_new_sub">احتفظ بـ «%1$s» كما هو وأنشئ مكان مستقل بأجهزته وحساب WE خاص بيه.</string>
+    <string name="place_prompt_same_home_ap">نفس البيت — Access Point / مقوّي إشارة جديد</string>
+    <string name="place_prompt_same_home_ap_sub">اربط نقطة الواي فاي دي بـ «%1$s» من غير ما تغيّر بيانات الراوتر.</string>
+    <string name="place_prompt_same_home_replaced">نفس البيت — غيّرت الراوتر</string>
+    <string name="place_prompt_same_home_replaced_sub">حدّث بيانات الراوتر الجديد لـ «%1$s» مع الحفاظ على كل أجهزتك وباقة WE.</string>
+    <string name="place_prompt_ignore">تجاهل الشبكة دي</string>
+    <string name="place_prompt_ignore_sub">شغل، كافيه، أو بيت صديق — متسألنيش تاني.</string>
+    <string name="place_prompt_not_now">ليس الآن</string>
+    <string name="place_field_name">اسم المكان</string>
+    <string name="place_field_name_hint">مثال: البيت، الشغل، الساحل، بيت العائلة</string>
+    <string name="place_field_gateway">عنوان IP للراوتر</string>
+    <string name="place_field_driver">نوع الراوتر</string>
+    <string name="place_field_username">اسم مستخدم الأدمن</string>
+    <string name="place_field_password">كلمة مرور الأدمن</string>
+    <string name="place_test_and_save">اختبار وحفظ</string>
+    <string name="place_testing_login">جاري اختبار الدخول للراوتر…</string>
+    <string name="place_back">رجوع</string>
+    <string name="place_cancel">إلغاء</string>
+    <string name="place_save">حفظ</string>
+
+    <!-- إشعار تغيير كلمة مرور الراوتر -->
+    <string name="place_prompt_pass_title">هل تغيّرت كلمة مرور الراوتر؟</string>
+    <string name="place_prompt_pass_sub">الراوتر في «%1$s» رفض كلمة المرور المحفوظة. أوقفنا المحاولة التلقائية لحماية الراوتر من القفل.</string>
+    <string name="place_prompt_pass_update">تحديث كلمة المرور</string>
+    <string name="place_prompt_dismiss">تجاهل حالياً</string>
 </resources>

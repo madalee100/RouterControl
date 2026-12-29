@@ -89,7 +89,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowRight
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MapPin
 import com.composables.icons.lucide.Newspaper
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SlidersHorizontal
@@ -833,7 +835,10 @@ fun CalmTopBar(
     hasNotificationDot: Boolean,
     onNotifications: () -> Unit,
     modifier: Modifier = Modifier,
-    isOnline: Boolean = true
+    isOnline: Boolean = true,
+    placeName: String? = null,
+    isAwayFromPlace: Boolean = false,
+    onOpenPlaces: (() -> Unit)? = null
 ) {
     val p = LocalCalmPalette.current
     Row(
@@ -856,51 +861,90 @@ fun CalmTopBar(
             )
         }
 
-        AnimatedContent(
-            targetState = Triple(hi, title, subtitle),
-            transitionSpec = {
-                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 5 })
-            },
-            modifier = Modifier.weight(1f),
-            label = "topBarCopy"
-        ) { (curHi, curTitle, curSub) ->
-            Column {
-                Text(
-                    text = curHi,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = p.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = curTitle,
-                    fontSize = 21.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Column(modifier = Modifier.weight(1f)) {
+            if (!showBack && !placeName.isNullOrBlank() && onOpenPlaces != null) {
+                val pillTone = if (isAwayFromPlace) p.orange else p.green
                 Row(
+                    modifier = Modifier
+                        .padding(bottom = 2.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(pillTone.soft)
+                        .border(1.dp, pillTone.border, RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenPlaces)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 1.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    CalmPulseDot(
-                        color = if (isOnline) p.sage else p.orange.text,
-                        size = 6.dp,
-                        active = isOnline
+                    Icon(
+                        imageVector = Lucide.MapPin,
+                        contentDescription = stringResource(R.string.places_cd_switch),
+                        tint = pillTone.text,
+                        modifier = Modifier.size(11.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = curSub,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted,
+                        text = placeName,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pillTone.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Icon(
+                        imageVector = Lucide.ChevronDown,
+                        contentDescription = null,
+                        tint = pillTone.text,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+
+            AnimatedContent(
+                targetState = Triple(hi, title, subtitle),
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 5 })
+                },
+                label = "topBarCopy"
+            ) { (curHi, curTitle, curSub) ->
+                Column {
+                    if (showBack || placeName.isNullOrBlank() || onOpenPlaces == null) {
+                        Text(
+                            text = curHi,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = curTitle,
+                        fontSize = 21.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 1.dp)
+                    ) {
+                        CalmPulseDot(
+                            color = if (isOnline) p.sage else p.orange.text,
+                            size = 6.dp,
+                            active = isOnline
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = curSub,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

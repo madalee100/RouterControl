@@ -65,6 +65,7 @@ import com.routercontrol.app.core.smarthome.GoogleAppActionHandler
 import com.routercontrol.app.core.smarthome.VoiceAppAction
 import com.routercontrol.app.data.repository.RouterControlRepository
 import com.routercontrol.app.domain.model.AppThemeMode
+import com.routercontrol.app.domain.model.PlacePromptState
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.audit.AuditAndToolsScreen
 import com.routercontrol.app.ui.components.CalmFloatingNavBar
@@ -84,6 +85,10 @@ import com.routercontrol.app.ui.more.MoreScreen
 import com.routercontrol.app.ui.network.NetworkScreen
 import com.routercontrol.app.ui.network.NetworkTab
 import com.routercontrol.app.ui.onboarding.OnboardingScreen
+import com.routercontrol.app.ui.places.NewRouterDetectedSheet
+import com.routercontrol.app.ui.places.PasswordChangedSheet
+import com.routercontrol.app.ui.places.PlacesManagerSheet
+import com.routercontrol.app.ui.places.SwitchSavedPlaceSheet
 import com.routercontrol.app.ui.protection.ProtectionScreen
 import com.routercontrol.app.ui.quota.QuotaHubScreen
 import com.routercontrol.app.ui.settings.SettingsScreen
@@ -188,6 +193,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as RouterControlApp).container.repository.startNetworkMonitoring()
+    }
+
+    override fun onStop() {
+        (application as RouterControlApp).container.repository.stopNetworkMonitoring()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val repo = (application as RouterControlApp).container.repository
@@ -253,6 +268,7 @@ private fun RouterControlRootScaffold(
     var isRefreshing by remember { mutableStateOf(false) }
     var isAuditing by remember { mutableStateOf(false) }
     var showPreferencesSheet by remember { mutableStateOf(false) }
+    var showPlacesSheet by remember { mutableStateOf(false) }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.ALL) }
     var networkTab by rememberSaveable { mutableStateOf(NetworkTab.GUEST_WIFI) }
     var timelineReturnRoute by rememberSaveable { mutableStateOf("dashboard") }
@@ -275,14 +291,21 @@ private fun RouterControlRootScaffold(
     val quotaHistory by repo.quotaHistory.collectAsState(initial = emptyList())
     val quotaSaver by repo.quotaSaver.collectAsState()
     val ispAuthState by repo.ispAuthState.collectAsState()
+    val adultShield by repo.adultShield.collectAsState()
+    val profile by repo.activeProfile.collectAsState()
+    val allProfiles by repo.allProfiles.collectAsState(initial = listOf(profile))
+    val ignoredNetworks by repo.ignoredNetworks.collectAsState(initial = emptyList())
+    val placesWithWeLinked by repo.placesWithWeLinked.collectAsState(initial = emptySet())
+    val placePrompt by repo.placePrompt.collectAsState()
+    val awayDisplayMode by repo.awayDisplayMode.collectAsState()
+    val isAwayFromActivePlace by repo.isAwayFromActivePlace.collectAsState()
+    val lastDetectedFingerprint by repo.lastDetectedFingerprint.collectAsState()
     var savedWeLandline by remember { mutableStateOf("") }
     var hasSavedWePassword by remember { mutableStateOf(false) }
-    LaunchedEffect(quota.ispConnected, quota.ispLastSyncedMillis) {
+    LaunchedEffect(profile.id, quota.ispConnected, quota.ispLastSyncedMillis) {
         savedWeLandline = repo.getSavedWeLandline()
         hasSavedWePassword = repo.hasSavedWePassword()
     }
-    val adultShield by repo.adultShield.collectAsState()
-    val profile by repo.activeProfile.collectAsState()
     val schedules by repo.schedules.collectAsState(initial = emptyList())
     val timeline by repo.timeline.collectAsState(initial = emptyList())
     val smartHomeState by repo.smartHomeState.collectAsState()
@@ -508,7 +531,10 @@ private fun RouterControlRootScaffold(
                                 currentRoute = "timeline"
                             }
                         },
-                        isOnline = status.connectionMode != "OFFLINE"
+                        isOnline = status.connectionMode != "OFFLINE",
+                        placeName = profile.name,
+                        isAwayFromPlace = isAwayFromActivePlace,
+                        onOpenPlaces = { showPlacesSheet = true }
                     )
 
                     val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -912,6 +938,93 @@ private fun RouterControlRootScaffold(
                     onSelectAccentColor = { argb -> scope.launch { repo.setAccentSeedArgb(argb) } },
                     onDismiss = { showPreferencesSheet = false }
                 )
+            }
+
+            if (showPlacesSheet) {
+                PlacesManagerSheet(
+                    activeProfile = profile,
+                    allProfiles = allProfiles.ifEmpty { listOf(profile) },
+                    placesWithWeLinked = placesWithWeLinked,
+                    ignoredNetworks = ignoredNetworks,
+                    awayDisplayMode = awayDisplayMode,
+                    isAwayFromActivePlace = isAwayFromActivePlace,
+                    lastDetectedFingerprint = lastDetectedFingerprint,
+                    onSwitchPlace = { id -> scope.launch(Dispatchers.IO) { repo.switchActivePlace(id) } },
+                    onAddNewPlace = { name, ip, driver, useHttps, user, pass ->
+                        repo.addNewPlace(
+                            name = name,
+                            gatewayIp = ip,
+                            driverType = driver,
+                            useHttps = useHttps,
+                            username = user,
+                            password = pass
+                        )
+                    },
+                    onRenamePlace = { id, newName -> scope.launch(Dispatchers.IO) { repo.renamePlace(id, newName) } },
+                    onDeletePlace = { id -> scope.launch(Dispatchers.IO) { repo.deletePlace(id) } },
+                    onSetAwayMode = { mode -> scope.launch(Dispatchers.IO) { repo.setAwayDisplayMode(mode) } },
+                    onRemoveIgnoredNetwork = { id -> scope.launch(Dispatchers.IO) { repo.removeIgnoredNetwork(id) } },
+                    onDismiss = { showPlacesSheet = false }
+                )
+            }
+
+            if (!rebootScreenVisible && webViewRequest == null && !showPlacesSheet) {
+                when (val prompt = placePrompt) {
+                    is PlacePromptState.SwitchToSavedPlace -> SwitchSavedPlaceSheet(
+                        prompt = prompt,
+                        currentPlaceName = profile.name,
+                        onSwitchToPlace = { id -> scope.launch(Dispatchers.IO) { repo.switchActivePlace(id) } },
+                        onStayWithAwayMode = { mode -> repo.dismissPlacePromptForSession(newAwayMode = mode) },
+                        onDismiss = { repo.dismissPlacePromptForSession() }
+                    )
+
+                    is PlacePromptState.NewRouterDetected -> NewRouterDetectedSheet(
+                        prompt = prompt,
+                        activePlaceName = profile.name,
+                        currentUsername = repo.getSavedRouterUsername(),
+                        onAddNewPlace = { name, ip, driver, useHttps, user, pass ->
+                            repo.addNewPlace(
+                                name = name,
+                                gatewayIp = ip,
+                                driverType = driver,
+                                useHttps = useHttps,
+                                username = user,
+                                password = pass,
+                                fingerprint = prompt.fingerprint
+                            )
+                        },
+                        onLinkSameHomeAp = { fp ->
+                            repo.attachCurrentNetworkToActivePlace(
+                                fingerprint = fp,
+                                replaceRouterCredentials = false
+                            )
+                        },
+                        onReplaceActiveRouter = { fp, ip, driver, useHttps, user, pass ->
+                            repo.attachCurrentNetworkToActivePlace(
+                                fingerprint = fp,
+                                replaceRouterCredentials = true,
+                                newGatewayIp = ip,
+                                newDriverType = driver,
+                                newUseHttps = useHttps,
+                                newUsername = user,
+                                newPassword = pass
+                            )
+                        },
+                        onIgnoreNetwork = { fp -> scope.launch(Dispatchers.IO) { repo.ignoreCurrentNetwork(fp) } },
+                        onDismiss = { repo.dismissPlacePromptForSession() }
+                    )
+
+                    is PlacePromptState.PasswordChanged -> PasswordChangedSheet(
+                        prompt = prompt,
+                        currentUsername = repo.getSavedRouterUsername(),
+                        onUpdatePassword = { user, pass ->
+                            repo.updateActivePlacePassword(user, pass)
+                        },
+                        onDismiss = { repo.dismissPlacePromptForSession() }
+                    )
+
+                    PlacePromptState.None -> Unit
+                }
             }
         }
     }

@@ -994,4 +994,68 @@
     <string name="device_spec_host">Hostname</string>
     <string name="device_spec_network">Wi-Fi Network</string>
     <string name="device_mac_private_short">Hidden / Private</string>
+
+    <!-- Multi-Place & Smart Router Detection -->
+    <string name="places_title">My Places</string>
+    <string name="places_subtitle">Each home keeps its own router, devices, schedules &amp; WE quota.</string>
+    <string name="places_cd_switch">Switch or manage places</string>
+    <string name="places_active_badge">Active</string>
+    <string name="places_away_badge">Away</string>
+    <string name="places_we_linked">WE Quota linked</string>
+    <string name="places_switch_btn">Switch</string>
+    <string name="places_add_new">Add New Place</string>
+    <string name="places_add_subtitle">Set up another home, office, or vacation router with its own WE quota.</string>
+    <string name="places_rename">Rename</string>
+    <string name="places_rename_title">Rename Place</string>
+    <string name="places_delete">Delete</string>
+    <string name="places_delete_title">Delete \"%1$s\"?</string>
+    <string name="places_delete_confirm">This removes this place\'s router settings, saved devices, schedules, and its linked WE quota. Other places are not affected.</string>
+    <string name="places_away_mode_title">When away from active place</string>
+    <string name="places_away_mode_sub">Choose what to display when connected to a different Wi-Fi or mobile data.</string>
+    <string name="places_away_read_only">Show cached devices (Read-only)</string>
+    <string name="places_away_hide">Hide devices until home</string>
+    <string name="places_ignored_title">Ignored Wi-Fi Networks</string>
+    <string name="places_ignored_sub">Networks you asked RouterControl never to prompt about.</string>
+    <string name="places_unignore">Restore</string>
+
+    <!-- Switch Saved Place Prompt -->
+    <string name="place_prompt_switch_title">Detected \"%1$s\"</string>
+    <string name="place_prompt_switch_sub">You are connected to a router that matches your saved place \"%1$s\". Would you like to switch to it?</string>
+    <string name="place_prompt_switch_cta">Switch to \"%1$s\"</string>
+    <string name="place_prompt_stay_readonly">Stay on \"%1$s\" (Read-only)</string>
+    <string name="place_prompt_stay_hide">Stay on \"%1$s\" (Hide devices)</string>
+
+    <!-- New Router Detected Prompt -->
+    <string name="place_prompt_new_title">New Router Detected</string>
+    <string name="place_prompt_new_sub">This Wi-Fi router does not match \"%1$s\".</string>
+    <string name="place_prompt_password_safe">Protected: Your saved admin password was NOT sent to this router.</string>
+    <string name="place_prompt_detected_network">Network: %1$s</string>
+    <string name="place_prompt_detected_gateway">Gateway: %1$s</string>
+    <string name="place_prompt_detected_brand">Detected brand: %1$s</string>
+    <string name="place_prompt_add_new">Add as a New Place</string>
+    <string name="place_prompt_add_new_sub">Keep \"%1$s\" untouched and create a separate place with its own devices &amp; WE quota.</string>
+    <string name="place_prompt_same_home_ap">Same Home — New Access Point / Extender</string>
+    <string name="place_prompt_same_home_ap_sub">Link this Wi-Fi point to \"%1$s\" without changing your router password.</string>
+    <string name="place_prompt_same_home_replaced">Same Home — I Replaced My Router</string>
+    <string name="place_prompt_same_home_replaced_sub">Update \"%1$s\" with the new router\'s login while keeping all saved devices &amp; WE quota.</string>
+    <string name="place_prompt_ignore">Ignore This Network</string>
+    <string name="place_prompt_ignore_sub">Work, cafe, or friend\'s Wi-Fi — don\'t ask again.</string>
+    <string name="place_prompt_not_now">Not Now</string>
+    <string name="place_field_name">Place Name</string>
+    <string name="place_field_name_hint">e.g. Home, Office, North Coast, Parents\' House</string>
+    <string name="place_field_gateway">Router IP Address</string>
+    <string name="place_field_driver">Router Brand</string>
+    <string name="place_field_username">Admin Username</string>
+    <string name="place_field_password">Admin Password</string>
+    <string name="place_test_and_save">Test &amp; Save</string>
+    <string name="place_testing_login">Testing router login…</string>
+    <string name="place_back">Back</string>
+    <string name="place_cancel">Cancel</string>
+    <string name="place_save">Save</string>
+
+    <!-- Password Changed Prompt -->
+    <string name="place_prompt_pass_title">Router Password Changed?</string>
+    <string name="place_prompt_pass_sub">\"%1$s\" rejected the saved admin password. To avoid locking your router, we paused automatic login.</string>
+    <string name="place_prompt_pass_update">Update Password</string>
+    <string name="place_prompt_dismiss">Dismiss for now</string>
 </resources>

@@ -1523,7 +1523,8 @@ class RouterControlRepository(
         }
     }
 
-    suspend fun switchActivePlace(profileId: Long): Boolean = placeSwitchMutex.withLock {
+    suspend fun switchActivePlace(profileId: Long): Boolean = withContext(Dispatchers.IO) {
+        placeSwitchMutex.withLock {
         val target = db.routerProfileDao().findById(profileId)?.toDomain() ?: return@withLock false
         val currentPid = activeProfileId()
         if (currentPid != target.id) {
@@ -1558,6 +1559,7 @@ class RouterControlRepository(
             runCatching { runFullAudit() }
         }
         true
+        }
     }
 
     suspend fun addNewPlace(
@@ -1569,7 +1571,8 @@ class RouterControlRepository(
         password: String,
         fingerprint: RouterFingerprint? = null,
         testConnectionFirst: Boolean = true
-    ): DriverActionResult = placeSwitchMutex.withLock {
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        placeSwitchMutex.withLock {
         val isAr = Locale.getDefault().language.startsWith("ar")
         val gw = gatewayDiscovery.discover()
         val fp = fingerprint ?: _lastDetectedFingerprint.value
@@ -1671,6 +1674,7 @@ class RouterControlRepository(
             runCatching { runFullAudit() }
         }
         DriverActionResult(true, okMsg)
+        }
     }
 
     /**
@@ -1685,7 +1689,8 @@ class RouterControlRepository(
         newUseHttps: Boolean? = null,
         newUsername: String = "",
         newPassword: String = ""
-    ): DriverActionResult = placeSwitchMutex.withLock {
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        placeSwitchMutex.withLock {
         val isAr = Locale.getDefault().language.startsWith("ar")
         val current = _activeProfile.value
         val targetIp = newGatewayIp.trim().ifBlank { fingerprint.gatewayIp.ifBlank { current.gatewayIp } }
@@ -1744,9 +1749,10 @@ class RouterControlRepository(
         postBanner(msg)
         scope.launch { runCatching { refreshAll() } }
         DriverActionResult(true, msg)
+        }
     }
 
-    suspend fun updateActivePlacePassword(username: String, password: String): DriverActionResult {
+    suspend fun updateActivePlacePassword(username: String, password: String): DriverActionResult = withContext(Dispatchers.IO) {
         val current = _activeProfile.value
         val cleanUser = username.trim().ifBlank { crypto.decrypt(current.encryptedUsername).ifBlank { "admin" } }
         authFailedProfileIdThisSession = null
@@ -1762,7 +1768,7 @@ class RouterControlRepository(
         if (res.success) {
             _placePrompt.value = PlacePromptState.None
         }
-        return res
+        res
     }
 
     suspend fun ignoreCurrentNetwork(fingerprint: RouterFingerprint, customLabel: String = "") {
