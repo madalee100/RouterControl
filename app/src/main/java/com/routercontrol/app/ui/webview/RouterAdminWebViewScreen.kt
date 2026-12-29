@@ -74,7 +74,7 @@ fun RouterAdminWebViewScreen(
 ) {
     val p = calm()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("ar")
     val context = LocalContext.current
 
     var currentUrl by remember(request.url) { mutableStateOf(request.url) }

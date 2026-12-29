@@ -104,7 +104,6 @@ import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.theme.CalmTone
 import com.routercontrol.app.ui.theme.LocalCalmPalette
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 private val CompactBtnPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
 private const val GOOGLE_HOME_CONSOLE_URL = "https://console.home.google.com"
@@ -132,7 +131,7 @@ fun SmartHomeScreen(
     onSyncGoogleShortcuts: () -> Unit,
     onBack: () -> Unit
 ) {
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("ar")
     val context = LocalContext.current
     val p = LocalCalmPalette.current
     val isXiaomi = remember { MiuiBackgroundHelper.isXiaomiDevice() }

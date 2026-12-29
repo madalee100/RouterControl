@@ -11,9 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +66,7 @@ import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.AppThemeMode
 import com.routercontrol.app.ui.theme.AppAccentPreset
 import com.routercontrol.app.ui.theme.DEFAULT_ACCENT_SEED_ARGB
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,7 +136,9 @@ fun PreferencesBottomSheet(
                     color = p.text
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val modes = listOf(
@@ -145,7 +151,8 @@ fun PreferencesBottomSheet(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 64.dp)
+                                .defaultMinSize(minHeight = 66.dp)
+                                .fillMaxHeight()
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(if (selected) p.sageSoft else p.cardSoft)
                                 .border(
@@ -156,7 +163,7 @@ fun PreferencesBottomSheet(
                                 .clickable { onSelectTheme(mode) }
                                 .padding(vertical = 10.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                         ) {
                             Icon(
                                 imageVector = icon,
@@ -167,8 +174,10 @@ fun PreferencesBottomSheet(
                             Text(
                                 text = stringResource(labelRes),
                                 fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 color = if (selected) p.sageText else p.text,
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -222,7 +231,10 @@ fun PreferencesBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Lucide.Palette,
                             contentDescription = null,
@@ -234,12 +246,16 @@ fun PreferencesBottomSheet(
                             text = stringResource(R.string.prefs_accent_color),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = p.text
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     CalmPill(
-                        text = String.format("#%06X", (accentSeedArgb.toInt() and 0xFFFFFF)),
-                        tone = p.green
+                        text = String.format(Locale.US, "#%06X", (accentSeedArgb.toInt() and 0xFFFFFF)),
+                        tone = p.green,
+                        ltrText = true
                     )
                 }
 
@@ -257,7 +273,12 @@ fun PreferencesBottomSheet(
                         text = stringResource(R.string.prefs_preview_banner),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     Box(
                         modifier = Modifier
@@ -269,7 +290,9 @@ fun PreferencesBottomSheet(
                             text = stringResource(R.string.prefs_live_badge),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -279,7 +302,7 @@ fun PreferencesBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AppAccentPreset.entries.forEach { preset ->
                         val isSelected = maskArgb(accentSeedArgb) == maskArgb(preset.hexArgb)
@@ -287,9 +310,10 @@ fun PreferencesBottomSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
+                                .width(60.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { onSelectAccentColor(preset.hexArgb) }
-                                .padding(4.dp)
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -315,9 +339,12 @@ fun PreferencesBottomSheet(
                             Text(
                                 text = if (isArabic) preset.labelAr else preset.labelEn,
                                 fontSize = 11.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = if (isSelected) p.sageText else p.muted,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -329,7 +356,9 @@ fun PreferencesBottomSheet(
                 ) {
                     OutlinedButton(
                         onClick = { showCustomPicker = !showCustomPicker },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
@@ -343,7 +372,9 @@ fun PreferencesBottomSheet(
                                 if (showCustomPicker) R.string.prefs_hide_custom_picker
                                 else R.string.prefs_custom_color
                             ),
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (maskArgb(accentSeedArgb) != DEFAULT_ACCENT_SEED_ARGB) {
@@ -352,9 +383,15 @@ fun PreferencesBottomSheet(
                                 onSelectAccentColor(DEFAULT_ACCENT_SEED_ARGB)
                                 showCustomPicker = false
                             },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Text(stringResource(R.string.prefs_reset_color), fontSize = 12.sp)
+                            Text(
+                                text = stringResource(R.string.prefs_reset_color),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -404,7 +441,7 @@ fun PreferencesBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 CalmLtrText(
-                                    text = String.format("#%06X", (pickedColor.toArgb() and 0xFFFFFF)),
+                                    text = String.format(Locale.US, "#%06X", (pickedColor.toArgb() and 0xFFFFFF)),
                                     style = androidx.compose.ui.text.TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
                                     color = p.text
                                 )

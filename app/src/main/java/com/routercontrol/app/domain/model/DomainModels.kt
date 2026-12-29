@@ -471,7 +471,7 @@ data class QuotaState(
     val ispLandlineStatus: String = "",
     val ispLandlineHasDueBill: Boolean = false,
     val ispLandlineMaskedNumber: String = "",
-    val ispAutoSyncEnabled: Boolean = true
+    val ispAutoSyncEnabled: Boolean = false
 ) {
     val usagePercent: Float
         get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)

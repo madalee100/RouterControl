@@ -3,6 +3,8 @@
  */
 package com.routercontrol.app.ui.audit
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -67,7 +70,8 @@ fun AuditAndToolsScreen(
     onScanPorts: suspend (String) -> List<Int>
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current
+        .locales[0]?.language?.startsWith("ar") == true
     val scope = rememberCoroutineScope()
     var targetHost by remember { mutableStateOf("1.1.1.1") }
     var pingResult by remember { mutableStateOf<PingStats?>(null) }
@@ -145,7 +149,9 @@ fun AuditAndToolsScreen(
                             Text(
                                 text = "${routerConfig.modelName} • ${routerConfig.wifiEncryption}",
                                 fontSize = 12.sp,
-                                color = p.muted
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             CalmPill(
@@ -171,23 +177,35 @@ fun AuditAndToolsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CalmLtrText(
-                                text = "SNR ↓ ${"%.1f".format(Locale.US, vdsl.snrDownDb)} dB",
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = vdslTone.text
-                            )
-                            CalmLtrText(
-                                text = "Atten ↓ ${"%.1f".format(Locale.US, vdsl.attenuationDownDb)} dB",
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = p.muted
-                            )
-                            CalmLtrText(
-                                text = "Max ${"%.0f".format(Locale.US, vdsl.maxRateDownMbps)} Mbps",
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = p.text
-                            )
+                            listOf(
+                                Triple("SNR ↓", "${"%.1f".format(Locale.US, vdsl.snrDownDb)} dB", vdslTone.text),
+                                Triple("Atten ↓", "${"%.1f".format(Locale.US, vdsl.attenuationDownDb)} dB", p.muted),
+                                Triple("Max", "${"%.0f".format(Locale.US, vdsl.maxRateDownMbps)} Mbps", p.text)
+                            ).forEach { (metricLabel, metricVal, metricColor) ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(p.cardSoft)
+                                        .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    CalmLtrText(
+                                        text = metricLabel,
+                                        style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                        color = p.muted
+                                    )
+                                    CalmLtrText(
+                                        text = metricVal,
+                                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                        color = metricColor
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -277,16 +295,24 @@ fun AuditAndToolsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(dns.name, fontWeight = FontWeight.Bold, color = p.text, fontSize = 13.sp)
+                                    Text(
+                                        text = dns.name,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.text,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
                                     CalmLtrText(
                                         text = "${dns.primaryIp} / ${dns.secondaryIp}",
                                         style = TextStyle(fontSize = 11.sp),
                                         color = p.muted
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (dns.isFamilySafe) CalmPill(stringResource(R.string.audit_family_safe_badge), p.green)
-                                    CalmPill("${dns.latencyMs} ms", p.blue)
+                                    CalmPill("${dns.latencyMs} ms", p.blue, ltrText = true)
                                 }
                             }
                         }
@@ -342,7 +368,12 @@ fun AuditAndToolsScreen(
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(stringResource(R.string.audit_ping_btn), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(R.string.audit_ping_btn),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         enabled = !isRunningTool,
@@ -358,7 +389,12 @@ fun AuditAndToolsScreen(
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(stringResource(R.string.audit_port_scan_btn), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(R.string.audit_port_scan_btn),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                     }
                 }
                 pingResult?.let { stat ->

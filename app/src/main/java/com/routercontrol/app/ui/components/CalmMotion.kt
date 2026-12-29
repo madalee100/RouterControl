@@ -213,21 +213,27 @@ fun CalmRadarPulse(
     active: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "radarPulse")
     val duration = when {
         signalDbm >= -67 -> 1600
         signalDbm >= -78 -> 2200
         else -> 2800
     }
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = duration, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radarWave"
-    )
+    // Only run the infinite animation while active; idle radar costs zero frames.
+    val phase = if (active) {
+        val transition = rememberInfiniteTransition(label = "radarPulse")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = duration, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "radarWave"
+        )
+        animated
+    } else {
+        0f
+    }
     val strength = ((signalDbm + 95f) / 60f).coerceIn(0.12f, 1f)
 
     Canvas(modifier = modifier) {

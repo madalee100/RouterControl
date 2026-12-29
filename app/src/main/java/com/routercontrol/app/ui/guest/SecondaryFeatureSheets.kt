@@ -923,7 +923,13 @@ fun SchedulesScreen(
                                 "%02d:%02d".format(Locale.US, sched.startHour, sched.startMinute)
                             }
                             CalmLtrText(
-                                text = "${sched.type.name.replace("_", " ")} • $timeRange",
+                                text = "${stringResource(
+                                    when (sched.type) {
+                                        ScheduleType.WIFI_SLEEP -> R.string.schedule_type_wifi_sleep
+                                        ScheduleType.DEVICE_BEDTIME -> R.string.schedule_type_bedtime
+                                        ScheduleType.AUTO_REBOOT -> R.string.schedule_type_reboot
+                                    }
+                                )} • $timeRange",
                                 style = TextStyle(fontSize = 11.5.sp),
                                 color = p.muted
                             )
@@ -1052,7 +1058,7 @@ fun TimelineScreen(
     onBack: () -> Unit
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("ar")
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val fullFmt = remember(locale) { SimpleDateFormat("MMM dd, HH:mm:ss", locale) }
     val timeOnlyFmt = remember(locale) { SimpleDateFormat("HH:mm:ss", locale) }

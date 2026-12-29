@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -172,8 +174,11 @@ fun DevicesScreen(
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // Keep countdown badges accurate while the screen is open
-    LaunchedEffect(Unit) {
-        while (true) {
+    // Only tick while at least one timed pause is actually counting down (saves battery when idle).
+    val hasTimedPause = devices.any { it.isTimedPause } || pausedGroups.isNotEmpty()
+    LaunchedEffect(hasTimedPause) {
+        nowMillis = System.currentTimeMillis()
+        while (hasTimedPause) {
             delay(30_000L)
             nowMillis = System.currentTimeMillis()
         }
@@ -735,6 +740,9 @@ fun DevicesScreen(
                                 showCreateInline = false
                                 assigningGroup = targetName
                             },
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .defaultMinSize(minHeight = 52.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = p.sageDeep,
                                 contentColor = Color.White
@@ -1184,23 +1192,28 @@ private fun DevicesHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row {
                         CalmLtrText(
                             text = animatedOnline.toString(),
                             style = TextStyle(
                                 fontSize = 36.sp,
+                                lineHeight = 40.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = (-1).sp
                             ),
-                            color = Color.White
+                            color = Color.White,
+                            modifier = Modifier.alignByBaseline()
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.device_hero_online_label),
                             fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White.copy(alpha = 0.86f),
-                            modifier = Modifier.padding(bottom = 7.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alignByBaseline()
                         )
                     }
                     Text(
@@ -1314,7 +1327,9 @@ private fun DevicesHeroCard(
 
             // Interactive 3-tile Glass Stat Strip (Online / Paused / New)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HeroGlassStatTile(
@@ -1323,7 +1338,9 @@ private fun DevicesHeroCard(
                     accent = Color(0xFF86EFAC),
                     selected = selectedFilter == "ONLINE",
                     onClick = { onSelectFilter("ONLINE") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
                 HeroGlassStatTile(
                     count = pausedCount,
@@ -1331,7 +1348,9 @@ private fun DevicesHeroCard(
                     accent = Color(0xFFFDE68A),
                     selected = selectedFilter == "BLOCKED",
                     onClick = { onSelectFilter("BLOCKED") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
                 HeroGlassStatTile(
                     count = newCount,
@@ -1339,7 +1358,9 @@ private fun DevicesHeroCard(
                     accent = Color(0xFFFDBA74),
                     selected = selectedFilter == "UNKNOWN",
                     onClick = { onSelectFilter("UNKNOWN") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
 
@@ -1694,25 +1715,38 @@ private fun DeviceItemCard(
                 )
 
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Text(
                         text = typeLabel,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium,
                         color = p.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .alignByBaseline()
                     )
                     if (dev.ip.isNotBlank()) {
-                        Text(text = "•", fontSize = 11.sp, color = p.faint)
+                        Text(
+                            text = "•",
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            color = p.faint,
+                            modifier = Modifier.alignByBaseline()
+                        )
                         CalmLtrText(
                             text = dev.ip,
-                            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = p.muted
+                            style = TextStyle(
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = p.muted,
+                            modifier = Modifier.alignByBaseline()
                         )
                     }
                 }
@@ -1738,44 +1772,50 @@ private fun DeviceItemCard(
             }
         }
 
-        // Row 2: Full-width wrapping FlowRow for Band, SSID/AP, Group & Guest tags (zero clipping!)
+        // Row 2: Full-width wrapping FlowRow for Band, SSID/AP, Group & Guest tags (zero clipping & uniform vertical alignment!)
         Spacer(modifier = Modifier.height(9.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val tagAlign = Modifier.align(Alignment.CenterVertically)
             DeviceMiniTag(
                 text = dev.baseBandLabel,
                 tone = bandTone,
                 icon = if (dev.isEthernet) Lucide.Router else Lucide.Wifi,
-                ltrText = true
+                ltrText = true,
+                modifier = tagAlign
             )
             if (!networkSsid.isNullOrBlank()) {
                 DeviceMiniTag(
                     text = networkSsid,
                     tone = CalmTone(soft = p.cardSoft, border = p.border, text = p.text),
-                    ltrText = true
+                    ltrText = true,
+                    modifier = tagAlign
                 )
             }
             if (!apLabel.isNullOrBlank()) {
                 DeviceMiniTag(
                     text = apLabel,
                     tone = CalmTone(soft = p.cardSoft, border = p.border, text = p.muted),
-                    icon = Lucide.Radio
+                    icon = Lucide.Radio,
+                    modifier = tagAlign
                 )
             }
             dev.parentalGroup?.takeIf { it.isNotBlank() }?.let { group ->
                 DeviceMiniTag(
                     text = group,
                     tone = p.blue,
-                    icon = Lucide.Users
+                    icon = Lucide.Users,
+                    modifier = tagAlign
                 )
             }
             if (dev.isGuestWifi) {
                 DeviceMiniTag(
                     text = stringResource(R.string.home_action_guest),
-                    tone = p.purple
+                    tone = p.purple,
+                    modifier = tagAlign
                 )
             }
         }
@@ -1826,31 +1866,41 @@ private fun DeviceItemCard(
                 // 2x2 Technical Specs Bento Grid
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         DeviceSpecTile(
                             label = stringResource(R.string.device_spec_ip),
                             value = dev.ip.ifBlank { "—" },
                             ltrValue = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                         DeviceSpecTile(
                             label = stringResource(R.string.device_spec_mac),
                             value = if (hasRealMac) dev.mac else stringResource(R.string.device_mac_private_short),
                             ltrValue = hasRealMac,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         DeviceSpecTile(
                             label = stringResource(R.string.device_spec_vendor),
                             value = dev.vendor.ifBlank { "—" },
                             accentColor = p.sageText,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                         DeviceSpecTile(
                             label = stringResource(R.string.device_spec_band),
@@ -1861,7 +1911,9 @@ private fun DeviceItemCard(
                             },
                             accentColor = bandTone.text,
                             ltrValue = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     if (dev.hostname.isNotBlank() && !dev.hostname.equals(cleanTitle, ignoreCase = true)) {
@@ -1950,15 +2002,17 @@ private fun DeviceItemCard(
 private fun DeviceMiniTag(
     text: String,
     tone: CalmTone,
+    modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     ltrText: Boolean = false
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .defaultMinSize(minHeight = 26.dp)
             .clip(CircleShape)
             .background(tone.soft)
             .border(1.dp, tone.border, CircleShape)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1967,22 +2021,29 @@ private fun DeviceMiniTag(
                 imageVector = icon,
                 contentDescription = null,
                 tint = tone.text,
-                modifier = Modifier.size(11.dp)
+                modifier = Modifier.size(12.dp)
             )
         }
         if (ltrText) {
             CalmLtrText(
                 text = text,
-                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                color = tone.text
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = tone.text,
+                maxLines = 1
             )
         } else {
             Text(
                 text = text,
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = tone.text,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -2004,11 +2065,12 @@ private fun DeviceSpecTile(
             .background(p.cardSoft)
             .border(1.dp, p.border, RoundedCornerShape(13.dp))
             .padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
         Text(
             text = label,
             fontSize = 10.5.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
             color = p.muted,
             maxLines = 1,
@@ -2017,13 +2079,18 @@ private fun DeviceSpecTile(
         if (ltrValue) {
             CalmLtrText(
                 text = value,
-                style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = accentColor ?: p.text
             )
         } else {
             Text(
                 text = value,
                 fontSize = 11.5.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = accentColor ?: p.text,
                 maxLines = 1,

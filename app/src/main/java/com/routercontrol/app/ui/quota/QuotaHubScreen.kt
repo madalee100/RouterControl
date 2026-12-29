@@ -26,10 +26,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,12 +76,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Activity
@@ -117,8 +122,10 @@ import com.routercontrol.app.ui.components.CalmProgressBar
 import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
+import com.routercontrol.app.ui.components.LtrRow
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmPressScale
+import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.more.WeIspAccountSheet
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -189,16 +196,21 @@ fun QuotaHubScreen(
         label = "quotaRingAnim"
     )
 
-    val spinTransition = rememberInfiniteTransition(label = "weSyncSpin")
-    val syncIconRotation by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "weSyncAngle"
-    )
+    val isBusy = ispAuthState.isSyncing || ispAuthState.isLoading
+    val syncIconRotation = if (isBusy) {
+        val spinTransition = rememberInfiniteTransition(label = "weSyncSpin")
+        spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "weSyncAngle"
+        ).value
+    } else {
+        0f
+    }
 
     val remainingPct = quota.remainingPercent
     val isLowQuota = remainingPct <= 15
@@ -283,6 +295,7 @@ fun QuotaHubScreen(
                     ) {
                         Row(
                             modifier = Modifier
+                                .weight(1f, fill = false)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.18f))
                                 .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
@@ -312,10 +325,12 @@ fun QuotaHubScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (quota.ispMaskedNumber.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             CalmLtrText(
                                 text = quota.ispMaskedNumber,
                                 style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
@@ -347,7 +362,7 @@ fun QuotaHubScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.Bottom) {
+                            LtrRow {
                                 CalmLtrText(
                                     text = String.format(Locale.US, "%.1f", animatedLeftGb),
                                     style = TextStyle(
@@ -355,15 +370,17 @@ fun QuotaHubScreen(
                                         lineHeight = 38.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     ),
-                                    color = Color.White
+                                    color = Color.White,
+                                    modifier = Modifier.alignByBaseline()
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "GB",
                                     fontSize = 14.sp,
+                                    lineHeight = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White.copy(alpha = 0.82f),
-                                    modifier = Modifier.padding(bottom = 5.dp)
+                                    modifier = Modifier.alignByBaseline()
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -392,7 +409,9 @@ fun QuotaHubScreen(
 
                     // Spacious 2x2 Glass Bento Metric Grid (each tile has full room for AR/EN!)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HeroGlassTile(
@@ -402,18 +421,24 @@ fun QuotaHubScreen(
                                 R.string.quota_hub_gb_per_day,
                                 String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                         HeroGlassTile(
                             icon = Lucide.CalendarDays,
                             label = stringResource(R.string.quota_hub_tile_renewal),
                             value = "$nextDateText • ${quota.daysUntilRenewal}d",
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HeroGlassTile(
@@ -425,7 +450,9 @@ fun QuotaHubScreen(
                                 stringResource(R.string.quota_hub_forecast_short, forecast.daysShortOfRenewal)
                             },
                             valueColor = if (forecast.willLastUntilRenewal) p.heroRingSafe else p.heroRingWarn,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                         HeroGlassTile(
                             icon = Lucide.Activity,
@@ -434,7 +461,9 @@ fun QuotaHubScreen(
                                 R.string.quota_hub_gb_per_day,
                                 String.format(Locale.US, "%.1f", forecast.recentDailyAvgGb.takeIf { it > 0.05 } ?: quota.dailyAverageGb)
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
 
@@ -442,7 +471,6 @@ fun QuotaHubScreen(
 
                     // Primary Glass Action Button (Sync WE / Connect WE) with tactile press & spin
                     val syncBtnInteraction = remember { MutableInteractionSource() }
-                    val isBusy = ispAuthState.isSyncing || ispAuthState.isLoading
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -705,7 +733,9 @@ fun QuotaHubScreen(
                     if (quota.ispBalanceEgp != null || readiness.renewalCostIncVatEgp != null) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             quota.ispBalanceEgp?.let { bal ->
@@ -713,7 +743,9 @@ fun QuotaHubScreen(
                                     label = stringResource(R.string.quota_hub_balance_label),
                                     value = "${String.format(Locale.US, "%.2f", bal)} EGP",
                                     accent = p.text,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                 )
                             }
                             readiness.renewalCostIncVatEgp?.let { incVat ->
@@ -721,7 +753,9 @@ fun QuotaHubScreen(
                                     label = stringResource(R.string.quota_hub_renewal_cost_label),
                                     value = "~${String.format(Locale.US, "%.0f", incVat)} EGP",
                                     accent = p.blue.text,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                 )
                             }
                         }
@@ -848,7 +882,10 @@ fun QuotaHubScreen(
                                     text = stringResource(R.string.quota_hub_saver_title),
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = p.text
+                                    color = p.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 AnimatedVisibility(visible = quotaSaver.isEnabled) {
                                     CalmPill(
@@ -868,7 +905,8 @@ fun QuotaHubScreen(
                     }
                     Switch(
                         checked = quotaSaver.isEnabled,
-                        onCheckedChange = onToggleQuotaSaver
+                        onCheckedChange = onToggleQuotaSaver,
+                        colors = calmSwitchColors()
                     )
                 }
 
@@ -959,7 +997,8 @@ fun QuotaHubScreen(
                         }
                         Switch(
                             checked = quota.ispAutoSyncEnabled,
-                            onCheckedChange = onToggleAutoSync
+                            onCheckedChange = onToggleAutoSync,
+                            colors = calmSwitchColors()
                         )
                     }
                 }
@@ -1107,7 +1146,8 @@ private fun HeroGlassTile(
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.15f))
             .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -1151,7 +1191,8 @@ private fun BillingStatBox(
             .clip(RoundedCornerShape(16.dp))
             .background(p.cardSoft)
             .border(1.dp, p.border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 11.dp)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = label,
@@ -1198,126 +1239,129 @@ private fun AnimatedDailyBurnChart(
         1.0
     )
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Value labels row above bars
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            bars.forEachIndexed { idx, bar ->
-                val isSelected = idx == selectedIndex
-                Text(
-                    text = if (bar.usedGb > 0.05) String.format(Locale.US, "%.1f", bar.usedGb) else "",
-                    fontSize = if (isSelected) 10.5.sp else 9.5.sp,
-                    fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (bar.usedGb > safeBudgetGb && safeBudgetGb > 0.0) overEnd else labelColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Interactive bar area with dashed Safe Budget overlay
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(118.dp)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val count = bars.size.coerceAtLeast(1)
-                val slotW = size.width / count
-                val barW = (slotW * 0.48f).coerceIn(16f, 44f)
-                val radius = CornerRadius(barW / 2f, barW / 2f)
-
+    // Keep chronological axis left-to-right so Canvas bars, top values, day labels, and tap targets stay 100% aligned in RTL locales.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Value labels row above bars
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
                 bars.forEachIndexed { idx, bar ->
-                    val cx = slotW * idx + slotW / 2f
-                    val left = cx - barW / 2f
                     val isSelected = idx == selectedIndex
-
-                    // Background track capsule
-                    drawRoundRect(
-                        color = trackColor,
-                        topLeft = Offset(left, 0f),
-                        size = Size(barW, size.height),
-                        cornerRadius = radius
+                    Text(
+                        text = if (bar.usedGb > 0.05) String.format(Locale.US, "%.1f", bar.usedGb) else "",
+                        fontSize = if (isSelected) 10.5.sp else 9.5.sp,
+                        fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (bar.usedGb > safeBudgetGb && safeBudgetGb > 0.0) overEnd else labelColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (bar.usedGb > 0.01) {
-                        val frac = (bar.usedGb / maxVal).toFloat().coerceIn(0.08f, 1f) * riseProgress
-                        val h = (size.height * frac).coerceAtLeast(6f)
-                        val isOver = safeBudgetGb > 0.0 && bar.usedGb > safeBudgetGb
-                        val brush = Brush.verticalGradient(
-                            colors = if (isOver) listOf(overStart, overEnd) else listOf(underStart, underEnd),
-                            startY = size.height - h,
-                            endY = size.height
-                        )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Interactive bar area with dashed Safe Budget overlay
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(118.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val count = bars.size.coerceAtLeast(1)
+                    val slotW = size.width / count
+                    val barW = (slotW * 0.48f).coerceIn(16f, 44f)
+                    val radius = CornerRadius(barW / 2f, barW / 2f)
+
+                    bars.forEachIndexed { idx, bar ->
+                        val cx = slotW * idx + slotW / 2f
+                        val left = cx - barW / 2f
+                        val isSelected = idx == selectedIndex
+
+                        // Background track capsule
                         drawRoundRect(
-                            brush = brush,
-                            topLeft = Offset(left, size.height - h),
-                            size = Size(barW, h),
+                            color = trackColor,
+                            topLeft = Offset(left, 0f),
+                            size = Size(barW, size.height),
                             cornerRadius = radius
                         )
-                        if (isSelected) {
+                        if (bar.usedGb > 0.01) {
+                            val frac = (bar.usedGb / maxVal).toFloat().coerceIn(0.08f, 1f) * riseProgress
+                            val h = (size.height * frac).coerceAtLeast(6f)
+                            val isOver = safeBudgetGb > 0.0 && bar.usedGb > safeBudgetGb
+                            val brush = Brush.verticalGradient(
+                                colors = if (isOver) listOf(overStart, overEnd) else listOf(underStart, underEnd),
+                                startY = size.height - h,
+                                endY = size.height
+                            )
                             drawRoundRect(
-                                color = Color.White.copy(alpha = 0.45f),
+                                brush = brush,
                                 topLeft = Offset(left, size.height - h),
                                 size = Size(barW, h),
-                                cornerRadius = radius,
-                                style = Stroke(width = 3f)
+                                cornerRadius = radius
                             )
+                            if (isSelected) {
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.45f),
+                                    topLeft = Offset(left, size.height - h),
+                                    size = Size(barW, h),
+                                    cornerRadius = radius,
+                                    style = Stroke(width = 3f)
+                                )
+                            }
                         }
+                    }
+
+                    // Dashed Safe Daily Budget line
+                    if (safeBudgetGb > 0.0 && safeBudgetGb <= maxVal) {
+                        val y = size.height * (1f - (safeBudgetGb / maxVal).toFloat().coerceIn(0.05f, 0.95f))
+                        drawLine(
+                            color = budgetLineColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 3.2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 9f), 0f)
+                        )
                     }
                 }
 
-                // Dashed Safe Daily Budget line
-                if (safeBudgetGb > 0.0 && safeBudgetGb <= maxVal) {
-                    val y = size.height * (1f - (safeBudgetGb / maxVal).toFloat().coerceIn(0.05f, 0.95f))
-                    drawLine(
-                        color = budgetLineColor,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 3.2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 9f), 0f)
-                    )
+                // Invisible equal touch columns for tap-to-inspect each day
+                Row(modifier = Modifier.fillMaxSize()) {
+                    bars.forEachIndexed { idx, _ ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { onSelectIndex(idx) }
+                                )
+                        )
+                    }
                 }
             }
 
-            // Invisible equal touch columns for tap-to-inspect each day
-            Row(modifier = Modifier.fillMaxSize()) {
-                bars.forEachIndexed { idx, _ ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelectIndex(idx) }
-                            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                bars.forEachIndexed { idx, bar ->
+                    val isSelected = idx == selectedIndex
+                    Text(
+                        text = if (bar.isToday) stringResource(R.string.quota_hub_burn_today) else bar.shortLabel,
+                        fontSize = 10.sp,
+                        fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (bar.isToday || isSelected) todayLabelColor else labelColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            bars.forEachIndexed { idx, bar ->
-                val isSelected = idx == selectedIndex
-                Text(
-                    text = if (bar.isToday) stringResource(R.string.quota_hub_burn_today) else bar.shortLabel,
-                    fontSize = 10.sp,
-                    fontWeight = if (bar.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (bar.isToday || isSelected) todayLabelColor else labelColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
     }
@@ -1358,7 +1402,10 @@ private fun QuotaManualEditSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     CalmIconBox(
                         icon = Lucide.CalendarDays,
                         tone = p.green,
@@ -1366,20 +1413,25 @@ private fun QuotaManualEditSheet(
                         corner = 13.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.quota_sheet_title),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = p.text
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.quota_sheet_subtitle),
                             fontSize = 11.5.sp,
-                            color = p.muted
+                            color = p.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 CalmPill(
                     text = stringResource(R.string.quota_day_badge, renewalDay),
                     tone = p.blue

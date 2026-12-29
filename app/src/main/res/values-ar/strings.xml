@@ -591,7 +591,7 @@
     <string name="quota_hub_saver_active_pill">نشط</string>
     <string name="quota_hub_saver_auto_label">تفعيل تلقائي لما يتبقى ≤ %1$d%%</string>
     <string name="quota_hub_autosync_title">مزامنة هادئة بالخلفية (كل 6 ساعات)</string>
-    <string name="quota_hub_autosync_sub">تستخدم الجلسة الحالية فقط — بدون خطر حظر للخط</string>
+    <string name="quota_hub_autosync_sub">الباقة بتتحدث تلقائياً مرة واحدة كل ما تفتح التطبيق. فعّلها بس لو عايز فحص هادئ كل 6 ساعات (بتستهلك بطارية قليلة)</string>
     <string name="quota_hub_manage_we">إدارة حساب WE</string>
     <string name="quota_hub_open_details">افتح مركز الباقة</string>
     <string name="widget_quota_gb_left">فاضل %1$s GB • %2$dي</string>

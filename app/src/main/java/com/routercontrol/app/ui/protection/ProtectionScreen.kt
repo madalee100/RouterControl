@@ -92,7 +92,8 @@ fun ProtectionScreen(
     onOpenDevices: () -> Unit
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current
+        .locales[0]?.language?.startsWith("ar") == true
     var showProviderDialog by remember { mutableStateOf(false) }
 
     val hasAudit = auditReport != null
@@ -254,6 +255,7 @@ fun ProtectionScreen(
                         }
                     }
                     if (autoFixableCount > 1) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         CalmSoftButton(
                             text = stringResource(R.string.protection_fix_all),
                             tone = p.green,
@@ -453,7 +455,7 @@ fun ProtectionScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         CalmIconBox(
                             icon = Lucide.History,
                             tone = p.sand,
@@ -469,6 +471,7 @@ fun ProtectionScreen(
                             color = p.text
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

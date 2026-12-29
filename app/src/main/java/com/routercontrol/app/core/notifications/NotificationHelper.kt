@@ -60,20 +60,25 @@ class NotificationHelper(private val context: Context) {
         channels.forEach { nm.createNotificationChannel(it) }
     }
 
+    private fun buildOpenAppIntent(requestCode: Int): PendingIntent = PendingIntent.getActivity(
+        context,
+        requestCode,
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     fun buildMonitorForegroundNotification(
         statusText: String,
         alexaBridgeActive: Boolean
     ): Notification {
         ensureChannelsCreated()
-        val openIntent = PendingIntent.getActivity(
-            context,
-            100,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val openIntent = buildOpenAppIntent(100)
         val suffix = if (alexaBridgeActive) " • Alexa Bridge ON" else ""
         return NotificationCompat.Builder(context, CHANNEL_MONITOR)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText("$statusText$suffix")
             .setOngoing(true)
@@ -84,14 +89,10 @@ class NotificationHelper(private val context: Context) {
 
     fun buildRelayHubForegroundNotification(statusText: String): Notification {
         ensureChannelsCreated()
-        val openIntent = PendingIntent.getActivity(
-            context,
-            102,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val openIntent = buildOpenAppIntent(102)
         return NotificationCompat.Builder(context, CHANNEL_MONITOR)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle("${context.getString(R.string.app_name)} — Home Relay Hub")
             .setContentText(statusText)
             .setOngoing(true)
@@ -104,6 +105,7 @@ class NotificationHelper(private val context: Context) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
 
+        val openIntent = buildOpenAppIntent(2000 + (mac.hashCode() and 0x0FFF))
         val blockIntent = PendingIntent.getBroadcast(
             context,
             mac.hashCode(),
@@ -124,11 +126,13 @@ class NotificationHelper(private val context: Context) {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_SECURITY)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.notif_new_device_title))
             .setContentText(formatUnknownDeviceBody(deviceName, ip, mac))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setContentIntent(openIntent)
             .addAction(0, context.getString(R.string.notif_action_block), blockIntent)
             .addAction(0, context.getString(R.string.notif_action_trust), trustIntent)
             .build()
@@ -148,12 +152,7 @@ class NotificationHelper(private val context: Context) {
 
         val netLabel = networkName.ifBlank { "Wi-Fi" }
         val cleanName = stripDuplicateIpSuffix(deviceName, ip)
-        val openIntent = PendingIntent.getActivity(
-            context,
-            mac.hashCode() + 3,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val openIntent = buildOpenAppIntent(mac.hashCode() + 3)
         val blockIntent = PendingIntent.getBroadcast(
             context,
             mac.hashCode() + 4,
@@ -165,7 +164,8 @@ class NotificationHelper(private val context: Context) {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_SECURITY)
-            .setSmallIcon(if (isTrusted) android.R.drawable.stat_sys_data_bluetooth else android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.notif_device_connected_title, netLabel))
             .setContentText(context.getString(R.string.notif_device_connected_body, cleanName, netLabel, ip))
             .setPriority(if (isTrusted) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
@@ -192,19 +192,23 @@ class NotificationHelper(private val context: Context) {
     fun notifyPauseEnded(label: String, idSeed: String) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
+        val notifId = 4500 + (idSeed.hashCode() and 0x0FFF)
         val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.notif_pause_ended_title))
             .setContentText(context.getString(R.string.notif_pause_ended_body, label))
             .setAutoCancel(true)
+            .setContentIntent(buildOpenAppIntent(notifId))
             .build()
-        safeNotify(4500 + (idSeed.hashCode() and 0x0FFF), notification)
+        safeNotify(notifId, notification)
     }
 
     fun notifyAbnormalSpeed(deviceName: String, mac: String, speedMbps: Double, thresholdMbps: Double) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
 
+        val notifId = 3000 + (mac.hashCode() and 0x0FFF)
         val blockIntent = PendingIntent.getBroadcast(
             context,
             mac.hashCode() + 2,
@@ -216,15 +220,19 @@ class NotificationHelper(private val context: Context) {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_SPEED)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.notif_speed_spike_title))
-            .setContentText("$deviceName: ${"%.1f".format(speedMbps)} Mbps (limit ${"%.0f".format(thresholdMbps)} Mbps)")
+            .setContentText(
+                "$deviceName: ${String.format(java.util.Locale.US, "%.1f", speedMbps)} Mbps (limit ${String.format(java.util.Locale.US, "%.0f", thresholdMbps)} Mbps)"
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setContentIntent(buildOpenAppIntent(notifId))
             .addAction(0, context.getString(R.string.notif_action_block), blockIntent)
             .build()
 
-        safeNotify(3000 + (mac.hashCode() and 0x0FFF), notification)
+        safeNotify(notifId, notification)
     }
 
     fun notifyGuestWifiExpiring(remainingMinutes: Int) {
@@ -241,10 +249,12 @@ class NotificationHelper(private val context: Context) {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.getString(R.string.notif_guest_expiring_title))
             .setContentText("$remainingMinutes min remaining")
             .setAutoCancel(true)
+            .setContentIntent(buildOpenAppIntent(4001))
             .addAction(0, context.getString(R.string.notif_action_extend_30m), extendIntent)
             .build()
 
@@ -255,10 +265,12 @@ class NotificationHelper(private val context: Context) {
         if (!hasNotificationPermission()) return
         ensureChannelsCreated()
         val notification = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_router_control)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(title)
             .setContentText(message)
             .setAutoCancel(true)
+            .setContentIntent(buildOpenAppIntent(id))
             .build()
         safeNotify(id, notification)
     }
@@ -282,6 +294,7 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
+        private const val BRAND_NOTIFICATION_COLOR = 0xFF386F5E.toInt()
         const val CHANNEL_SECURITY = "rc_security_alerts"
         const val CHANNEL_SPEED = "rc_speed_anomalies"
         const val CHANNEL_SYSTEM = "rc_system_updates"

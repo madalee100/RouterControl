@@ -210,8 +210,9 @@ fun RouterRebootScreen(
         ) {
             // 1. Top Router / Access Point Badge
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = if (isAp) Lucide.Wifi else Lucide.Router,
@@ -219,18 +220,24 @@ fun RouterRebootScreen(
                     tint = accentColor,
                     modifier = Modifier.size(20.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 if (targetLabel != null) {
                     Text(
                         text = targetLabel,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = p.text
+                        color = p.text,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "•",
                         fontSize = 13.sp,
                         color = p.muted
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 CalmLtrText(
                     text = targetIp,
@@ -274,12 +281,14 @@ fun RouterRebootScreen(
                                     .graphicsLayer { rotationZ = iconSpin }
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(titleRes),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = p.text
+                                color = p.text,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             Text(
                                 text = when {
@@ -290,10 +299,14 @@ fun RouterRebootScreen(
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = accentColor
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     // Prominent Digital Countdown / Elapsed Clock
                     Column(horizontalAlignment = Alignment.End) {
@@ -593,6 +606,9 @@ private fun RetroWifiRunnerGame(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -606,7 +622,9 @@ private fun RetroWifiRunnerGame(
                     text = stringResource(R.string.reboot_game_title),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = p.text
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
             Row(
@@ -938,24 +956,29 @@ private fun RebootStepRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        when {
-            done -> Icon(
-                imageVector = Lucide.CircleCheck,
-                contentDescription = null,
-                tint = doneColor,
-                modifier = Modifier.size(19.dp)
-            )
-            active -> CircularProgressIndicator(
-                modifier = Modifier.size(17.dp),
-                color = activeColor,
-                strokeWidth = 2.5.dp
-            )
-            else -> Icon(
-                imageVector = Lucide.RotateCw,
-                contentDescription = null,
-                tint = p.faint.copy(alpha = 0.55f),
-                modifier = Modifier.size(18.dp)
-            )
+        Box(
+            modifier = Modifier.size(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                done -> Icon(
+                    imageVector = Lucide.CircleCheck,
+                    contentDescription = null,
+                    tint = doneColor,
+                    modifier = Modifier.size(19.dp)
+                )
+                active -> CircularProgressIndicator(
+                    modifier = Modifier.size(17.dp),
+                    color = activeColor,
+                    strokeWidth = 2.5.dp
+                )
+                else -> Icon(
+                    imageVector = Lucide.RotateCw,
+                    contentDescription = null,
+                    tint = p.faint.copy(alpha = 0.55f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         Text(
             text = label,

@@ -28,9 +28,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -155,6 +158,7 @@ private fun signalTierTone(tier: SimpleSignalTier, p: com.routercontrol.app.ui.t
         SimpleSignalTier.POOR -> p.danger
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccessPointsScreen(
     mainRouterName: String,
@@ -350,6 +354,7 @@ fun AccessPointsScreen(
                         color = p.muted
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 CalmPill(
                     text = stringResource(R.string.ap_online_count, onlineCount),
                     tone = if (onlineCount > 0) p.green else p.sand
@@ -445,25 +450,28 @@ fun AccessPointsScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val centerAlign = Modifier.align(Alignment.CenterVertically)
                         CalmPill(
                             text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
                             else stringResource(R.string.ap_needs_login),
-                            tone = if (ap.isAuthenticated) p.green else p.orange
+                            tone = if (ap.isAuthenticated) p.green else p.orange,
+                            modifier = centerAlign
                         )
                         if (ap.connectedClientsCount > 0) {
                             CalmPill(
                                 text = stringResource(R.string.ap_clients_count, ap.connectedClientsCount),
-                                tone = p.blue
+                                tone = p.blue,
+                                modifier = centerAlign
                             )
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                         Row(
-                            modifier = Modifier
+                            modifier = centerAlign
+                                .defaultMinSize(minHeight = 26.dp)
                                 .clip(CircleShape)
                                 .background(p.blue.soft)
                                 .border(1.dp, p.blue.border, CircleShape)
@@ -481,30 +489,40 @@ fun AccessPointsScreen(
                             Text(
                                 text = stringResource(R.string.ap_edit_action),
                                 fontSize = 11.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = p.blue.text
+                                color = p.blue.text,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Row(
-                            modifier = Modifier
+                            modifier = centerAlign
+                                .defaultMinSize(minHeight = 26.dp)
                                 .clip(CircleShape)
+                                .background(p.cardSoft)
+                                .border(1.dp, p.border, CircleShape)
                                 .clickable {
                                     expandedTechMacs = if (showTech) expandedTechMacs - ap.bssid else expandedTechMacs + ap.bssid
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.ap_tech_details_toggle),
                                 fontSize = 11.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = p.muted
+                                color = p.muted,
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Icon(
                                 imageVector = if (showTech) Lucide.ChevronUp else Lucide.ChevronDown,
                                 contentDescription = null,
                                 tint = p.muted,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -626,12 +644,18 @@ fun AccessPointsScreen(
                         fontWeight = FontWeight.Bold,
                         color = p.text,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.ap_login_keystore_hint),
                         fontSize = 11.5.sp,

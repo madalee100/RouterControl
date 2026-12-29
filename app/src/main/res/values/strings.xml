@@ -594,7 +594,7 @@
     <string name="quota_hub_saver_active_pill">Active</string>
     <string name="quota_hub_saver_auto_label">Auto-enable when left ≤ %1$d%%</string>
     <string name="quota_hub_autosync_title">Quiet Background Sync (6h)</string>
-    <string name="quota_hub_autosync_sub">Reuses active WE session only — zero lockout risk</string>
+    <string name="quota_hub_autosync_sub">Quota already refreshes once each time you open the app. Turn this on only if you also want a quiet check every 6 hours (uses a little battery)</string>
     <string name="quota_hub_manage_we">WE Account</string>
     <string name="quota_hub_open_details">Open Quota Hub</string>
     <string name="widget_quota_gb_left">%1$s GB left • %2$dd</string>

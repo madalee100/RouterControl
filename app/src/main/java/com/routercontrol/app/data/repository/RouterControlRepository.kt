@@ -401,7 +401,7 @@ class RouterControlRepository(
             ispLandlineStatus = prefs[KEY_QUOTA_ISP_LANDLINE_STATUS] ?: "",
             ispLandlineHasDueBill = prefs[KEY_QUOTA_ISP_LANDLINE_DUE] ?: false,
             ispLandlineMaskedNumber = prefs[KEY_QUOTA_ISP_LANDLINE_NUM] ?: "",
-            ispAutoSyncEnabled = prefs[KEY_QUOTA_ISP_AUTO_SYNC] ?: true
+            ispAutoSyncEnabled = prefs[KEY_QUOTA_ISP_AUTO_SYNC] ?: false
         )
     }
 
@@ -435,7 +435,14 @@ class RouterControlRepository(
         notifications.ensureChannelsCreated()
         val prefs = context.appPrefs.data.first()
         _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
-        val loadedQuota = hydrateQuotaFromPrefs(prefs)
+        var loadedQuota = hydrateQuotaFromPrefs(prefs)
+        // One-time migration: the 6h background sync used to be ON by default. Battery-first policy:
+        // turn it OFF once for everyone; users can opt in again explicitly from Quota Hub.
+        if (prefs[KEY_QUOTA_BG_SYNC_MIGRATED] != true) {
+            loadedQuota = loadedQuota.copy(ispAutoSyncEnabled = false)
+            persistQuotaState(loadedQuota)
+            context.appPrefs.edit { it[KEY_QUOTA_BG_SYNC_MIGRATED] = true }
+        }
         val (rolledQuota, didResetOnLaunch) = quotaTracker.rollOverCycleIfDue(loadedQuota)
         _quota.value = rolledQuota
         _quotaSaver.value = hydrateQuotaSaverFromPrefs(prefs)
@@ -3364,6 +3371,45 @@ class RouterControlRepository(
         }
     }
 
+    /**
+     * One silent, session-only WE quota check when the user opens the app (foreground only).
+     * No polling, no credentials, no CAPTCHA: if the saved session is gone/expired we just stop.
+     * Throttled so rapid re-opens don't hit the ISP portal repeatedly.
+     */
+    suspend fun syncQuotaOnAppOpen(): Boolean {
+        // Wait (bounded) for initialize() to hydrate quota state from prefs.
+        var waitedMs = 0L
+        while (!isInitializedForWorker && waitedMs < 10_000L) {
+            kotlinx.coroutines.delay(250L)
+            waitedMs += 250L
+        }
+        if (!isInitializedForWorker) return false
+        return syncQuotaOnAppOpenLocked()
+    }
+
+    private suspend fun syncQuotaOnAppOpenLocked(): Boolean = ispSyncMutex.withLock {
+        val q = _quota.value
+        if (!q.ispConnected || !q.ispSessionValid) return@withLock false
+        val now = System.currentTimeMillis()
+        if (now - q.ispLastSyncedMillis < APP_OPEN_QUOTA_SYNC_MIN_GAP_MS) return@withLock false
+        val session = loadWeSession() ?: return@withLock false
+        when (val res = weIspClient.fetchQuotaWithSession(session)) {
+            is WeFetchResult.Success -> {
+                applyWeAuthenticatedSnapshot(res.updatedSession, res.snapshot, silent = true)
+                true
+            }
+            is WeFetchResult.Failure -> {
+                if (res.kind == IspErrorKind.SESSION_EXPIRED) {
+                    val expiredState = _quota.value.copy(ispSessionValid = false)
+                    _quota.value = expiredState
+                    persistQuotaState(expiredState)
+                    refreshGlanceWidget()
+                }
+                false
+            }
+        }
+    }
+
     suspend fun setIspAutoSyncEnabled(enabled: Boolean) {
         val updated = _quota.value.copy(ispAutoSyncEnabled = enabled)
         _quota.value = updated
@@ -4815,6 +4861,8 @@ class RouterControlRepository(
         private val KEY_QUOTA_ISP_LANDLINE_DUE = booleanPreferencesKey("quota_isp_landline_due")
         private val KEY_QUOTA_ISP_LANDLINE_NUM = stringPreferencesKey("quota_isp_landline_num")
         private val KEY_QUOTA_ISP_AUTO_SYNC = booleanPreferencesKey("quota_isp_auto_sync")
+        private val KEY_QUOTA_BG_SYNC_MIGRATED = booleanPreferencesKey("quota_bg_sync_off_default_v1")
+        private const val APP_OPEN_QUOTA_SYNC_MIN_GAP_MS = 10L * 60_000L
         private val KEY_QUOTA_LAST_RENEWAL_ALERT_DAY = stringPreferencesKey("quota_last_renewal_alert_day")
         private val KEY_QUOTA_LAST_ARDY_ALERT_DAY = stringPreferencesKey("quota_last_ardy_alert_day")
         private val KEY_QUOTA_SAVER_ON = booleanPreferencesKey("quota_saver_enabled")

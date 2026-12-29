@@ -16,10 +16,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -146,7 +148,7 @@ fun DashboardScreen(
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
     val trustedCount = devices.count { it.isTrusted }
-    val newCount = devices.count { !it.isTrusted }
+    val newCount = devices.count { !it.isTrusted && !it.isBlocked }
     val hasAudit = auditReport != null
     val healthScore = auditReport?.healthScore ?: 0
     val issuesCount = auditReport?.recommendations?.count {
@@ -286,7 +288,12 @@ fun DashboardScreen(
                         text = stringResource(R.string.home_reboot_progress_title),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = p.orange.text
+                        color = p.orange.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     CalmLtrText(
                         text = "${status.rebootElapsedSeconds}s / ${status.rebootExpectedSeconds}s",
@@ -347,7 +354,10 @@ fun DashboardScreen(
                         text = status.routerModel,
                         style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                         color = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.padding(start = 8.dp)
+                        textAlign = TextAlign.End,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(start = 8.dp)
                     )
                 }
 
@@ -429,7 +439,9 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     HeroMetric(
@@ -437,21 +449,27 @@ fun DashboardScreen(
                         label = stringResource(R.string.home_metric_download),
                         value = downloadValue,
                         unit = stringResource(R.string.unit_mbps),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     HeroMetric(
                         icon = Lucide.Upload,
                         label = stringResource(R.string.home_metric_upload),
                         value = uploadValue,
                         unit = stringResource(R.string.unit_mbps),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     HeroMetric(
                         icon = Lucide.Activity,
                         label = stringResource(R.string.home_metric_ping),
                         value = pingValue,
                         unit = stringResource(R.string.unit_ms),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
 
@@ -497,7 +515,8 @@ fun DashboardScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 AnimatedVisibility(visible = isSpeedTesting) {
@@ -521,11 +540,15 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     QuickActionTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         icon = Lucide.Ban,
                         tone = p.green,
                         title = stringResource(R.string.home_action_pause_device),
@@ -533,7 +556,9 @@ fun DashboardScreen(
                         onClick = onOpenDevices
                     )
                     QuickActionTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         icon = Lucide.Wifi,
                         tone = p.blue,
                         title = stringResource(R.string.home_action_guest),
@@ -544,11 +569,15 @@ fun DashboardScreen(
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     QuickActionTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         icon = activeSpec.icon,
                         tone = activeTone,
                         title = stringResource(R.string.home_action_moods),
@@ -557,7 +586,9 @@ fun DashboardScreen(
                         highlighted = smartMode.activeMode != SmartModeType.NORMAL
                     )
                     QuickActionTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         icon = Lucide.Power,
                         tone = p.sand,
                         title = stringResource(R.string.home_action_restart),
@@ -622,6 +653,7 @@ fun DashboardScreen(
                             color = if (adultShield.isEnabled) p.sageText else p.muted
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = adultShield.isEnabled,
                         onCheckedChange = onToggleFamilyShield,
@@ -681,6 +713,7 @@ fun DashboardScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     CalmLtrText(
                         text = "${(quota.usagePercent * 100).toInt()}%",
                         style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
@@ -754,6 +787,7 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                     val isRtlTip = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Icon(
                         imageVector = if (isRtlTip) Lucide.ChevronLeft else Lucide.ChevronRight,
@@ -809,7 +843,8 @@ private fun HeroMetric(
             .clip(shape)
             .background(Color.White.copy(alpha = 0.16f))
             .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
-            .padding(horizontal = 9.dp, vertical = 9.dp)
+            .padding(horizontal = 9.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -822,6 +857,7 @@ private fun HeroMetric(
             Text(
                 text = label,
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White.copy(alpha = 0.90f),
                 maxLines = 1,
@@ -830,24 +866,30 @@ private fun HeroMetric(
             )
         }
         LtrRow(
-            modifier = Modifier.padding(top = 3.dp),
-            verticalAlignment = Alignment.Bottom
+            modifier = Modifier.padding(top = 3.dp)
         ) {
             Text(
                 text = value,
                 fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 1,
-                style = TextStyle(fontFeatureSettings = "tnum")
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier.alignByBaseline()
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = unit,
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alignByBaseline()
             )
         }
     }
@@ -880,7 +922,7 @@ private fun QuickActionTile(
     Row(
         modifier = modifier
             .calmPressScale(interactionSource, targetScale = 0.96f)
-            .height(84.dp)
+            .defaultMinSize(minHeight = 84.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, borderColor, shape)

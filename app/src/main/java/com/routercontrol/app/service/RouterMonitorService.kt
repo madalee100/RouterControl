@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.IBinder
 import com.routercontrol.app.RouterControlApp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 class RouterMonitorService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var monitorJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as RouterControlApp
@@ -33,10 +35,17 @@ class RouterMonitorService : Service() {
         )
         startForeground(101, notif)
 
-        serviceScope.launch {
+        // Single monitoring loop only (onStartCommand can be called repeatedly).
+        // Light router-table refresh every 30s; the heavier LAN sweep only every 4th pass (~2 min)
+        // to keep radio/CPU wakeups low.
+        if (monitorJob?.isActive == true) return START_STICKY
+        monitorJob = serviceScope.launch {
+            var pass = 0
             while (isActive) {
-                runCatching { repo.refreshAll() }
-                delay(15_000L)
+                val sweep = pass % 4 == 0
+                runCatching { repo.refreshAll(includeLanSweep = sweep) }
+                pass++
+                delay(30_000L)
             }
         }
         return START_STICKY

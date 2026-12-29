@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -349,7 +351,9 @@ fun MoreScreen(
                 )
                 Spacer(modifier = Modifier.height(11.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ToolTile(
@@ -668,6 +672,7 @@ private fun ToolTile(
         modifier = modifier
             .calmPressScale(interactionSource, targetScale = 0.94f)
             .defaultMinSize(minHeight = 86.dp)
+            .fillMaxHeight()
             .clip(shape)
             .background(p.cardSoft)
             .border(1.dp, p.border, shape)

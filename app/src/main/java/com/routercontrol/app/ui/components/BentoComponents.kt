@@ -303,7 +303,7 @@ fun WifiChannelGraph(
     val channels = (1..13).toList()
     val maxCount = (channelCounts.values.maxOrNull() ?: 4).coerceAtLeast(4)
 
-    Row(
+    LtrRow(
         modifier = modifier
             .fillMaxWidth()
             .height(112.dp)
@@ -339,9 +339,13 @@ fun WifiChannelGraph(
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = "$ch",
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
                     fontWeight = if (ch == recommendedChannel) FontWeight.Bold else FontWeight.Medium,
-                    color = if (ch == recommendedChannel) p.sageText else p.muted
+                    color = if (ch == recommendedChannel) p.sageText else p.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center
                 )
             }
         }

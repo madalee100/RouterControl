@@ -75,7 +75,8 @@ fun MoodsScreen(
     onSelectConsoleForGameMode: (String) -> Unit
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current
+        .locales[0]?.language?.startsWith("ar") == true
     var showConsolePicker by remember { mutableStateOf(false) }
 
     val activeSpec = moodSpecFor(smartMode.activeMode)
@@ -94,7 +95,9 @@ fun MoodsScreen(
         // 1. Current mood card
         CalmCard(borderColor = if (smartMode.activeMode != SmartModeType.NORMAL) activeTone.border else p.border) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 36.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -102,7 +105,10 @@ fun MoodsScreen(
                     text = stringResource(R.string.moods_current_title),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = p.text
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 AnimatedVisibility(
                     visible = smartMode.activeMode != SmartModeType.NORMAL,
@@ -111,7 +117,7 @@ fun MoodsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
                             .clip(CircleShape)
                             .clickable { onSelectSmartMode(SmartModeType.NORMAL) }
                             .padding(horizontal = 10.dp),
@@ -297,7 +303,7 @@ fun MoodsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = dev.displayLabel,
+                                    text = com.routercontrol.app.core.notifications.NotificationHelper.stripDuplicateIpSuffix(dev.displayLabel, dev.ip),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.text,

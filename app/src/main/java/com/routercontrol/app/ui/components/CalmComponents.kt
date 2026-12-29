@@ -197,25 +197,38 @@ fun CalmIconBox(
 fun CalmPill(
     text: String,
     tone: CalmTone,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ltrText: Boolean = false
 ) {
     val bg by animateColorAsState(tone.soft, CalmMotion.colorTween, label = "pillBg")
     val fg by animateColorAsState(tone.text, CalmMotion.colorTween, label = "pillFg")
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 24.dp)
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (ltrText) {
+            CalmLtrText(
+                text = text,
+                style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
+                color = fg,
+                maxLines = 1
+            )
+        } else {
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -657,14 +670,15 @@ fun CalmScoreRing(
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                LtrRow {
                     Text(
                         text = displayText ?: "$animatedScore",
                         fontSize = numberSize.sp,
                         fontWeight = FontWeight.Bold,
                         color = numberColor,
                         lineHeight = (numberSize + 2).sp,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.alignByBaseline()
                     )
                     if (showDenominator && !isPlaceholder) {
                         Text(
@@ -672,7 +686,7 @@ fun CalmScoreRing(
                             fontSize = (numberSize * 0.48f).toInt().coerceAtLeast(11).sp,
                             fontWeight = FontWeight.Bold,
                             color = numberColor.copy(alpha = 0.78f),
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            modifier = Modifier.alignByBaseline()
                         )
                     }
                 }
@@ -1144,16 +1158,9 @@ fun CalmHeroContainer(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalCalmPalette.current
-    val transition = rememberInfiniteTransition(label = "heroAmbient")
-    val drift by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "heroDrift"
-    )
+    // Static ambient highlights: the previous 9s infinite drift was visually imperceptible (~3% shift)
+    // but forced a redraw every frame while Home was visible (needless GPU/battery use).
+    val drift = 0f
 
     Box(
         modifier = modifier

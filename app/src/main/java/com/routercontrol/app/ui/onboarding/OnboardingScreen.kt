@@ -103,7 +103,6 @@ import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.theme.CalmTone
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /**
  * 4-Step First-Launch Onboarding Experience in Calm Home style:
@@ -122,7 +121,7 @@ fun OnboardingScreen(
     onSkipRouterSetup: () -> Unit
 ) {
     val p = calm()
-    val isArabic = Locale.getDefault().language.startsWith("ar")
+    val isArabic = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("ar")
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

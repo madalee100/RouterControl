@@ -110,6 +110,8 @@ class MainActivity : AppCompatActivity() {
         // Automatically check GitHub Releases for a newer version every time the app opens
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             repo.checkGitHubUpdate(silent = true)
+            // Silent one-shot WE quota check on open (no background polling).
+            repo.syncQuotaOnAppOpen()
         }
 
         setContent {
@@ -255,6 +257,7 @@ private fun RouterControlRootScaffold(
     var networkTab by rememberSaveable { mutableStateOf(NetworkTab.GUEST_WIFI) }
     var timelineReturnRoute by rememberSaveable { mutableStateOf("dashboard") }
     var quotaReturnRoute by rememberSaveable { mutableStateOf("more") }
+    var guestReturnRoute by rememberSaveable { mutableStateOf("network") }
 
     val status by repo.networkStatus.collectAsState()
     val bandwidth by repo.bandwidth.collectAsState()
@@ -308,7 +311,7 @@ private fun RouterControlRootScaffold(
         .locales[0].language.startsWith("ar")
 
     val onlineDevices = devices.count { it.isOnline && !it.isBlocked }
-    val newDevices = devices.count { !it.isTrusted }
+    val newDevices = devices.count { !it.isTrusted && !it.isBlocked }
     val hasNotificationDot = timeline.isNotEmpty() || newDevices > 0
 
     val navItems = listOf(
@@ -431,6 +434,7 @@ private fun RouterControlRootScaffold(
         currentRoute = when (currentRoute) {
             "timeline" -> timelineReturnRoute
             "quota" -> quotaReturnRoute
+            "guest" -> guestReturnRoute
             else -> parentRouteOf(currentRoute)
         }
     }
@@ -472,6 +476,7 @@ private fun RouterControlRootScaffold(
                             currentRoute = when (currentRoute) {
                                 "timeline" -> timelineReturnRoute
                                 "quota" -> quotaReturnRoute
+                                "guest" -> guestReturnRoute
                                 else -> parentRouteOf(currentRoute)
                             }
                         },
@@ -553,7 +558,10 @@ private fun RouterControlRootScaffold(
                                 onOpenRebootScreen = { repo.showRebootScreen() },
                                 onOpenDevices = { currentRoute = "devices" },
                                 onOpenNetwork = { currentRoute = "network" },
-                                onOpenGuestWifi = { currentRoute = "guest" },
+                                onOpenGuestWifi = {
+                                    guestReturnRoute = "dashboard"
+                                    currentRoute = "guest"
+                                },
                                 onOpenProtection = { currentRoute = "protection" },
                                 onOpenMoods = { currentRoute = "moods" },
                                 onOpenMore = { currentRoute = "more" },
@@ -561,7 +569,10 @@ private fun RouterControlRootScaffold(
                                     quotaReturnRoute = "dashboard"
                                     currentRoute = "quota"
                                 },
-                                onOpenTimeline = { currentRoute = "timeline" },
+                                onOpenTimeline = {
+                                    timelineReturnRoute = "dashboard"
+                                    currentRoute = "timeline"
+                                },
                                 onToggleFamilyShield = { en ->
                                     scope.launch { repo.setAdultContentShield(en, adultShield.provider) }
                                 }
@@ -664,7 +675,10 @@ private fun RouterControlRootScaffold(
                                 onSetAdultShield = { enabled, provider ->
                                     scope.launch { repo.setAdultContentShield(enabled, provider) }
                                 },
-                                onOpenTimeline = { currentRoute = "timeline" },
+                                onOpenTimeline = {
+                                    timelineReturnRoute = "protection"
+                                    currentRoute = "timeline"
+                                },
                                 onOpenDevices = { currentRoute = "devices" }
                             )
 
@@ -707,7 +721,10 @@ private fun RouterControlRootScaffold(
                                 onOpenSchedules = { currentRoute = "schedules" },
                                 onOpenSmartHome = { currentRoute = "smarthome" },
                                 onOpenToolkit = { currentRoute = "audit" },
-                                onOpenTimeline = { currentRoute = "timeline" },
+                                onOpenTimeline = {
+                                    timelineReturnRoute = "more"
+                                    currentRoute = "timeline"
+                                },
                                 onOpenSettings = {
                                     settingsSection = SettingsSection.ALL
                                     currentRoute = "settings"
@@ -830,7 +847,7 @@ private fun RouterControlRootScaffold(
                                 },
                                 onDisableGuest = { scope.launch { repo.disableGuestWifi() } },
                                 onBlockDevice = { mac -> scope.launch { repo.toggleBlockDevice(mac, true) } },
-                                onBack = { currentRoute = parentRouteOf("guest") }
+                                onBack = { currentRoute = guestReturnRoute }
                             )
 
                             "schedules" -> SchedulesScreen(

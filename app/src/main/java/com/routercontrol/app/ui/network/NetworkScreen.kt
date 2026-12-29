@@ -221,7 +221,8 @@ private fun NetworkSegmentTab(
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
             color = fg,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
         if (!badge.isNullOrBlank()) {
             Spacer(modifier = Modifier.width(6.dp))

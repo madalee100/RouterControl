@@ -12,8 +12,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -170,7 +173,9 @@ fun AccessPointIconPickerGrid(
         ) {
             rows.forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     rowItems.forEach { option ->
@@ -200,6 +205,8 @@ fun AccessPointIconPickerGrid(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .defaultMinSize(minHeight = 62.dp)
+                                .fillMaxHeight()
                                 .graphicsLayer {
                                     scaleX = scale
                                     scaleY = scale
@@ -220,7 +227,7 @@ fun AccessPointIconPickerGrid(
                                 )
                                 .padding(horizontal = 4.dp, vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                         ) {
                             Icon(
                                 imageVector = option.icon,
@@ -231,6 +238,7 @@ fun AccessPointIconPickerGrid(
                             Text(
                                 text = stringResource(option.labelRes),
                                 fontSize = 11.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) p.sageText else p.text,
                                 textAlign = TextAlign.Center,
