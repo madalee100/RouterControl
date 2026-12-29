@@ -4,6 +4,8 @@ Router Control's **Monthly Plan** card tracks your home broadband usage, forecas
 
 Starting in **`v1.9.1`**, you can connect your **WE (Telecom Egypt / `my.te.eg`)** home internet account directly to read your **exact real-time quota**, active add-on bundles, renewal date, and account balance — while keeping offline **Router WAN counter tracking** and **manual baseline calibration** as seamless fallbacks.
 
+> **Live-Verified (`v1.9.1`):** Confirmed working end-to-end on a real **WE (Telecom Egypt)** home internet account — direct HTTPS authentication (`captcha.te.eg` + `api-my.te.eg`), human-entered CAPTCHA flow, live multi-bundle quota sync, renewal date calculation, and Keystore-encrypted local session reuse.
+
 ---
 
 ## Quota Tracking Sources
