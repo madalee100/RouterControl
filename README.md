@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v1.9.0` (Build `41` • Released `2026-12-29 — Access Point Rename & Custom Icons, Zero-Neighbor AP Sync & Device Cache Overhaul`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v1.9.1` (Build `42` • Released `2026-12-29 — Live WE (Telecom Egypt) ISP Account Monthly Quota Sync`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v1.9.0`:**
-> - **Access Point Rename & Custom Icons (`RouterEntities`, `RouterDaos`, `RouterControlDatabase` v4, `AccessPointIcons`, `AccessPointsScreen`):**
-> - Added Room DB migration `MIGRATION_3_4` (`customName` and `customIcon` columns on `access_points`) so custom AP names and icons survive rescans, reboots, and app restarts.
-> - Added 18 room & hardware AP icons (Wi-Fi, Router, Repeater, Mesh Hub, Home, Bedroom, Living Room, Office, Gaming, Kitchen, Dining, Balcony, Garage, Entrance, Hallway, Server, Outdoor, Default) with a 1-tap Icon Picker on the AP icon box and a unified **Edit** dialog to rename and pick an icon.
-> - Custom AP names & icons now appear across AP cards, the Wi-Fi Coverage Map, Devices screen AP badges, Alexa Local Bridge, Google Home Shortcuts, and reboot screens.
+> **What's New in `v1.9.1`:**
+> - **Direct WE (`my.te.eg`) ISP Account Quota Sync (`WeIspQuotaClient`, `MonthlyQuotaTracker`, `RouterControlRepository`):**
+> - Connects directly over strict HTTPS (`te.eg` added to `network_security_config.xml`) to WE's E-Channel self-care endpoints (`captcha.te.eg` + `api-my.te.eg`) with **zero cloud relays or third-party servers**.
+> - **Human-Entered CAPTCHA Verification (`WeIspAccountSheet`):** Displays WE's CAPTCHA image natively inside a Calm UI bottom sheet whenever `requireInteraction=true` (with 1-tap **New Image** refresh and zero automated CAPTCHA bypass).
+> - **Accurate Multi-Bundle Quota & Renewal Tracking:** Parses WE's 2026 `freeUnitBeanDetailList` (and legacy flat schema) to aggregate your primary plan plus active extra add-on quota bundles (converting GB/MB/KB/Bytes/TB and ignoring non-data units), along with your exact plan name, renewal date, remaining days, safe daily budget (`GB/day`), and optional account balance (`EGP`).
 <!-- AUTO-SYNC:END -->
 
 ---
@@ -107,7 +107,7 @@ Scan the QR code below with your Android phone camera, or click the button to **
 
 ### Auditing, Diagnostics & Smart Home
 - **Router Security & Performance Auditor (Health Score 0–100):** Audits Wi-Fi encryption, WPS, default credentials, UPnP, open gateway ports, 2.4 GHz channel congestion graph, DNS benchmarks, and VDSL line health (`SNR` / `Attenuation` / `CRC`).
-- **Monthly Quota Tracker:** Track capped broadband plans (e.g., 140 / 250 / 400 GB), forecast exhaustion date, and alert at 75% and 90%.
+- **Monthly Quota Tracker & Live WE (`my.te.eg`) ISP Sync:** Read your exact real-time quota, active add-on bundles, renewal date, safe daily budget (`GB/day`), and account balance directly from your WE (Telecom Egypt) account over direct HTTPS with human-entered CAPTCHA & Android Keystore session encryption — with seamless offline Router WAN counter tracking and 75%/90% alerts as fallback. See the [Monthly Plan & ISP Sync Wiki](docs/wiki/Monthly-Plan-and-ISP-Sync.md).
 - **Pro Offline Network Toolkit:** Wake-on-LAN (WoL), Ping & Jitter diagnostics, and TCP Port Scanner.
 - **100% Offline Alexa & Google Home Support:** Local **Google Assistant App Actions** (`shortcuts.xml`) + embedded **Alexa Local Smart Bridge** (SSDP/UPnP Hue v1 emulator) supporting the main router, every Access Point, Guest Wi-Fi, Family Shield, and all 4 Smart Modes without any cloud server.
 - **Opt-In Remote Access (From Work / 4G-5G):** Disabled by default for strict offline privacy; optionally switch automatically between Local LAN and Remote control via **WireGuard/Tailscale VPN**, **HTTPS-only DDNS**, or **Home Hub Relay**.

@@ -47,6 +47,11 @@ import com.routercontrol.app.data.drivers.DriverActionResult
 import com.routercontrol.app.data.drivers.RouterCredentials
 import com.routercontrol.app.data.drivers.RouterDriverRegistry
 import com.routercontrol.app.data.local.RouterControlDatabase
+import com.routercontrol.app.data.isp.StoredCookie
+import com.routercontrol.app.data.isp.WeFetchResult
+import com.routercontrol.app.data.isp.WeIspQuotaClient
+import com.routercontrol.app.data.isp.WeIspSession
+import com.routercontrol.app.data.isp.WeLoginResult
 import com.routercontrol.app.data.local.entity.AccessPointEntity
 import com.routercontrol.app.data.local.entity.DeviceEntity
 import com.routercontrol.app.data.local.entity.RouterProfileEntity
@@ -69,6 +74,11 @@ import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
+import com.routercontrol.app.domain.model.IspAuthUiState
+import com.routercontrol.app.domain.model.IspErrorKind
+import com.routercontrol.app.domain.model.IspProviderType
+import com.routercontrol.app.domain.model.IspQuotaBundle
+import com.routercontrol.app.domain.model.IspQuotaSnapshot
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
@@ -134,7 +144,8 @@ class RouterControlRepository(
     val toolkit: NetworkToolkitEngine,
     val anomalyDetector: AnomalyDetector,
     val backupManager: EncryptedBackupManager,
-    val updater: GitHubReleaseUpdater
+    val updater: GitHubReleaseUpdater,
+    private val weIspClient: WeIspQuotaClient = WeIspQuotaClient()
 ) {
     private val scopeExceptionHandler = CoroutineExceptionHandler { _, _ ->
         // Prevent background network failures (e.g. Wi-Fi dropping during reboot) from crashing the app
@@ -202,6 +213,26 @@ class RouterControlRepository(
 
     private val _quota = MutableStateFlow(QuotaState())
     val quota: StateFlow<QuotaState> = _quota.asStateFlow()
+
+    private val _ispAuthState = MutableStateFlow(IspAuthUiState())
+    val ispAuthState: StateFlow<IspAuthUiState> = _ispAuthState.asStateFlow()
+
+    private val ispSyncMutex = Mutex()
+    private val ispJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private data class PendingWeAuth(
+        val landline: String,
+        val password: String,
+        val rememberPassword: Boolean,
+        val captchaToken: String,
+        val seedCookies: List<StoredCookie>
+    )
+
+    @Volatile
+    private var pendingWeAuth: PendingWeAuth? = null
 
     private val adultShieldEngine = AdultContentShieldEngine()
     private val _adultShield = MutableStateFlow(AdultContentShieldState())
@@ -333,6 +364,10 @@ class RouterControlRepository(
         notifications.ensureChannelsCreated()
         val prefs = context.appPrefs.data.first()
         _speedThresholdMbps.value = prefs[KEY_SPEED_THRESHOLD] ?: 25.0
+        val savedBundles = prefs[KEY_QUOTA_ISP_BUNDLES_JSON]?.let { raw ->
+            runCatching { ispJson.decodeFromString<List<IspQuotaBundle>>(raw) }.getOrNull()
+        } ?: emptyList()
+        val hasEncryptedWeSession = !prefs[KEY_WE_ENC_SESSION].isNullOrBlank()
         val loadedQuota = QuotaState(
             monthlyCapGb = prefs[KEY_QUOTA_CAP] ?: 250.0,
             consumedGb = prefs[KEY_QUOTA_CONSUMED_GB] ?: 0.0,
@@ -345,7 +380,17 @@ class RouterControlRepository(
             archivedLastCycleGb = prefs[KEY_QUOTA_ARCHIVED_GB] ?: 0.0,
             usageSource = runCatching {
                 QuotaUsageSource.valueOf(prefs[KEY_QUOTA_SOURCE] ?: QuotaUsageSource.MANUAL.name)
-            }.getOrDefault(QuotaUsageSource.MANUAL)
+            }.getOrDefault(QuotaUsageSource.MANUAL),
+            ispProvider = prefs[KEY_QUOTA_ISP_PROVIDER] ?: "",
+            ispPlanName = prefs[KEY_QUOTA_ISP_PLAN_NAME] ?: "",
+            ispMaskedNumber = prefs[KEY_QUOTA_ISP_MASKED_NUM] ?: "",
+            ispBalanceEgp = prefs[KEY_QUOTA_ISP_BALANCE],
+            ispRenewalCostEgp = prefs[KEY_QUOTA_ISP_RENEWAL_COST],
+            ispPlanSpeedDownMbps = prefs[KEY_QUOTA_ISP_SPEED_DOWN],
+            ispBundles = savedBundles,
+            ispConnected = (prefs[KEY_QUOTA_ISP_CONNECTED] ?: false) && hasEncryptedWeSession,
+            ispLastSyncedMillis = prefs[KEY_QUOTA_ISP_LAST_SYNCED] ?: 0L,
+            ispSessionValid = (prefs[KEY_QUOTA_ISP_SESSION_VALID] ?: false) && hasEncryptedWeSession
         )
         val (rolledQuota, didResetOnLaunch) = quotaTracker.rollOverCycleIfDue(loadedQuota)
         _quota.value = rolledQuota
@@ -2757,7 +2802,12 @@ class RouterControlRepository(
         }
         val stats = runCatching { driver.getBandwidthStats(creds) }.getOrNull()
         val updated = if (stats != null && (stats.wanRxBytesTotal > 0L || stats.wanTxBytesTotal > 0L)) {
-            quotaTracker.applyRouterWanReading(_quota.value, stats.wanRxBytesTotal, stats.wanTxBytesTotal)
+            quotaTracker.applyRouterWanReading(
+                current = _quota.value,
+                rxBytes = stats.wanRxBytesTotal,
+                txBytes = stats.wanTxBytesTotal,
+                forceRouterOverride = true
+            )
         } else {
             val (rolled, _) = quotaTracker.rollOverCycleIfDue(_quota.value)
             rolled
@@ -2780,6 +2830,399 @@ class RouterControlRepository(
         return updated
     }
 
+    suspend fun getSavedWeLandline(): String = loadWeSession()?.landline.orEmpty()
+
+    suspend fun hasSavedWePassword(): Boolean {
+        val s = loadWeSession() ?: return false
+        return s.rememberPassword && s.password.isNotBlank()
+    }
+
+    fun clearIspAuthState() {
+        pendingWeAuth = null
+        _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+    }
+
+    /**
+     * Initiates WE (`my.te.eg`) sign-in.
+     * Returns immediately if WE does not require human CAPTCHA (`requireInteraction=false`),
+     * or populates [ispAuthState] with the CAPTCHA image for human verification in the UI.
+     */
+    suspend fun connectWeAccount(
+        landline: String,
+        password: String,
+        rememberPassword: Boolean
+    ): Boolean = ispSyncMutex.withLock {
+        val saved = loadWeSession()
+        val effectiveLandline = landline.trim().ifBlank { saved?.landline.orEmpty() }
+        val effectivePassword = password.ifBlank { if (saved?.rememberPassword == true) saved.password else "" }
+
+        _ispAuthState.value = IspAuthUiState(
+            provider = IspProviderType.WE_EGYPT,
+            isLoading = true,
+            pendingLandline = effectiveLandline
+        )
+
+        when (val res = weIspClient.beginLogin(effectiveLandline, effectivePassword, rememberPassword)) {
+            is WeLoginResult.CaptchaRequired -> {
+                pendingWeAuth = PendingWeAuth(
+                    landline = res.landline,
+                    password = effectivePassword,
+                    rememberPassword = rememberPassword,
+                    captchaToken = res.captchaToken,
+                    seedCookies = res.seedCookies
+                )
+                _ispAuthState.value = IspAuthUiState(
+                    provider = IspProviderType.WE_EGYPT,
+                    isLoading = false,
+                    captchaToken = res.captchaToken,
+                    captchaImageBase64 = res.captchaImageBase64,
+                    pendingLandline = res.landline
+                )
+                false
+            }
+            is WeLoginResult.Authenticated -> {
+                pendingWeAuth = null
+                applyWeAuthenticatedSnapshot(res.session, res.snapshot)
+                _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+                true
+            }
+            is WeLoginResult.Failure -> {
+                pendingWeAuth = null
+                _ispAuthState.value = IspAuthUiState(
+                    provider = IspProviderType.WE_EGYPT,
+                    isLoading = false,
+                    pendingLandline = effectiveLandline,
+                    errorKind = res.kind,
+                    errorMessageEn = res.messageEn,
+                    errorMessageAr = res.messageAr
+                )
+                false
+            }
+        }
+    }
+
+    /**
+     * Submits the user-entered CAPTCHA code to complete WE authentication and fetch live quota.
+     */
+    suspend fun submitWeCaptcha(captchaCode: String): Boolean = ispSyncMutex.withLock {
+        val pending = pendingWeAuth
+        if (pending == null) {
+            _ispAuthState.value = _ispAuthState.value.copy(
+                isLoading = false,
+                errorKind = IspErrorKind.CAPTCHA_WRONG,
+                errorMessageEn = "Verification session expired — please tap Connect again.",
+                errorMessageAr = "انتهت جلسة التحقق — اضغط اتصال مرة أخرى."
+            )
+            return@withLock false
+        }
+
+        _ispAuthState.value = _ispAuthState.value.copy(
+            isLoading = true,
+            errorKind = IspErrorKind.NONE,
+            errorMessageEn = null,
+            errorMessageAr = null
+        )
+
+        when (
+            val res = weIspClient.completeLoginWithCaptcha(
+                rawLandline = pending.landline,
+                password = pending.password,
+                rememberPassword = pending.rememberPassword,
+                captchaToken = pending.captchaToken,
+                captchaCode = captchaCode,
+                seedCookies = pending.seedCookies
+            )
+        ) {
+            is WeLoginResult.Authenticated -> {
+                pendingWeAuth = null
+                applyWeAuthenticatedSnapshot(res.session, res.snapshot)
+                _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+                true
+            }
+            is WeLoginResult.CaptchaRequired -> {
+                pendingWeAuth = pending.copy(captchaToken = res.captchaToken, seedCookies = res.seedCookies)
+                _ispAuthState.value = IspAuthUiState(
+                    provider = IspProviderType.WE_EGYPT,
+                    isLoading = false,
+                    captchaToken = res.captchaToken,
+                    captchaImageBase64 = res.captchaImageBase64,
+                    pendingLandline = res.landline
+                )
+                false
+            }
+            is WeLoginResult.Failure -> {
+                if (res.kind == IspErrorKind.CAPTCHA_WRONG) {
+                    // Fetch one fresh CAPTCHA image so the user can re-enter cleanly
+                    val fresh = weIspClient.beginLogin(pending.landline, pending.password, pending.rememberPassword)
+                    if (fresh is WeLoginResult.CaptchaRequired) {
+                        pendingWeAuth = pending.copy(captchaToken = fresh.captchaToken, seedCookies = fresh.seedCookies)
+                        _ispAuthState.value = IspAuthUiState(
+                            provider = IspProviderType.WE_EGYPT,
+                            isLoading = false,
+                            captchaToken = fresh.captchaToken,
+                            captchaImageBase64 = fresh.captchaImageBase64,
+                            pendingLandline = pending.landline,
+                            errorKind = res.kind,
+                            errorMessageEn = res.messageEn,
+                            errorMessageAr = res.messageAr
+                        )
+                        return@withLock false
+                    }
+                }
+                if (res.kind != IspErrorKind.CAPTCHA_WRONG) {
+                    pendingWeAuth = null
+                }
+                _ispAuthState.value = _ispAuthState.value.copy(
+                    isLoading = false,
+                    captchaToken = if (res.kind == IspErrorKind.CAPTCHA_WRONG) _ispAuthState.value.captchaToken else null,
+                    captchaImageBase64 = if (res.kind == IspErrorKind.CAPTCHA_WRONG) _ispAuthState.value.captchaImageBase64 else null,
+                    errorKind = res.kind,
+                    errorMessageEn = res.messageEn,
+                    errorMessageAr = res.messageAr
+                )
+                false
+            }
+        }
+    }
+
+    /**
+     * Requests a fresh CAPTCHA image for the active login attempt when the current one is hard to read.
+     */
+    suspend fun refreshWeCaptcha() = ispSyncMutex.withLock {
+        val pending = pendingWeAuth ?: return@withLock
+        _ispAuthState.value = _ispAuthState.value.copy(
+            isLoading = true,
+            errorKind = IspErrorKind.NONE,
+            errorMessageEn = null,
+            errorMessageAr = null
+        )
+        when (val res = weIspClient.beginLogin(pending.landline, pending.password, pending.rememberPassword)) {
+            is WeLoginResult.CaptchaRequired -> {
+                pendingWeAuth = pending.copy(captchaToken = res.captchaToken, seedCookies = res.seedCookies)
+                _ispAuthState.value = IspAuthUiState(
+                    provider = IspProviderType.WE_EGYPT,
+                    isLoading = false,
+                    captchaToken = res.captchaToken,
+                    captchaImageBase64 = res.captchaImageBase64,
+                    pendingLandline = res.landline
+                )
+            }
+            is WeLoginResult.Authenticated -> {
+                pendingWeAuth = null
+                applyWeAuthenticatedSnapshot(res.session, res.snapshot)
+                _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+            }
+            is WeLoginResult.Failure -> {
+                _ispAuthState.value = _ispAuthState.value.copy(
+                    isLoading = false,
+                    errorKind = res.kind,
+                    errorMessageEn = res.messageEn,
+                    errorMessageAr = res.messageAr
+                )
+            }
+        }
+    }
+
+    /**
+     * Refreshes Monthly Plan quota directly from the linked WE account.
+     * Reuses the encrypted session first; if expired and credentials are remembered, initiates a single
+     * login attempt (which either refreshes silently or surfaces the human CAPTCHA prompt — never loops).
+     */
+    suspend fun syncQuotaFromIsp(): Boolean = ispSyncMutex.withLock {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val session = loadWeSession()
+        if (session == null) {
+            _ispAuthState.value = IspAuthUiState(
+                provider = IspProviderType.WE_EGYPT,
+                requiresReauth = true,
+                errorKind = IspErrorKind.SESSION_EXPIRED,
+                errorMessageEn = "Connect your WE (my.te.eg) account to sync live quota.",
+                errorMessageAr = "اربط حساب WE (my.te.eg) لمزامنة الباقة الفعلية."
+            )
+            return@withLock false
+        }
+
+        _ispAuthState.value = _ispAuthState.value.copy(
+            isSyncing = true,
+            errorKind = IspErrorKind.NONE,
+            errorMessageEn = null,
+            errorMessageAr = null
+        )
+
+        when (val res = weIspClient.fetchQuotaWithSession(session)) {
+            is WeFetchResult.Success -> {
+                applyWeAuthenticatedSnapshot(res.updatedSession, res.snapshot)
+                _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+                true
+            }
+            is WeFetchResult.Failure -> {
+                if (res.kind == IspErrorKind.SESSION_EXPIRED) {
+                    val expiredState = _quota.value.copy(ispSessionValid = false)
+                    _quota.value = expiredState
+                    persistQuotaState(expiredState)
+
+                    if (session.rememberPassword && session.password.isNotBlank()) {
+                        // Single controlled re-auth attempt (never loops)
+                        when (val reauth = weIspClient.beginLogin(session.landline, session.password, true)) {
+                            is WeLoginResult.Authenticated -> {
+                                pendingWeAuth = null
+                                applyWeAuthenticatedSnapshot(reauth.session, reauth.snapshot)
+                                _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+                                return@withLock true
+                            }
+                            is WeLoginResult.CaptchaRequired -> {
+                                pendingWeAuth = PendingWeAuth(
+                                    landline = reauth.landline,
+                                    password = session.password,
+                                    rememberPassword = true,
+                                    captchaToken = reauth.captchaToken,
+                                    seedCookies = reauth.seedCookies
+                                )
+                                _ispAuthState.value = IspAuthUiState(
+                                    provider = IspProviderType.WE_EGYPT,
+                                    isSyncing = false,
+                                    captchaToken = reauth.captchaToken,
+                                    captchaImageBase64 = reauth.captchaImageBase64,
+                                    pendingLandline = reauth.landline,
+                                    requiresReauth = true
+                                )
+                                postBanner(
+                                    if (isAr) "انتهت جلسة WE — أدخل رمز التحقق لتحديث الباقة"
+                                    else "WE session expired — enter the verification code to refresh"
+                                )
+                                return@withLock false
+                            }
+                            is WeLoginResult.Failure -> {
+                                _ispAuthState.value = IspAuthUiState(
+                                    provider = IspProviderType.WE_EGYPT,
+                                    isSyncing = false,
+                                    pendingLandline = session.landline,
+                                    requiresReauth = true,
+                                    errorKind = reauth.kind,
+                                    errorMessageEn = reauth.messageEn,
+                                    errorMessageAr = reauth.messageAr
+                                )
+                                postBanner(if (isAr) reauth.messageAr else reauth.messageEn)
+                                return@withLock false
+                            }
+                        }
+                    }
+
+                    _ispAuthState.value = IspAuthUiState(
+                        provider = IspProviderType.WE_EGYPT,
+                        isSyncing = false,
+                        pendingLandline = session.landline,
+                        requiresReauth = true,
+                        errorKind = IspErrorKind.SESSION_EXPIRED,
+                        errorMessageEn = res.messageEn,
+                        errorMessageAr = res.messageAr
+                    )
+                    postBanner(if (isAr) res.messageAr else res.messageEn)
+                } else {
+                    _ispAuthState.value = _ispAuthState.value.copy(
+                        isSyncing = false,
+                        errorKind = res.kind,
+                        errorMessageEn = res.messageEn,
+                        errorMessageAr = res.messageAr
+                    )
+                    postBanner(if (isAr) res.messageAr else res.messageEn)
+                }
+                false
+            }
+        }
+    }
+
+    suspend fun disconnectIspAccount() = ispSyncMutex.withLock {
+        pendingWeAuth = null
+        context.appPrefs.edit {
+            it.remove(KEY_WE_ENC_SESSION)
+            it.remove(KEY_QUOTA_ISP_PROVIDER)
+            it.remove(KEY_QUOTA_ISP_PLAN_NAME)
+            it.remove(KEY_QUOTA_ISP_MASKED_NUM)
+            it.remove(KEY_QUOTA_ISP_BALANCE)
+            it.remove(KEY_QUOTA_ISP_RENEWAL_COST)
+            it.remove(KEY_QUOTA_ISP_SPEED_DOWN)
+            it.remove(KEY_QUOTA_ISP_BUNDLES_JSON)
+            it.remove(KEY_QUOTA_ISP_CONNECTED)
+            it.remove(KEY_QUOTA_ISP_LAST_SYNCED)
+            it.remove(KEY_QUOTA_ISP_SESSION_VALID)
+        }
+        val updated = _quota.value.copy(
+            usageSource = if (_quota.value.consumedGb > 0.0) QuotaUsageSource.ROUTER_PLUS_BASELINE else QuotaUsageSource.MANUAL,
+            ispProvider = "",
+            ispPlanName = "",
+            ispMaskedNumber = "",
+            ispBalanceEgp = null,
+            ispRenewalCostEgp = null,
+            ispPlanSpeedDownMbps = null,
+            ispBundles = emptyList(),
+            ispConnected = false,
+            ispLastSyncedMillis = 0L,
+            ispSessionValid = false
+        )
+        _quota.value = updated
+        persistQuotaState(updated)
+        _ispAuthState.value = IspAuthUiState(provider = IspProviderType.WE_EGYPT)
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        postBanner(
+            if (isAr) "تم فصل حساب WE ومسح الجلسة المشفّرة محلياً"
+            else "WE account disconnected and local encrypted session cleared"
+        )
+    }
+
+    private suspend fun applyWeAuthenticatedSnapshot(session: WeIspSession, snapshot: IspQuotaSnapshot) {
+        saveWeSession(session)
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val prevPct = _quota.value.usagePercent
+        val updated = quotaTracker.applyIspAccountReading(
+            current = _quota.value,
+            snapshot = snapshot,
+            isArabic = isAr
+        )
+        _quota.value = updated
+        persistQuotaState(updated)
+
+        quotaTracker.checkThresholdAlert(prevPct, updated)?.let { pct ->
+            notifications.notifySystemInfo(
+                8000 + pct,
+                if (isAr) "تنبيه استهلاك الباقة ($pct%)" else "Monthly Quota Alert ($pct%)",
+                "${"%.1f".format(Locale.US, updated.consumedGb)} / ${"%.0f".format(Locale.US, updated.monthlyCapGb)} GB"
+            )
+        }
+
+        val remText = String.format(Locale.US, "%.1f", updated.remainingGb)
+        val totalText = String.format(Locale.US, "%.0f", updated.monthlyCapGb)
+        val planLabel = updated.ispPlanName.ifBlank { "WE" }
+        logEvent(
+            category = "QUOTA",
+            titleEn = "WE Account Synced",
+            titleAr = "تمت مزامنة حساب WE",
+            detailEn = "$planLabel • $remText GB left of $totalText GB (${updated.daysUntilRenewal}d left)",
+            detailAr = "$planLabel • متبقي $remText GB من $totalText GB (التجديد بعد ${updated.daysUntilRenewal} يوم)",
+            severity = if (updated.usagePercent >= 0.85f) AuditSeverity.WARNING else AuditSeverity.INFO
+        )
+        postBanner(
+            if (isAr) "تم تحديث باقة WE: متبقي $remText GB من $totalText GB ($planLabel)"
+            else "Synced WE plan: $remText GB left of $totalText GB ($planLabel)"
+        )
+    }
+
+    private suspend fun saveWeSession(session: WeIspSession) {
+        val raw = ispJson.encodeToString(session)
+        val enc = crypto.encrypt(raw)
+        if (enc.isNotBlank()) {
+            context.appPrefs.edit { it[KEY_WE_ENC_SESSION] = enc }
+        }
+    }
+
+    private suspend fun loadWeSession(): WeIspSession? {
+        val enc = context.appPrefs.data.first()[KEY_WE_ENC_SESSION].orEmpty()
+        if (enc.isBlank()) return null
+        val plain = crypto.decrypt(enc)
+        if (plain.isBlank()) return null
+        return runCatching { ispJson.decodeFromString<WeIspSession>(plain) }.getOrNull()
+    }
+
     suspend fun resetQuotaNow() {
         val bounds = quotaTracker.computeCycleBounds(_quota.value.renewalDayOfMonth)
         val updated = _quota.value.copy(
@@ -2798,6 +3241,7 @@ class RouterControlRepository(
     }
 
     private suspend fun persistQuotaState(q: QuotaState) {
+        val bundlesJson = runCatching { ispJson.encodeToString(q.ispBundles) }.getOrDefault("[]")
         context.appPrefs.edit {
             it[KEY_QUOTA_CAP] = q.monthlyCapGb
             it[KEY_QUOTA_CONSUMED_GB] = q.consumedGb
@@ -2809,6 +3253,16 @@ class RouterControlRepository(
             it[KEY_QUOTA_LAST_SYNCED] = q.lastSyncedMillis
             it[KEY_QUOTA_ARCHIVED_GB] = q.archivedLastCycleGb
             it[KEY_QUOTA_SOURCE] = q.usageSource.name
+            it[KEY_QUOTA_ISP_PROVIDER] = q.ispProvider
+            it[KEY_QUOTA_ISP_PLAN_NAME] = q.ispPlanName
+            it[KEY_QUOTA_ISP_MASKED_NUM] = q.ispMaskedNumber
+            if (q.ispBalanceEgp != null) it[KEY_QUOTA_ISP_BALANCE] = q.ispBalanceEgp else it.remove(KEY_QUOTA_ISP_BALANCE)
+            if (q.ispRenewalCostEgp != null) it[KEY_QUOTA_ISP_RENEWAL_COST] = q.ispRenewalCostEgp else it.remove(KEY_QUOTA_ISP_RENEWAL_COST)
+            if (q.ispPlanSpeedDownMbps != null) it[KEY_QUOTA_ISP_SPEED_DOWN] = q.ispPlanSpeedDownMbps else it.remove(KEY_QUOTA_ISP_SPEED_DOWN)
+            it[KEY_QUOTA_ISP_BUNDLES_JSON] = bundlesJson
+            it[KEY_QUOTA_ISP_CONNECTED] = q.ispConnected
+            it[KEY_QUOTA_ISP_LAST_SYNCED] = q.ispLastSyncedMillis
+            it[KEY_QUOTA_ISP_SESSION_VALID] = q.ispSessionValid
         }
     }
 
@@ -3921,6 +4375,17 @@ class RouterControlRepository(
         private val KEY_QUOTA_LAST_SYNCED = longPreferencesKey("quota_last_synced_ms")
         private val KEY_QUOTA_ARCHIVED_GB = doublePreferencesKey("quota_archived_gb")
         private val KEY_QUOTA_SOURCE = stringPreferencesKey("quota_source")
+        private val KEY_WE_ENC_SESSION = stringPreferencesKey("we_isp_enc_session")
+        private val KEY_QUOTA_ISP_PROVIDER = stringPreferencesKey("quota_isp_provider")
+        private val KEY_QUOTA_ISP_PLAN_NAME = stringPreferencesKey("quota_isp_plan_name")
+        private val KEY_QUOTA_ISP_MASKED_NUM = stringPreferencesKey("quota_isp_masked_num")
+        private val KEY_QUOTA_ISP_BALANCE = doublePreferencesKey("quota_isp_balance_egp")
+        private val KEY_QUOTA_ISP_RENEWAL_COST = doublePreferencesKey("quota_isp_renewal_cost_egp")
+        private val KEY_QUOTA_ISP_SPEED_DOWN = doublePreferencesKey("quota_isp_speed_down_mbps")
+        private val KEY_QUOTA_ISP_BUNDLES_JSON = stringPreferencesKey("quota_isp_bundles_json")
+        private val KEY_QUOTA_ISP_CONNECTED = booleanPreferencesKey("quota_isp_connected")
+        private val KEY_QUOTA_ISP_LAST_SYNCED = longPreferencesKey("quota_isp_last_synced_ms")
+        private val KEY_QUOTA_ISP_SESSION_VALID = booleanPreferencesKey("quota_isp_session_valid")
         private val KEY_GUEST_ENABLED = booleanPreferencesKey("guest_enabled")
         private val KEY_GUEST_SSID = stringPreferencesKey("guest_ssid")
         private val KEY_GUEST_PASS = stringPreferencesKey("guest_pass")

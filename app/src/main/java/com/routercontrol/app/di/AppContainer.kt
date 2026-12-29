@@ -11,6 +11,7 @@ import com.routercontrol.app.core.remote.LocalRemoteAutoSwitcher
 import com.routercontrol.app.core.security.KeystoreCryptoManager
 import com.routercontrol.app.core.updater.GitHubReleaseUpdater
 import com.routercontrol.app.data.drivers.RouterDriverRegistry
+import com.routercontrol.app.data.isp.WeIspQuotaClient
 import com.routercontrol.app.data.local.RouterControlDatabase
 import com.routercontrol.app.data.repository.RouterControlRepository
 import com.routercontrol.app.domain.audit.RouterAuditorEngine
@@ -29,6 +30,7 @@ class AppContainer(context: Context) {
     private val lanScanner = OfflineLanScanner()
     private val driverRegistry = RouterDriverRegistry(lanScanner)
     private val remoteSwitcher = LocalRemoteAutoSwitcher()
+    private val weIspClient = WeIspQuotaClient()
     val notifications = NotificationHelper(appContext)
 
     val repository = RouterControlRepository(
@@ -47,6 +49,7 @@ class AppContainer(context: Context) {
         toolkit = NetworkToolkitEngine(lanScanner),
         anomalyDetector = AnomalyDetector(),
         backupManager = EncryptedBackupManager(),
-        updater = GitHubReleaseUpdater(appContext)
+        updater = GitHubReleaseUpdater(appContext),
+        weIspClient = weIspClient
     )
 }

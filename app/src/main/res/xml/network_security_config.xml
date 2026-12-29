@@ -6,9 +6,10 @@
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <!-- Strictly enforce HTTPS for GitHub API & Releases -->
+    <!-- Strictly enforce HTTPS for GitHub API & Releases and WE (Telecom Egypt) ISP APIs -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">github.com</domain>
         <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">te.eg</domain>
     </domain-config>
 </network-security-config>

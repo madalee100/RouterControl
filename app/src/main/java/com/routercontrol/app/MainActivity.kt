@@ -267,6 +267,13 @@ private fun RouterControlRootScaffold(
     val guestWifi by repo.guestWifi.collectAsState()
     val isTogglingGuestWifi by repo.isTogglingGuestWifi.collectAsState()
     val quota by repo.quota.collectAsState()
+    val ispAuthState by repo.ispAuthState.collectAsState()
+    var savedWeLandline by remember { mutableStateOf("") }
+    var hasSavedWePassword by remember { mutableStateOf(false) }
+    LaunchedEffect(quota.ispConnected, quota.ispLastSyncedMillis) {
+        savedWeLandline = repo.getSavedWeLandline()
+        hasSavedWePassword = repo.hasSavedWePassword()
+    }
     val adultShield by repo.adultShield.collectAsState()
     val profile by repo.activeProfile.collectAsState()
     val schedules by repo.schedules.collectAsState(initial = emptyList())
@@ -641,12 +648,33 @@ private fun RouterControlRootScaffold(
                                 quota = quota,
                                 status = status,
                                 availableUpdate = visibleUpdate,
+                                ispAuthState = ispAuthState,
+                                savedWeLandline = savedWeLandline,
+                                hasSavedWePassword = hasSavedWePassword,
                                 onSaveQuota = { cap, day, used ->
                                     scope.launch { repo.updateQuotaSettings(cap, day, used) }
                                 },
                                 onSyncQuotaFromRouter = {
                                     scope.launch(Dispatchers.IO) { repo.syncQuotaFromRouter() }
                                 },
+                                onSyncQuotaFromIsp = {
+                                    scope.launch(Dispatchers.IO) { repo.syncQuotaFromIsp() }
+                                },
+                                onConnectWeAccount = { landline, pass, rememberPass ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.connectWeAccount(landline, pass, rememberPass)
+                                    }
+                                },
+                                onSubmitWeCaptcha = { code ->
+                                    scope.launch(Dispatchers.IO) { repo.submitWeCaptcha(code) }
+                                },
+                                onRefreshWeCaptcha = {
+                                    scope.launch(Dispatchers.IO) { repo.refreshWeCaptcha() }
+                                },
+                                onDisconnectIsp = {
+                                    scope.launch(Dispatchers.IO) { repo.disconnectIspAccount() }
+                                },
+                                onClearIspAuthState = { repo.clearIspAuthState() },
                                 onResetQuota = {
                                     scope.launch { repo.resetQuotaNow() }
                                 },

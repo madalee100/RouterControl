@@ -85,6 +85,7 @@ import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
+import com.routercontrol.app.domain.model.QuotaUsageSource
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
@@ -640,21 +641,31 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         CalmIconBox(
                             icon = Lucide.ChartPie,
-                            tone = if (quota.usagePercent >= 0.85f) p.orange else p.green,
+                            tone = when {
+                                quota.usagePercent >= 0.85f -> p.orange
+                                quota.usageSource == QuotaUsageSource.ISP_ACCOUNT -> p.purple
+                                else -> p.green
+                            },
                             size = 36.dp,
                             corner = 12.dp,
                             iconSize = 19.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.more_plan_title),
+                                text = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
+                                    quota.ispPlanName
+                                } else {
+                                    stringResource(R.string.more_plan_title)
+                                },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = p.text
+                                color = p.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = stringResource(
@@ -663,7 +674,9 @@ fun DashboardScreen(
                                     quota.daysUntilRenewal
                                 ),
                                 fontSize = 11.sp,
-                                color = p.muted
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

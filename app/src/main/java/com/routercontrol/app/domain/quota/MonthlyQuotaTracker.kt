@@ -3,6 +3,7 @@
  */
 package com.routercontrol.app.domain.quota
 
+import com.routercontrol.app.domain.model.IspQuotaSnapshot
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
 import java.util.Calendar
@@ -10,8 +11,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * Offline Monthly Broadband Quota, Cycle Rollover & Burn-Rate Forecaster.
- * Supports capped home plans (e.g. 140 / 200 / 250 / 400 / 600 GB),
+ * Offline Monthly Broadband Quota, ISP Account Sync, Cycle Rollover & Burn-Rate Forecaster.
+ * Supports direct ISP account synchronization (e.g., WE / Telecom Egypt multi-bundle totals),
+ * capped home plans (e.g. 140 / 200 / 250 / 400 / 600 GB),
  * router WAN byte delta accumulation (surviving router reboots),
  * manual baseline calibration, and automatic reset on the renewal day of each month.
  */
@@ -106,16 +108,107 @@ class MonthlyQuotaTracker {
     }
 
     /**
+     * Applies an authoritative reading fetched directly from the user's ISP account
+     * (e.g. WE / Telecom Egypt `getSubscribedOfferings` + `queryFreeUnit` + `queryBalance`).
+     */
+    fun applyIspAccountReading(
+        current: QuotaState,
+        snapshot: IspQuotaSnapshot,
+        isArabic: Boolean = false,
+        nowMillis: Long = snapshot.syncedAtMillis
+    ): QuotaState {
+        val totalGb = snapshot.totalGb.coerceAtLeast(1.0)
+        val usedGb = snapshot.usedGb.coerceAtLeast(0.0)
+
+        val derivedRenewalDay = if (snapshot.expiresMillis > 0L) {
+            Calendar.getInstance().apply { timeInMillis = snapshot.expiresMillis }
+                .get(Calendar.DAY_OF_MONTH)
+                .coerceIn(1, 31)
+        } else {
+            current.renewalDayOfMonth.coerceIn(1, 31)
+        }
+
+        val fallbackBounds = computeCycleBounds(derivedRenewalDay, nowMillis)
+        val nextRenewalMillis = if (snapshot.expiresMillis > 0L) {
+            snapshot.expiresMillis
+        } else {
+            fallbackBounds.nextRenewalMillis
+        }
+        val cycleStartMillis = if (snapshot.effectiveMillis in 1L until nextRenewalMillis) {
+            snapshot.effectiveMillis
+        } else {
+            fallbackBounds.cycleStartMillis
+        }
+        val daysLeft = when {
+            snapshot.expiresMillis > nowMillis -> {
+                ((snapshot.expiresMillis - nowMillis) + 86_399_999L)
+                    .let { TimeUnit.MILLISECONDS.toDays(it).toInt() }
+                    .coerceIn(0, 60)
+            }
+            snapshot.expiresMillis > 0L -> 0
+            snapshot.remainingDaysHint != null -> snapshot.remainingDaysHint.coerceIn(0, 60)
+            else -> fallbackBounds.daysUntilRenewal
+        }
+        val daysElapsed = (TimeUnit.MILLISECONDS.toDays((nowMillis - cycleStartMillis).coerceAtLeast(0L)) + 1)
+            .toInt()
+            .coerceIn(1, 31)
+
+        // Archive previous cycle if the ISP renewal date rolled forward past the previous cycle end
+        val rolledOverFromIsp = current.nextRenewalMillis > 0L &&
+            nextRenewalMillis > current.nextRenewalMillis + TimeUnit.DAYS.toMillis(7) &&
+            current.consumedGb > usedGb
+        val archivedGb = if (rolledOverFromIsp) current.consumedGb else current.archivedLastCycleGb
+
+        val updated = current.copy(
+            monthlyCapGb = totalGb,
+            consumedGb = usedGb,
+            renewalDayOfMonth = derivedRenewalDay,
+            cycleStartMillis = cycleStartMillis,
+            nextRenewalMillis = nextRenewalMillis,
+            daysUntilRenewal = daysLeft,
+            usageSource = QuotaUsageSource.ISP_ACCOUNT,
+            lastSyncedMillis = nowMillis,
+            archivedLastCycleGb = archivedGb,
+            ispProvider = snapshot.provider.name,
+            ispPlanName = snapshot.displayPlanName(isArabic),
+            ispMaskedNumber = snapshot.maskedNumber,
+            ispBalanceEgp = snapshot.balanceEgp,
+            ispRenewalCostEgp = snapshot.renewalCostEgp,
+            ispPlanSpeedDownMbps = snapshot.planDownMbps,
+            ispBundles = snapshot.bundles,
+            ispConnected = true,
+            ispLastSyncedMillis = nowMillis,
+            ispSessionValid = true
+        )
+        return recomputeForecast(updated, daysElapsed)
+    }
+
+    /**
      * Applies a fresh WAN byte counter sample (`rxBytes + txBytes`) read directly from the router.
      * Handles counter wrap or router reboot cleanly: if the new reading is lower than the last
      * saved snapshot, treats the new reading itself as fresh usage accrued since reboot.
+     *
+     * When [current] is backed by an active [QuotaUsageSource.ISP_ACCOUNT] and [forceRouterOverride]
+     * is `false`, passive background router polling only updates the WAN watermark without
+     * overwriting the authoritative ISP reading.
      */
     fun applyRouterWanReading(
         current: QuotaState,
         rxBytes: Long,
         txBytes: Long,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        forceRouterOverride: Boolean = false
     ): QuotaState {
+        if (!forceRouterOverride && current.usageSource == QuotaUsageSource.ISP_ACCOUNT && current.ispConnected) {
+            val safeRx = rxBytes.coerceAtLeast(0L)
+            val safeTx = txBytes.coerceAtLeast(0L)
+            return if (safeRx > 0L || safeTx > 0L) {
+                current.copy(lastRouterRxBytes = safeRx, lastRouterTxBytes = safeTx)
+            } else {
+                current
+            }
+        }
+
         val (rolled, _) = rollOverCycleIfDue(current, nowMillis)
         val totalNow = rxBytes.coerceAtLeast(0L) + txBytes.coerceAtLeast(0L)
         if (totalNow <= 0L) {

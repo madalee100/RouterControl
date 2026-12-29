@@ -7,6 +7,21 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-29 — Live WE (Telecom Egypt) ISP Account Monthly Quota Sync
+
+### Added
+- **Direct WE (`my.te.eg`) ISP Account Quota Sync (`WeIspQuotaClient`, `MonthlyQuotaTracker`, `RouterControlRepository`):**
+  - Connects directly over strict HTTPS (`te.eg` added to `network_security_config.xml`) to WE's E-Channel self-care endpoints (`captcha.te.eg` + `api-my.te.eg`) with **zero cloud relays or third-party servers**.
+  - **Human-Entered CAPTCHA Verification (`WeIspAccountSheet`):** Displays WE's CAPTCHA image natively inside a Calm UI bottom sheet whenever `requireInteraction=true` (with 1-tap **New Image** refresh and zero automated CAPTCHA bypass).
+  - **Accurate Multi-Bundle Quota & Renewal Tracking:** Parses WE's 2026 `freeUnitBeanDetailList` (and legacy flat schema) to aggregate your primary plan plus active extra add-on quota bundles (converting GB/MB/KB/Bytes/TB and ignoring non-data units), along with your exact plan name, renewal date, remaining days, safe daily budget (`GB/day`), and optional account balance (`EGP`).
+  - **Hardware-Backed Encrypted Session Storage & Lockout Protection:** Encrypts `WeIspSession` tokens, cookies, and optional remembered credentials locally via **Android Keystore (`AES-256-GCM`)**, reuses active sessions on **Sync WE**, protects against WE's ~1-hour failed-login lockout (no blind background retry loops), and guards live `ISP_ACCOUNT` readings from being overwritten by passive background router WAN polling.
+- **Upgraded Monthly Plan UI & Bilingual EN/AR Localization (`MoreScreen`, `DashboardScreen`, `WeIspAccountSheet`, `strings.xml`):**
+  - Shows your live WE plan name, masked landline (`02****6789`), linked/re-login status pill, balance pill (`EGP`), safe daily budget, and multi-bundle breakdown card alongside 1-tap **Sync WE** and **Sync Router** fallback buttons.
+  - Supports Egyptian landline normalization (including Arabic-Indic digits `٠١٢٣٤٥٦٧٨٩`, `+20`/`0020` prefixes, and 9–10 digit governorate codes) and clean 1-tap **Disconnect WE Account** that wipes the local encrypted session.
+- **Unit Tests & Documentation (`WeIspQuotaClientTest`, `docs/wiki/Monthly-Plan-and-ISP-Sync.md`):**
+  - Added comprehensive unit tests covering landline normalization/masking, WE 2026 offerings & multi-bundle `queryFreeUnit` parsing, balance/error-code classification, and ISP-protected `MonthlyQuotaTracker` behavior.
+  - Added a dedicated Wiki guide covering setup, human CAPTCHA flow, privacy guarantees, and router WAN fallback.
+
 ## [1.9.0] - 2026-12-29 — Access Point Rename & Custom Icons, Zero-Neighbor AP Sync & Device Cache Overhaul
 
 ### Added

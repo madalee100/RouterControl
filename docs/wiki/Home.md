@@ -7,7 +7,7 @@
 **Router Control** is an open-source (GNU GPLv3), **100% offline-first** native Android application for managing home routers, secondary Access Points, connected devices, network modes, and family safety without cloud tracking.
 
 <!-- AUTO-SYNC:START -->
-> **Latest Release:** `v1.9.0` (Version Code `41` • `2026-12-29 — Access Point Rename & Custom Icons, Zero-Neighbor AP Sync & Device Cache Overhaul`) • **Android:** `8.0+ (API 26–35)` • **Built-in Drivers:** `6`
+> **Latest Release:** `v1.9.1` (Version Code `42` • `2026-12-29 — Live WE (Telecom Egypt) ISP Account Monthly Quota Sync`) • **Android:** `8.0+ (API 26–35)` • **Built-in Drivers:** `6`
 > **Direct APK Download:** [RouterControl-latest.apk](https://github.com/madalee100/RouterControl/releases/latest/download/RouterControl-latest.apk)
 <!-- AUTO-SYNC:END -->
 
@@ -21,6 +21,7 @@
 | **[Supported Routers](Supported-Routers)** | WE Huawei, WE ZTE, TP-Link/Mercusys, OpenWrt, MikroTik, Universal Offline Mode & Demo Mode |
 | **[Access Points & Placement Radar](Access-Points-and-Placement-Radar)** | Multi-AP auto-discovery, separate encrypted AP login, and Sweet-Spot dBm Placement Radar |
 | **[Smart Modes & Family Shield](Smart-Modes-and-Family-Shield)** | Game, Streaming, Downloading & Browsing modes, 1-Tap Adult Content Blocker, and Timed Guest Wi-Fi |
+| **[Monthly Plan & Live ISP Sync](Monthly-Plan-and-ISP-Sync)** | Direct WE (`my.te.eg`) live quota sync, human CAPTCHA verification, multi-bundle totals, balance & router WAN fallback |
 | **[Alexa, Google Home & Remote Access](Alexa-Google-Home-and-Remote-Access)** | 100% offline Alexa Local Bridge, Google Assistant App Actions, and Opt-In Remote Control from work |
 | **[FAQ & Privacy](FAQ-and-Privacy)** | Offline-first security architecture, Android Keystore AES-256-GCM encryption, and GPLv3 licensing |
 | **[Changelog](Changelog)** | Auto-synced version history and release notes |

@@ -34,8 +34,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +64,7 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.CloudDownload
+import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
@@ -72,6 +75,7 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Wrench
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
+import com.routercontrol.app.domain.model.IspAuthUiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
@@ -96,8 +100,17 @@ fun MoreScreen(
     quota: QuotaState,
     status: NetworkStatusSummary,
     availableUpdate: GitHubReleaseInfo?,
+    ispAuthState: IspAuthUiState = IspAuthUiState(),
+    savedWeLandline: String = "",
+    hasSavedWePassword: Boolean = false,
     onSaveQuota: (Double, Int, Double?) -> Unit = { _, _, _ -> },
     onSyncQuotaFromRouter: () -> Unit = {},
+    onSyncQuotaFromIsp: () -> Unit = {},
+    onConnectWeAccount: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onSubmitWeCaptcha: (String) -> Unit = {},
+    onRefreshWeCaptcha: () -> Unit = {},
+    onDisconnectIsp: () -> Unit = {},
+    onClearIspAuthState: () -> Unit = {},
     onResetQuota: () -> Unit = {},
     onOpenSchedules: () -> Unit,
     onOpenSmartHome: () -> Unit,
@@ -109,15 +122,35 @@ fun MoreScreen(
 ) {
     val p = calm()
     var showQuotaSheet by remember { mutableStateOf(false) }
+    var showWeSheet by remember { mutableStateOf(false) }
+    var lastSyncedSeenInSheet by remember { mutableLongStateOf(quota.ispLastSyncedMillis) }
+
+    // Auto-open the WE Account sheet whenever a sync requires human CAPTCHA or re-login
+    LaunchedEffect(ispAuthState.awaitingCaptcha, ispAuthState.requiresReauth) {
+        if (ispAuthState.awaitingCaptcha || ispAuthState.requiresReauth) {
+            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+            showWeSheet = true
+        }
+    }
+
+    // Auto-dismiss the WE Account sheet right after a fresh successful ISP sync
+    LaunchedEffect(quota.ispLastSyncedMillis, showWeSheet) {
+        if (showWeSheet && quota.ispLastSyncedMillis > lastSyncedSeenInSheet) {
+            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+            showWeSheet = false
+        }
+    }
 
     val consumedText = String.format(Locale.US, "%.1f", quota.consumedGb)
     val capText = String.format(Locale.US, "%.0f", quota.monthlyCapGb)
     val leftGb = (quota.monthlyCapGb - quota.consumedGb).coerceAtLeast(0.0)
     val leftText = String.format(Locale.US, "%.1f", leftGb)
     val dailyAvgText = String.format(Locale.US, "%.1f", quota.dailyAverageGb)
+    val safeBudgetText = String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)
     val isOffline = status.connectionMode == "OFFLINE"
 
     val sourceLabelRes = when (quota.usageSource) {
+        QuotaUsageSource.ISP_ACCOUNT -> R.string.quota_source_isp
         QuotaUsageSource.ROUTER_WAN -> R.string.quota_source_router
         QuotaUsageSource.ROUTER_PLUS_BASELINE -> R.string.quota_source_hybrid
         QuotaUsageSource.MANUAL -> R.string.quota_source_manual
@@ -129,6 +162,16 @@ fun MoreScreen(
     } else {
         stringResource(R.string.quota_day_badge, quota.renewalDayOfMonth)
     }
+    val cardTitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
+        quota.ispPlanName
+    } else {
+        stringResource(R.string.more_plan_title)
+    }
+    val sourceSubtitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispMaskedNumber.isNotBlank()) {
+        "${stringResource(sourceLabelRes)} • ${quota.ispMaskedNumber}"
+    } else {
+        stringResource(sourceLabelRes)
+    }
 
     Column(
         modifier = Modifier
@@ -137,7 +180,7 @@ fun MoreScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        // 1. Interactive Monthly Plan card (single clear edit trigger + sync button)
+        // 1. Interactive Monthly Plan card (WE ISP live sync + Router WAN fallback + Manual edit)
         CalmStaggeredEntrance(index = 0) {
             CalmCard(
                 onClick = { showQuotaSheet = true },
@@ -151,23 +194,31 @@ fun MoreScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         CalmIconBox(
                             icon = Lucide.ChartPie,
-                            tone = if (quota.usagePercent >= 0.85f) p.orange else p.green,
+                            tone = when {
+                                quota.usagePercent >= 0.85f -> p.orange
+                                quota.usageSource == QuotaUsageSource.ISP_ACCOUNT -> p.purple
+                                else -> p.green
+                            },
                             size = 38.dp,
                             corner = 12.dp,
                             iconSize = 19.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.more_plan_title),
+                                text = cardTitle,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = p.text
+                                color = p.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = stringResource(sourceLabelRes),
+                                text = sourceSubtitle,
                                 fontSize = 11.sp,
-                                color = p.muted
+                                color = p.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -188,6 +239,40 @@ fun MoreScreen(
                         )
                     }
                 }
+
+                // Live WE status pills (linked / balance / session expired)
+                if (quota.ispConnected) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmPill(
+                            text = stringResource(
+                                if (quota.ispSessionValid) R.string.quota_we_connected_pill
+                                else R.string.quota_we_session_expired_pill
+                            ),
+                            tone = if (quota.ispSessionValid) p.purple else p.orange,
+                            modifier = Modifier.clickable {
+                                lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                                showWeSheet = true
+                            }
+                        )
+                        quota.ispBalanceEgp?.let { bal ->
+                            CalmPill(
+                                text = stringResource(
+                                    R.string.quota_we_balance_pill,
+                                    String.format(Locale.US, "%.2f", bal)
+                                ),
+                                tone = p.blue
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
                 CalmProgressBar(progress = quota.usagePercent)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -211,15 +296,51 @@ fun MoreScreen(
                     )
                 }
                 Text(
-                    text = stringResource(
-                        R.string.more_quota_daily_avg,
-                        dailyAvgText,
-                        quota.renewalDayOfMonth
-                    ),
+                    text = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT) {
+                        stringResource(R.string.quota_we_daily_budget, safeBudgetText, dailyAvgText)
+                    } else {
+                        stringResource(R.string.more_quota_daily_avg, dailyAvgText, quota.renewalDayOfMonth)
+                    },
                     fontSize = 11.sp,
                     color = p.faint,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+
+                // Multi-bundle breakdown when WE returns extra add-on quota alongside the main plan
+                if (quota.ispBundles.size > 1) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.cardSoft)
+                            .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.quota_we_bundles_title),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.muted
+                        )
+                        quota.ispBundles.forEach { b ->
+                            Text(
+                                text = stringResource(
+                                    R.string.quota_we_bundle_line,
+                                    b.name,
+                                    String.format(Locale.US, "%.1f", b.remainingGb),
+                                    String.format(Locale.US, "%.0f", b.totalGb)
+                                ),
+                                fontSize = 11.sp,
+                                color = p.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 if (quota.archivedLastCycleGb > 0.0) {
                     Text(
                         text = stringResource(
@@ -232,13 +353,48 @@ fun MoreScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                CalmSoftButton(
-                    text = stringResource(R.string.quota_sync_now),
-                    tone = p.green,
-                    icon = Lucide.RefreshCw,
-                    onClick = onSyncQuotaFromRouter,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (quota.ispConnected) {
+                        CalmSoftButton(
+                            text = stringResource(
+                                if (ispAuthState.isSyncing) R.string.quota_syncing_we else R.string.quota_sync_we
+                            ),
+                            tone = p.purple,
+                            icon = Lucide.RefreshCw,
+                            enabled = !ispAuthState.isSyncing,
+                            onClick = onSyncQuotaFromIsp,
+                            modifier = Modifier.weight(1.25f)
+                        )
+                        CalmSoftButton(
+                            text = stringResource(R.string.quota_sync_now),
+                            tone = p.green,
+                            icon = Lucide.Router,
+                            onClick = onSyncQuotaFromRouter,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        CalmSoftButton(
+                            text = stringResource(R.string.quota_connect_we),
+                            tone = p.purple,
+                            icon = Lucide.Globe,
+                            onClick = {
+                                lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                                showWeSheet = true
+                            },
+                            modifier = Modifier.weight(1.25f)
+                        )
+                        CalmSoftButton(
+                            text = stringResource(R.string.quota_sync_now),
+                            tone = p.green,
+                            icon = Lucide.RefreshCw,
+                            onClick = onSyncQuotaFromRouter,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -390,6 +546,21 @@ fun MoreScreen(
                     )
                 }
 
+                // Direct WE Account Sync Shortcut
+                CalmSoftButton(
+                    text = stringResource(
+                        if (quota.ispConnected) R.string.quota_we_sheet_title else R.string.quota_connect_we
+                    ),
+                    tone = p.purple,
+                    icon = Lucide.Globe,
+                    onClick = {
+                        showQuotaSheet = false
+                        lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                        showWeSheet = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 // Package Quota Presets
                 Text(
                     text = stringResource(R.string.quota_cap_label),
@@ -522,6 +693,23 @@ fun MoreScreen(
                 }
             }
         }
+    }
+
+    if (showWeSheet) {
+        WeIspAccountSheet(
+            quota = quota,
+            authState = ispAuthState,
+            initialLandline = savedWeLandline,
+            hasSavedPassword = hasSavedWePassword,
+            onConnect = onConnectWeAccount,
+            onSubmitCaptcha = onSubmitWeCaptcha,
+            onRefreshCaptcha = onRefreshWeCaptcha,
+            onDisconnect = onDisconnectIsp,
+            onDismiss = {
+                showWeSheet = false
+                onClearIspAuthState()
+            }
+        )
     }
 }
 

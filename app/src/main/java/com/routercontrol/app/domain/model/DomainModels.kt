@@ -50,9 +50,24 @@ enum class AuditFixType {
 }
 
 enum class QuotaUsageSource {
+    ISP_ACCOUNT,
     ROUTER_WAN,
     ROUTER_PLUS_BASELINE,
     MANUAL
+}
+
+enum class IspProviderType(val displayNameEn: String, val displayNameAr: String) {
+    WE_EGYPT("WE (Telecom Egypt)", "WE (المصرية للاتصالات)")
+}
+
+enum class IspErrorKind {
+    NONE,
+    BAD_CREDS,
+    CAPTCHA_WRONG,
+    BLOCKED,
+    SESSION_EXPIRED,
+    NETWORK,
+    ERROR
 }
 
 enum class PlacementVerdict {
@@ -335,6 +350,55 @@ data class GuestWifiState(
     }
 }
 
+@Serializable
+data class IspQuotaBundle(
+    val name: String,
+    val isMain: Boolean = true,
+    val totalGb: Double = 0.0,
+    val usedGb: Double = 0.0,
+    val remainingGb: Double = 0.0,
+    val expiresMillis: Long = 0L
+)
+
+data class IspQuotaSnapshot(
+    val provider: IspProviderType = IspProviderType.WE_EGYPT,
+    val maskedNumber: String = "",
+    val ownerName: String = "",
+    val planNameAr: String = "",
+    val planNameEn: String = "",
+    val totalGb: Double = 0.0,
+    val usedGb: Double = 0.0,
+    val remainingGb: Double = 0.0,
+    val balanceEgp: Double? = null,
+    val renewalCostEgp: Double? = null,
+    val planDownMbps: Double? = null,
+    val planUpMbps: Double? = null,
+    val effectiveMillis: Long = 0L,
+    val expiresMillis: Long = 0L,
+    val remainingDaysHint: Int? = null,
+    val bundles: List<IspQuotaBundle> = emptyList(),
+    val syncedAtMillis: Long = System.currentTimeMillis()
+) {
+    fun displayPlanName(isArabic: Boolean): String =
+        if (isArabic) planNameAr.ifBlank { planNameEn } else planNameEn.ifBlank { planNameAr }
+}
+
+data class IspAuthUiState(
+    val provider: IspProviderType = IspProviderType.WE_EGYPT,
+    val isLoading: Boolean = false,
+    val isSyncing: Boolean = false,
+    val captchaToken: String? = null,
+    val captchaImageBase64: String? = null,
+    val pendingLandline: String = "",
+    val requiresReauth: Boolean = false,
+    val errorKind: IspErrorKind = IspErrorKind.NONE,
+    val errorMessageEn: String? = null,
+    val errorMessageAr: String? = null
+) {
+    val awaitingCaptcha: Boolean
+        get() = !captchaToken.isNullOrBlank() && !captchaImageBase64.isNullOrBlank()
+}
+
 data class QuotaState(
     val monthlyCapGb: Double = 250.0,
     val consumedGb: Double = 0.0,
@@ -350,10 +414,26 @@ data class QuotaState(
     val lastRouterRxBytes: Long = 0L,
     val lastRouterTxBytes: Long = 0L,
     val lastSyncedMillis: Long = 0L,
-    val archivedLastCycleGb: Double = 0.0
+    val archivedLastCycleGb: Double = 0.0,
+    val ispProvider: String = "",
+    val ispPlanName: String = "",
+    val ispMaskedNumber: String = "",
+    val ispBalanceEgp: Double? = null,
+    val ispRenewalCostEgp: Double? = null,
+    val ispPlanSpeedDownMbps: Double? = null,
+    val ispBundles: List<IspQuotaBundle> = emptyList(),
+    val ispConnected: Boolean = false,
+    val ispLastSyncedMillis: Long = 0L,
+    val ispSessionValid: Boolean = false
 ) {
     val usagePercent: Float
         get() = if (monthlyCapGb <= 0.0) 0f else (consumedGb / monthlyCapGb).toFloat().coerceIn(0f, 1f)
+
+    val remainingGb: Double
+        get() = (monthlyCapGb - consumedGb).coerceAtLeast(0.0)
+
+    val dailySafeBudgetGb: Double
+        get() = if (daysUntilRenewal <= 0) remainingGb else (remainingGb / daysUntilRenewal.coerceAtLeast(1))
 }
 
 @Serializable
