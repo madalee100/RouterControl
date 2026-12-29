@@ -7,6 +7,13 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.6] - 2026-12-29 — Security Hardening: Strict TLS for Remote Hosts & Opt-In Password Manager Saving
+
+### Security
+- **Strict TLS outside the home network (`RouterHttpClientFactory`):** the router HTTP client no longer trusts every certificate. Self-signed certificates are accepted only for loopback / private-LAN / link-local peers (routers and APs); public and remote-access hosts (DDNS, workers.dev, ...) are validated against the system trust store, preventing man-in-the-middle capture of router credentials.
+- **`Save to system password manager` is now OFF by default** in Onboarding, Settings and Access Point login, so router passwords are never offered to Google Password Manager unless you opt in.
+- Dependency & network audit: no analytics, crash-reporting, advertising or tracking SDKs; the only automatic outbound request is the GitHub release check (app version header only).
+
 ## [2.0.5] - 2026-12-29 — Branded Notification Icon, Battery-First Background Policy & Full UI Alignment Pass
 
 ### Fixed

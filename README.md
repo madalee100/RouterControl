@@ -32,13 +32,12 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.5` (Build `48` • Released `2026-12-29 — Branded Notification Icon, Battery-First Background Policy & Full UI Alignment Pass`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.0.6` (Build `49` • Released `2026-12-29 — Security Hardening: Strict TLS for Remote Hosts & Opt-In Password Manager Saving`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.5`:**
-> - **Notifications show the app icon instead of a system triangle (`NotificationHelper`):** all notifications now use a dedicated monochrome brand small icon (`ic_stat_router_control`) with the brand accent color, and tapping any notification opens the app.
-> - **Alignment audit across the app:** equal-height tile rows and baseline-aligned values on Devices, Dashboard, Quota Hub (`WE Balance` / `Renewal` boxes), Access Points, Reboot, Protection, More, Audit & Tools and preference sheets; ellipsis and spacing for long labels in English and Arabic.
-> - **Quota daily burn chart mirrored in Arabic (RTL):** bars, values and day labels now line up.
-> - Schedule rows show localized type names instead of raw `WIFI_SLEEP`; duplicate IP suffixes removed from device pickers; Arabic detection now follows live language changes.
+> **What's New in `v2.0.6`:**
+> - **Strict TLS outside the home network (`RouterHttpClientFactory`):** the router HTTP client no longer trusts every certificate. Self-signed certificates are accepted only for loopback / private-LAN / link-local peers (routers and APs); public and remote-access hosts (DDNS, workers.dev, ...) are validated against the system trust store, preventing man-in-the-middle capture of router credentials.
+> - **`Save to system password manager` is now OFF by default** in Onboarding, Settings and Access Point login, so router passwords are never offered to Google Password Manager unless you opt in.
+> - Dependency & network audit: no analytics, crash-reporting, advertising or tracking SDKs; the only automatic outbound request is the GitHub release check (app version header only).
 <!-- AUTO-SYNC:END -->
 
 ---
