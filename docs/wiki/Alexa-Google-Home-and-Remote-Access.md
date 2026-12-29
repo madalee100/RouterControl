@@ -30,6 +30,15 @@ Router Control uses an **opt-in Cloud-to-Cloud Smart Home architecture** designe
    - Verify your old phone is selected as **Active Relay ✓** and tap **Ping Relay**.
 4. Link **Google Home** (`Works with Google`) and/or **Amazon Alexa** (`Smart Home Skill`) from the Smart Home screen.
 
+### Guest Wi-Fi Multi-Device Sync & Relay Hub Architecture (`v1.8.6`–`v1.8.8`)
+
+When **Google Home** toggles **Guest Wi-Fi**, the command executes on your dedicated **Home Relay Hub** (e.g., Redmi Note 7), which updates the router directly and caches `lastState` on the Cloud Bridge. To keep your **primary phone (`CONTROLLER`)**, **Relay Hub**, **Cloud Bridge**, and **Google Home** in sync (fixed in `v1.8.6`–`v1.8.8`):
+
+- **Honest Relay Confirmation (`SET_GUEST_WIFI`):** `disableGuestWifi()` returns `DriverActionResult`, and `executeCloudRelayCommand("SET_GUEST_WIFI")` requires `actionRes.success && live.guestWifiEnabled == turnOn`. Previously (`<= v1.8.7` on the Hub), if the Hub's cached `guestWifiEnabled` was already `false`, a failed disable still returned `ok: true` (`"Guest Wi-Fi disabled"`) while the router's Guest SSID stayed ON. **Keep both your primary phone and Relay Hub updated to `v1.8.8+`.**
+- **Local-First on Home Wi-Fi + Background Hub Resync:** While your primary phone (`CONTROLLER`) is on Home Wi-Fi with saved router credentials, Guest Wi-Fi sync/ON/OFF talk directly to the local router first (with `10s` per-call and `25s` overall timeout guards, and background `refreshAll()` paused during toggles) so it immediately uses your latest driver fixes without relying on a stale Hub, then fires a background `QUERY` to the Relay Hub so Google Home & Cloud Bridge update too.
+- **Automatic Relay Hub Fallback:** When away from home (4G/5G / office Wi-Fi) or if the local router rejects login with a single-session busy/locked error, the primary phone automatically falls back to the Active Home Relay Hub (`SET_GUEST_WIFI` / `QUERY` / `lastState`).
+- **Manual Turn-Off Button:** If Guest Wi-Fi was enabled externally (Google Home, Alexa, or router WebUI) and the app UI temporarily shows it OFF, an **`Already on? Turn off on router`** / **`مفتوحة بالفعل؟ إغلاق من الراوتر`** button stays available inside the Guest Wi-Fi card.
+
 ## On-Device Google Assistant Shortcuts
 
 Router Control also registers optional on-device Android App Shortcuts (`shortcuts.xml`) for quick voice actions directly on your phone.
