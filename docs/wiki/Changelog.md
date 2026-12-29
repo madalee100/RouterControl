@@ -7,6 +7,23 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-29 — Multi-Place & Smart New-Router Detection, Per-Place WE Quota, Huawei ONT Channel Switch & Guest Wi-Fi Reliability
+
+### Added
+- **Multi-Place & Smart New-Router Detection (`RouterFingerprintCollector`, `PlaceMatchEngine`, `PlaceSheets`, `CalmTopBar`):**
+  - Unauthenticated hardware fingerprinting (gateway TLS certificate SHA-256, unicast SSDP UUID, known BSSID & 5-octet prefix matching, opportunistic ARP MAC, and subnet) identifies whether you are at your active home, a different saved place, or an unknown router **before** sending any admin credentials.
+  - **Strict Credential Gate:** saved router passwords are never sent to an unrecognized or ignored router, and a 1-strike auth-rejection guard prompts you to update the password instead of triggering router login lockouts.
+  - **Always Ask Before Switching:** when connecting to another saved place or a new router, RouterControl always asks you first — switch places, add as a new place, link a new Access Point/extender to the same home, replace your home router (preserving devices & WE quota), or ignore the network (cafe/work/friend).
+  - **Top-Bar Place Switcher & My Places Manager (`PlacesManagerSheet`):** 1-tap place pill in the header to switch places, add/rename/delete places, manage ignored Wi-Fi networks, and choose your preferred away display mode (**Read-only cached devices** or **Hide devices until home**).
+  - **Per-Place Data & WE ISP Quota Isolation (Room v6 `MIGRATION_5_6`):** every place keeps its own isolated devices, Access Points, schedules, timeline events, Guest Wi-Fi, Quota Saver, and encrypted **WE ISP Quota** account & history. Existing single-home data and WE session migrate automatically into Place #1.
+  - **Zero Background Battery Drain:** network-change detection uses a foreground-only `ConnectivityManager.NetworkCallback` registered in `onStart()` and unregistered in `onStop()`.
+
+### Fixed
+- **Huawei EchoLife ONT 2.4 GHz Wi-Fi Channel Switching (`WeHuaweiDriver`, `RouterControlRepository`):**
+  - Implemented native 2.4 GHz channel switching (`setOntWifiChannel` via `WlanAdvance.asp` + `set.cgi`) and live 2.4 GHz channel parsing (`parseHuaweiOntWifiChannel24`), so "Optimize Wi-Fi Channel" in Protection/Audit actually switches the router's channel instead of falling back.
+- **Guest Wi-Fi Intermittent Timeouts & Clean Active UI (`WeHuaweiDriver`, `RouterControlRepository`, `SecondaryFeatureSheets`):**
+  - Reused fresh `hwonttoken` values returned by `set.cgi`, eliminated redundant GET fetches and unnecessary unhide calls on already-visible guest slots, handled transient Wi-Fi radio-reconfiguration drops gracefully, raised toggle timeout to `35s` with live post-timeout verification, and hid the `Network Settings` card automatically while Guest Wi-Fi is ON.
+
 ## [2.0.6] - 2026-12-29 — Security Hardening: Strict TLS for Remote Hosts & Opt-In Password Manager Saving
 
 ### Security

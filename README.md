@@ -32,12 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.0.6` (Build `49` • Released `2026-12-29 — Security Hardening: Strict TLS for Remote Hosts & Opt-In Password Manager Saving`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.1.0` (Build `50` • Released `2026-12-29 — Multi-Place & Smart New-Router Detection, Per-Place WE Quota, Huawei ONT Channel Switch & Guest Wi-Fi Reliability`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.0.6`:**
-> - **Strict TLS outside the home network (`RouterHttpClientFactory`):** the router HTTP client no longer trusts every certificate. Self-signed certificates are accepted only for loopback / private-LAN / link-local peers (routers and APs); public and remote-access hosts (DDNS, workers.dev, ...) are validated against the system trust store, preventing man-in-the-middle capture of router credentials.
-> - **`Save to system password manager` is now OFF by default** in Onboarding, Settings and Access Point login, so router passwords are never offered to Google Password Manager unless you opt in.
-> - Dependency & network audit: no analytics, crash-reporting, advertising or tracking SDKs; the only automatic outbound request is the GitHub release check (app version header only).
+> **What's New in `v2.1.0`:**
+> - **Multi-Place & Smart New-Router Detection (`RouterFingerprintCollector`, `PlaceMatchEngine`, `PlaceSheets`, `CalmTopBar`):**
+> - Unauthenticated hardware fingerprinting (gateway TLS certificate SHA-256, unicast SSDP UUID, known BSSID & 5-octet prefix matching, opportunistic ARP MAC, and subnet) identifies whether you are at your active home, a different saved place, or an unknown router **before** sending any admin credentials.
+> - **Strict Credential Gate:** saved router passwords are never sent to an unrecognized or ignored router, and a 1-strike auth-rejection guard prompts you to update the password instead of triggering router login lockouts.
+> - **Always Ask Before Switching:** when connecting to another saved place or a new router, RouterControl always asks you first — switch places, add as a new place, link a new Access Point/extender to the same home, replace your home router (preserving devices & WE quota), or ignore the network (cafe/work/friend).
 <!-- AUTO-SYNC:END -->
 
 ---
