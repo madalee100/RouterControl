@@ -50,7 +50,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -903,7 +903,7 @@ fun QuotaHubScreen(
                             )
                         }
                     }
-                    Switch(
+                    CalmSwitch(
                         checked = quotaSaver.isEnabled,
                         onCheckedChange = onToggleQuotaSaver,
                         colors = calmSwitchColors()
@@ -995,7 +995,7 @@ fun QuotaHubScreen(
                                 )
                             }
                         }
-                        Switch(
+                        CalmSwitch(
                             checked = quota.ispAutoSyncEnabled,
                             onCheckedChange = onToggleAutoSync,
                             colors = calmSwitchColors()

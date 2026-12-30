@@ -36,7 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -374,7 +374,7 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
+                            CalmSwitch(
                                 checked = saveToSystemPass,
                                 onCheckedChange = { saveToSystemPass = it },
                                 colors = switchColors
@@ -1047,7 +1047,7 @@ private fun SettingsSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        CalmSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = switchColors

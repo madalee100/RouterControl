@@ -31,7 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -388,7 +388,7 @@ fun ProtectionScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    CalmSwitch(
                         checked = adultShield.isEnabled,
                         onCheckedChange = { enabled ->
                             onSetAdultShield(enabled, adultShield.provider)

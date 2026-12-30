@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.2.1` (Build `52` • Released `2026-12-29 — RE200 Login Fix, Coverage Map Radar Layout, Huawei HG8145V5 Native DNS & Real UDP DNS Benchmark`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.3.0` (Build `53` • Released `2026-12-30 — New Home Page Experience: Hero Quota & Devices, Inline Tactile Moods, Set Limit Speed & Global Haptics`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.2.1`:**
-> - **TP-Link `RE200` Login Rejection Regression (`TpLinkDriver`, `TpLinkDriverTest`):**
-> - Replaced fragile substring short-circuiting (`message.contains("MER")`) with explicit `MerLoginOutcome.isConfirmedMerDevice` verification.
-> - Tightened `MerAuthChallenge.isConfirmedMer` and `isMerStatusOk` so non-MER HTTP 200 HTML / 403 error responses from **RE200** cleanly fall through to **LuCI** (without sending a wasted `code=7&asyn=0` request), while confirmed **RE315** MER/GDPR rejections and `00001` lockouts still stop immediately to protect against the 2-hour lockout.
-> - **Wi-Fi Coverage Map Radar & AP Labels (`AccessPointsScreen`):**
+> **What's New in `v2.3.0`:**
+> - **Hero Command Card Redesign (`DashboardScreen`):**
+> - Moved the **Monthly Quota Tracker** inside the Hero card as the very first frosted-glass module, showing plan name, remaining GB, renewal countdown, percentage, and an animated semantic progress bar (mint → amber → coral).
+> - Integrated the **Connected Devices** counter into the Hero card as an interactive frosted-glass strip with online/trusted counts and a pulsing badge for newly detected devices, removing redundant standalone rows from the Home scroll.
+> - **Inline Tactile Moods Switcher (`DashboardScreen`, `MoodsScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---

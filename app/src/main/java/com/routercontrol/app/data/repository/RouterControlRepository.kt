@@ -79,6 +79,7 @@ import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.AwayDisplayMode
 import com.routercontrol.app.domain.model.BandwidthSnapshot
+import com.routercontrol.app.domain.model.CachedQosCapability
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
@@ -281,6 +282,9 @@ class RouterControlRepository(
     private val _ownedQosRules = MutableStateFlow<List<RouterQosRuleRef>>(emptyList())
     val ownedQosRules: StateFlow<List<RouterQosRuleRef>> = _ownedQosRules.asStateFlow()
 
+    private val _cachedQosCapability = MutableStateFlow<CachedQosCapability?>(null)
+    val cachedQosCapability: StateFlow<CachedQosCapability?> = _cachedQosCapability.asStateFlow()
+
     private val _isApplyingSmartMode = MutableStateFlow(false)
     val isApplyingSmartMode: StateFlow<Boolean> = _isApplyingSmartMode.asStateFlow()
 
@@ -415,6 +419,7 @@ class RouterControlRepository(
     }
 
     val biometricLockEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_BIOMETRIC] ?: false }
+    val hapticsEnabled: Flow<Boolean> = context.appPrefs.data.map { it[KEY_HAPTICS_ENABLED] ?: true }
     val onboardingCompleted: Flow<Boolean> = context.appPrefs.data.map { it[KEY_ONBOARDING_DONE] ?: false }
     val autoCheckUpdates: Flow<Boolean> = context.appPrefs.data.map { it[KEY_AUTO_UPDATES] ?: true }
     val githubRepoSlug: Flow<String> = context.appPrefs.data.map {
@@ -456,6 +461,7 @@ class RouterControlRepository(
     private fun placeWeSessionKey(profileId: Long) = stringPreferencesKey("place_we_enc_session_${profileId.coerceAtLeast(1L)}")
     private fun placeSmartModePrefsKey(profileId: Long) = stringPreferencesKey("place_smart_mode_prefs_${profileId.coerceAtLeast(1L)}")
     private fun placeOwnedQosRulesKey(profileId: Long) = stringPreferencesKey("place_owned_qos_rules_${profileId.coerceAtLeast(1L)}")
+    private fun placeQosCacheKey(profileId: Long) = stringPreferencesKey("place_qos_capability_${profileId.coerceAtLeast(1L)}")
 
     private fun hydrateQuotaFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): QuotaState {
         val savedBundles = prefs[KEY_QUOTA_ISP_BUNDLES_JSON]?.let { raw ->
@@ -601,6 +607,18 @@ class RouterControlRepository(
         } else {
             emptyList()
         }
+        val qosCacheRaw = prefs[placeQosCacheKey(profileId)].orEmpty()
+        val cachedCap = if (qosCacheRaw.isNotBlank()) {
+            runCatching { ispJson.decodeFromString<CachedQosCapability>(qosCacheRaw) }.getOrNull()
+        } else {
+            null
+        }
+        _cachedQosCapability.value = cachedCap
+        _smartMode.value = _smartMode.value.copy(
+            qosProbe = cachedCap?.probe,
+            enforcementLevel = cachedCap?.probe?.enforcementLevel ?: QosEnforcementLevel.ADVISORY_ONLY,
+            routerDiagCode = cachedCap?.probe?.diagCode.orEmpty()
+        )
 
         if (migratedLegacy || didResetOnLaunch || loadedQuota.nextRenewalMillis == 0L) {
             persistCurrentPlaceBundle(profileId)
@@ -1339,6 +1357,9 @@ class RouterControlRepository(
             isRouterAuthenticated = loginResult.success,
             routerAuthMessage = loginResult.message
         )
+
+        // Check router QoS / Set Limit Speed support once by default and cache definitive results per router.
+        runCatching { ensureQosSupportCheckedIfNeeded() }
     }
 
     suspend fun runOnDemandSpeedTest() {
@@ -2990,7 +3011,58 @@ class RouterControlRepository(
     // =========================================================================
     // Smart Modes (Game, Streaming, Downloading, Browsing)
     // =========================================================================
-    suspend fun probeRouterQosSupport(): RouterQosProbeResult {
+    private fun isDefinitiveQosProbe(result: RouterQosProbeResult): Boolean {
+        if (result.supported) return true
+        val code = result.diagCode.trim().lowercase()
+        return code.isNotBlank() && code !in TRANSIENT_QOS_DIAG_CODES
+    }
+
+    private fun isCacheValidForCurrentRouter(
+        cached: CachedQosCapability?,
+        driverType: RouterDriverType,
+        routerModel: String
+    ): Boolean {
+        if (cached == null || !isDefinitiveQosProbe(cached.probe)) return false
+        if (!cached.driverType.equals(driverType.name, ignoreCase = true)) return false
+        val currentModel = routerModel.trim()
+        val cachedModel = cached.routerModel.trim()
+        val currentGeneric = currentModel.isBlank() ||
+            currentModel.equals("Home Router", ignoreCase = true) ||
+            currentModel.equals("Router", ignoreCase = true)
+        val cachedGeneric = cachedModel.isBlank() ||
+            cachedModel.equals("Home Router", ignoreCase = true) ||
+            cachedModel.equals("Router", ignoreCase = true)
+        return currentGeneric || cachedGeneric || cachedModel.equals(currentModel, ignoreCase = true)
+    }
+
+    /**
+     * Checks router Set Limit Speed (QoS) support once by default for the active router profile
+     * and remembers definitive supported/unsupported verdicts in DataStore so the router is not
+     * re-probed on every launch.
+     */
+    suspend fun ensureQosSupportCheckedIfNeeded() {
+        if (_smartMode.value.isCheckingQosSupport || _isApplyingSmartMode.value || _isTogglingGuestWifi.value) return
+        val status = _networkStatus.value
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val cached = _cachedQosCapability.value
+        if (isCacheValidForCurrentRouter(cached, driver.type, status.routerModel)) {
+            if (_smartMode.value.qosProbe != cached!!.probe) {
+                _smartMode.value = _smartMode.value.copy(
+                    qosProbe = cached.probe,
+                    enforcementLevel = cached.probe.enforcementLevel,
+                    routerDiagCode = cached.probe.diagCode
+                )
+            }
+            return
+        }
+        val staticallyKnownDriver = driver.type == RouterDriverType.WE_ZTE || driver.type == RouterDriverType.GENERIC
+        if (status.connectionMode == "OFFLINE" && !staticallyKnownDriver) return
+        if (!status.isRouterAuthenticated && !staticallyKnownDriver && profile.encryptedPassword.isNotBlank()) return
+
+        probeRouterQosSupport(force = false, silent = true)
+    }
+
+    suspend fun probeRouterQosSupport(force: Boolean = true, silent: Boolean = false): RouterQosProbeResult {
         if (_isApplyingSmartMode.value || _isTogglingGuestWifi.value) {
             return _smartMode.value.qosProbe ?: RouterQosProbeResult(
                 supported = false,
@@ -3000,24 +3072,86 @@ class RouterControlRepository(
                 messageAr = "الراوتر مشغول بعملية أخرى الآن — حاول بعد ثوانٍ."
             )
         }
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        val routerModel = _networkStatus.value.routerModel.trim()
+        val cached = _cachedQosCapability.value
+        if (!force && isCacheValidForCurrentRouter(cached, driver.type, routerModel)) {
+            val cachedProbe = cached!!.probe
+            _smartMode.value = _smartMode.value.copy(
+                qosProbe = cachedProbe,
+                enforcementLevel = cachedProbe.enforcementLevel,
+                routerDiagCode = cachedProbe.diagCode
+            )
+            return cachedProbe
+        }
+
         _isApplyingSmartMode.value = true
-        _smartMode.value = _smartMode.value.copy(isBusy = true)
+        _smartMode.value = _smartMode.value.copy(isBusy = true, isCheckingQosSupport = true)
         return try {
-            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
             val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
             val result = driver.probeQosSupport(creds)
             _smartMode.value = _smartMode.value.copy(
                 qosProbe = result,
                 enforcementLevel = result.enforcementLevel,
                 routerDiagCode = result.diagCode,
-                isBusy = false
+                isBusy = false,
+                isCheckingQosSupport = false
             )
-            val isArabic = Locale.getDefault().language.startsWith("ar")
-            postBanner(if (isArabic) result.messageAr else result.messageEn)
+            if (isDefinitiveQosProbe(result)) {
+                val entry = CachedQosCapability(
+                    driverType = driver.type.name,
+                    routerModel = routerModel,
+                    probe = result,
+                    checkedAtMillis = System.currentTimeMillis()
+                )
+                _cachedQosCapability.value = entry
+                persistQosCapability(activeProfileId(), entry)
+                if (!result.supported && _smartModePrefs.value.allowRouterQosWrites) {
+                    updateSmartModePreferences { it.copy(allowRouterQosWrites = false) }
+                }
+            }
+            if (!silent) {
+                val isArabic = Locale.getDefault().language.startsWith("ar")
+                postBanner(if (isArabic) result.messageAr else result.messageEn)
+            }
             result
         } finally {
             _isApplyingSmartMode.value = false
-            _smartMode.value = _smartMode.value.copy(isBusy = false)
+            _smartMode.value = _smartMode.value.copy(isBusy = false, isCheckingQosSupport = false)
+        }
+    }
+
+    /**
+     * Enables or disables Set Limit Speed (router QoS writes) from the Home Page.
+     * When disabling, cleans up any RouterControl-owned QoS rules immediately; when enabling
+     * while a non-NORMAL mood is already active, reapplies the active mood with limits enabled.
+     */
+    suspend fun setLimitSpeedEnabled(enabled: Boolean) {
+        val probe = _smartMode.value.qosProbe
+        if (enabled && probe?.supported != true) return
+        updateSmartModePreferences { it.copy(allowRouterQosWrites = enabled) }
+        val currentMode = _smartMode.value.activeMode
+        if (!enabled) {
+            if (_ownedQosRules.value.isNotEmpty()) {
+                val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+                val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+                runCatching { driver.clearSmartModeQos(creds, _ownedQosRules.value) }
+                _ownedQosRules.value = emptyList()
+                persistOwnedQosRules(activeProfileId(), emptyList())
+                _smartMode.value = _smartMode.value.copy(
+                    appliedOnRouter = false,
+                    appliedRulesCount = 0
+                )
+            }
+        } else if (currentMode != SmartModeType.NORMAL) {
+            activateSmartMode(currentMode, _smartMode.value.targetDeviceMac)
+        }
+    }
+
+    private suspend fun persistQosCapability(profileId: Long, entry: CachedQosCapability) {
+        val raw = runCatching { ispJson.encodeToString(entry) }.getOrDefault("")
+        if (raw.isNotBlank()) {
+            context.appPrefs.edit { it[placeQosCacheKey(profileId)] = raw }
         }
     }
 
@@ -4769,6 +4903,10 @@ class RouterControlRepository(
         context.appPrefs.edit { it[KEY_BIOMETRIC] = enabled }
     }
 
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.appPrefs.edit { it[KEY_HAPTICS_ENABLED] = enabled }
+    }
+
     suspend fun setSpeedThreshold(mbps: Double) {
         _speedThresholdMbps.value = mbps
         context.appPrefs.edit { it[KEY_SPEED_THRESHOLD] = mbps }
@@ -5851,9 +5989,11 @@ class RouterControlRepository(
     }
 
     companion object {
+        private val TRANSIENT_QOS_DIAG_CODES = setOf("busy", "h403", "h401", "timeout", "unreachable")
         private val KEY_THEME = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_SEED_ARGB = longPreferencesKey("accent_seed_argb")
         private val KEY_BIOMETRIC = booleanPreferencesKey("biometric_lock")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_completed")
         private val KEY_AUTO_UPDATES = booleanPreferencesKey("auto_check_updates")
         private val KEY_GITHUB_REPO = stringPreferencesKey("github_repo_slug")

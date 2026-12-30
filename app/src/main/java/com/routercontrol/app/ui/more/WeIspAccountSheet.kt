@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -380,7 +380,7 @@ fun WeIspAccountSheet(
                             color = p.muted
                         )
                     }
-                    Switch(
+                    CalmSwitch(
                         checked = rememberCredentials,
                         onCheckedChange = { rememberCredentials = it },
                         enabled = !authState.isLoading

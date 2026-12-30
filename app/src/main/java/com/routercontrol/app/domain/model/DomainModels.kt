@@ -408,6 +408,14 @@ data class RouterQosProbeResult(
 )
 
 @Serializable
+data class CachedQosCapability(
+    val driverType: String = "",
+    val routerModel: String = "",
+    val probe: RouterQosProbeResult = RouterQosProbeResult(),
+    val checkedAtMillis: Long = 0L
+)
+
+@Serializable
 data class SmartModePreferences(
     val allowRouterQosWrites: Boolean = false,
     val durationMinutes: Int = 120,
@@ -452,6 +460,7 @@ data class SmartModeState(
     val appliedRulesCount: Int = 0,
     val autoRolledBack: Boolean = false,
     val isBusy: Boolean = false,
+    val isCheckingQosSupport: Boolean = false,
     val isMeasuringPing: Boolean = false,
     val qosProbe: RouterQosProbeResult? = null,
     val statusNoteEn: String = "",

@@ -43,7 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -467,7 +467,7 @@ fun OnboardingScreen(
                                     color = p.text,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Switch(
+                                CalmSwitch(
                                     checked = saveToSystemPass,
                                     onCheckedChange = { saveToSystemPass = it },
                                     colors = calmSwitchColors()

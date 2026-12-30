@@ -250,6 +250,7 @@ fun CalmSoftButton(
     val border by animateColorAsState(tone.border.copy(alpha = tone.border.alpha * alphaFactor), CalmMotion.colorTween, label = "softBtnBorder")
     val fg by animateColorAsState(tone.text.copy(alpha = alphaFactor), CalmMotion.colorTween, label = "softBtnFg")
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = LocalCalmHaptics.current
 
     Box(
         modifier = modifier
@@ -262,7 +263,10 @@ fun CalmSoftButton(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = {
+                    haptics.tap()
+                    onClick()
+                }
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -309,6 +313,7 @@ fun CalmChip(
     val fg by animateColorAsState(if (selected) tone.text else p.muted, CalmMotion.colorTween, label = "chipFg")
     val border by animateColorAsState(if (selected) tone.border else p.border, CalmMotion.colorTween, label = "chipBorder")
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = LocalCalmHaptics.current
 
     Box(
         modifier = modifier
@@ -321,7 +326,10 @@ fun CalmChip(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                onClick = {
+                    haptics.select()
+                    onClick()
+                }
             )
             .padding(horizontal = 13.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
@@ -983,7 +991,7 @@ fun CalmFloatingNavBar(
     modifier: Modifier = Modifier
 ) {
     val p = LocalCalmPalette.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = LocalCalmHaptics.current
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     val isDark = p.bg.luminance() < 0.5f
     val outerShape = RoundedCornerShape(20.dp)
@@ -1128,7 +1136,7 @@ fun CalmFloatingNavBar(
                                 indication = null,
                                 onClick = {
                                     if (!selected) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        haptics.select()
                                     }
                                     onSelect(item.route)
                                 }

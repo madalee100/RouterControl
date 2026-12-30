@@ -68,10 +68,13 @@ import com.routercontrol.app.domain.model.AppThemeMode
 import com.routercontrol.app.domain.model.PlacePromptState
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.audit.AuditAndToolsScreen
+import androidx.compose.runtime.CompositionLocalProvider
 import com.routercontrol.app.ui.components.CalmFloatingNavBar
 import com.routercontrol.app.ui.components.CalmTopBar
+import com.routercontrol.app.ui.components.LocalCalmHaptics
 import com.routercontrol.app.ui.components.PillNavItem
 import com.routercontrol.app.ui.components.PreferencesBottomSheet
+import com.routercontrol.app.ui.components.rememberCalmHaptics
 import com.routercontrol.app.ui.theme.DEFAULT_ACCENT_SEED_ARGB
 import com.routercontrol.app.ui.dashboard.DashboardScreen
 import com.routercontrol.app.ui.dashboard.RouterRebootScreen
@@ -123,6 +126,7 @@ class MainActivity : AppCompatActivity() {
             val themeMode by repo.themeMode.collectAsState(initial = AppThemeMode.LIGHT)
             val accentSeedArgb by repo.accentSeedArgb.collectAsState(initial = DEFAULT_ACCENT_SEED_ARGB)
             val biometricEnabled by repo.biometricLockEnabled.collectAsState(initial = false)
+            val hapticsEnabled by repo.hapticsEnabled.collectAsState(initial = true)
             val onboardingDone by repo.onboardingCompleted.collectAsState(initial = null)
             val profile by repo.activeProfile.collectAsState()
             val scope = rememberCoroutineScope()
@@ -155,38 +159,42 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            RouterControlTheme(themeMode = themeMode, accentSeedArgb = accentSeedArgb) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    when {
-                        !isUnlocked -> Unit
-                        onboardingDone == false -> OnboardingScreen(
-                            currentThemeMode = themeMode,
-                            initialGatewayIp = profile.gatewayIp,
-                            onSelectTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
-                            onAutoDetectIp = { repo.autoDetectGatewayIp() },
-                            onSaveRouterAndFinish = { ip, driver, user, pass ->
-                                repo.saveRouterProfile(
-                                    name = "Home Router",
-                                    gatewayIp = ip,
-                                    driverType = driver,
-                                    username = user,
-                                    password = pass
-                                )
-                                repo.completeOnboarding()
-                            },
-                            onSkipRouterSetup = {
-                                scope.launch { repo.completeOnboarding() }
-                            }
-                        )
-                        onboardingDone == true -> RouterControlRootScaffold(
-                            repo = repo,
-                            themeMode = themeMode,
-                            accentSeedArgb = accentSeedArgb,
-                            biometricEnabled = biometricEnabled
-                        )
+            val calmHaptics = rememberCalmHaptics(enabled = hapticsEnabled)
+            CompositionLocalProvider(LocalCalmHaptics provides calmHaptics) {
+                RouterControlTheme(themeMode = themeMode, accentSeedArgb = accentSeedArgb) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        when {
+                            !isUnlocked -> Unit
+                            onboardingDone == false -> OnboardingScreen(
+                                currentThemeMode = themeMode,
+                                initialGatewayIp = profile.gatewayIp,
+                                onSelectTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
+                                onAutoDetectIp = { repo.autoDetectGatewayIp() },
+                                onSaveRouterAndFinish = { ip, driver, user, pass ->
+                                    repo.saveRouterProfile(
+                                        name = "Home Router",
+                                        gatewayIp = ip,
+                                        driverType = driver,
+                                        username = user,
+                                        password = pass
+                                    )
+                                    repo.completeOnboarding()
+                                },
+                                onSkipRouterSetup = {
+                                    scope.launch { repo.completeOnboarding() }
+                                }
+                            )
+                            onboardingDone == true -> RouterControlRootScaffold(
+                                repo = repo,
+                                themeMode = themeMode,
+                                accentSeedArgb = accentSeedArgb,
+                                biometricEnabled = biometricEnabled,
+                                hapticsEnabled = hapticsEnabled
+                            )
+                        }
                     }
                 }
             }
@@ -260,7 +268,8 @@ private fun RouterControlRootScaffold(
     repo: RouterControlRepository,
     themeMode: AppThemeMode,
     accentSeedArgb: Long,
-    biometricEnabled: Boolean
+    biometricEnabled: Boolean,
+    hapticsEnabled: Boolean
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -572,6 +581,7 @@ private fun RouterControlRootScaffold(
                                 accessPointCount = accessPoints.size,
                                 auditReport = auditReport,
                                 smartMode = smartMode,
+                                smartModePrefs = smartModePrefs,
                                 guestWifi = guestWifi,
                                 quota = quota,
                                 adultShield = adultShield,
@@ -591,6 +601,38 @@ private fun RouterControlRootScaffold(
                                 },
                                 onOpenProtection = { currentRoute = "protection" },
                                 onOpenMoods = { currentRoute = "moods" },
+                                onSelectSmartMode = { mode ->
+                                    scope.launch(Dispatchers.IO) { repo.activateSmartMode(mode) }
+                                },
+                                onSelectConsoleForGameMode = { mac ->
+                                    scope.launch(Dispatchers.IO) { repo.selectConsoleForGameMode(mac) }
+                                },
+                                onToggleLimitSpeed = { enable ->
+                                    scope.launch(Dispatchers.IO) { repo.setLimitSpeedEnabled(enable) }
+                                },
+                                onProbeQosSupport = {
+                                    scope.launch(Dispatchers.IO) { repo.probeRouterQosSupport(force = true, silent = false) }
+                                },
+                                onToggleAutoRollback = { enabled ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences { it.copy(autoRollbackOnHighPing = enabled) }
+                                    }
+                                },
+                                onSelectDurationMinutes = { mins ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences { it.copy(durationMinutes = mins) }
+                                    }
+                                },
+                                onSelectCapMbps = { mbps ->
+                                    scope.launch(Dispatchers.IO) {
+                                        repo.updateSmartModePreferences {
+                                            it.copy(otherDevicesCapMbps = mbps, browsingCapMbps = mbps)
+                                        }
+                                    }
+                                },
+                                onToggleExcludedMac = { mac ->
+                                    scope.launch(Dispatchers.IO) { repo.toggleSmartModeExcludedMac(mac) }
+                                },
                                 onOpenMore = { currentRoute = "more" },
                                 onOpenQuotaHub = {
                                     quotaReturnRoute = "dashboard"
@@ -968,6 +1010,7 @@ private fun RouterControlRootScaffold(
                     themeMode = themeMode,
                     accentSeedArgb = accentSeedArgb,
                     isArabic = isArabic,
+                    hapticsEnabled = hapticsEnabled,
                     onSelectTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
                     onSelectLanguage = { tag ->
                         AppCompatDelegate.setApplicationLocales(
@@ -975,6 +1018,7 @@ private fun RouterControlRootScaffold(
                         )
                     },
                     onSelectAccentColor = { argb -> scope.launch { repo.setAccentSeedArgb(argb) } },
+                    onToggleHaptics = { enabled -> scope.launch { repo.setHapticsEnabled(enabled) } },
                     onDismiss = { showPreferencesSheet = false }
                 )
             }

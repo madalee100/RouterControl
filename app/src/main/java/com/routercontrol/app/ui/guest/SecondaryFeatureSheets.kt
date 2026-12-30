@@ -71,7 +71,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.routercontrol.app.ui.components.CalmSwitch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -250,7 +250,7 @@ fun GuestWifiScreen(
                         )
                     }
                 } else {
-                    Switch(
+                    CalmSwitch(
                         checked = guestState.isEnabled,
                         onCheckedChange = { turnOn ->
                             if (turnOn) {
@@ -593,7 +593,7 @@ fun GuestWifiScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    CalmSwitch(
                         checked = isolation,
                         onCheckedChange = { isolation = it },
                         enabled = !isUpdating,
@@ -891,7 +891,7 @@ fun SchedulesScreen(
                                 color = p.muted
                             )
                         }
-                        Switch(
+                        CalmSwitch(
                             checked = sched.enabled,
                             onCheckedChange = { onUpsert(sched.copy(enabled = it)) },
                             colors = com.routercontrol.app.ui.components.calmSwitchColors()

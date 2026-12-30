@@ -63,18 +63,14 @@ import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.LocalCalmHaptics
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmPressScale
-import java.util.Locale
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Clock
-import com.composables.icons.lucide.ShieldCheck
+import com.composables.icons.lucide.SlidersHorizontal
 import com.routercontrol.app.domain.model.SmartModePreferences
-import com.routercontrol.app.ui.components.CalmChip
 
 @Composable
 fun MoodsScreen(
@@ -94,10 +90,10 @@ fun MoodsScreen(
     onRunBufferbloatCheck: () -> Unit = {}
 ) {
     val p = calm()
+    val haptics = LocalCalmHaptics.current
     val isArabic = androidx.compose.ui.platform.LocalConfiguration.current
         .locales[0]?.language?.startsWith("ar") == true
     var showConsolePicker by remember { mutableStateOf(false) }
-    var showExcludedPicker by remember { mutableStateOf(false) }
 
     val activeSpec = moodSpecFor(smartMode.activeMode)
     val activeTone = p.toneFor(activeSpec.colorKind)
@@ -108,8 +104,6 @@ fun MoodsScreen(
         val diff = exp - System.currentTimeMillis()
         if (diff > 0L) ((diff + 59_999L) / 60_000L).toInt() else 0
     }
-    val probe = smartMode.qosProbe
-    val probeConfirmedSafe = probe?.supported == true
 
     Column(
         modifier = Modifier
@@ -145,7 +139,10 @@ fun MoodsScreen(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !smartMode.isBusy) { onSelectSmartMode(SmartModeType.NORMAL) }
+                            .clickable(enabled = !smartMode.isBusy) {
+                                haptics.toggle(false)
+                                onSelectSmartMode(SmartModeType.NORMAL)
+                            }
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -313,7 +310,12 @@ fun MoodsScreen(
                         spec = spec,
                         tone = tone,
                         selected = selected,
-                        onClick = { if (!smartMode.isBusy) onSelectSmartMode(spec.type) }
+                        onClick = {
+                            if (!smartMode.isBusy) {
+                                if (spec.type == SmartModeType.NORMAL) haptics.toggle(false) else haptics.confirm()
+                                onSelectSmartMode(spec.type)
+                            }
+                        }
                     )
                 }
             }
@@ -360,249 +362,31 @@ fun MoodsScreen(
             }
         }
 
-        // 4. Firmware-safe Router QoS & Customization card
-        CalmCard(borderColor = if (smartModePrefs.allowRouterQosWrites && probeConfirmedSafe) p.green.border else p.border) {
+        // 4. Soft pointer noting that Set Limit Speed (Router QoS) now lives directly on Home
+        CalmCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CalmIconBox(
-                    icon = Lucide.ShieldCheck,
-                    tone = if (smartModePrefs.allowRouterQosWrites && probeConfirmedSafe) p.green else p.blue,
+                    icon = Lucide.SlidersHorizontal,
+                    tone = p.blue,
                     size = 36.dp,
                     corner = 11.dp,
                     iconSize = 17.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.mood_safety_title),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text
-                    )
-                    Text(
-                        text = stringResource(R.string.mood_safety_desc),
-                        fontSize = 11.sp,
-                        color = p.muted,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            CalmSoftButton(
-                text = if (smartMode.isBusy) stringResource(R.string.mood_probe_checking)
-                else stringResource(R.string.mood_probe_btn),
-                tone = p.blue,
-                icon = Lucide.ShieldCheck,
-                enabled = !smartMode.isBusy,
-                onClick = onProbeQosSupport,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (probe != null) {
-                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (isArabic) probe.messageAr else probe.messageEn,
+                    text = stringResource(R.string.mood_limit_speed_moved_note),
                     fontSize = 11.5.sp,
-                    color = if (probe.supported) p.green.text else p.orange.text,
-                    lineHeight = 17.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = p.border)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Allow router QoS writes switch (OFF by default!)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.mood_allow_writes_title),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text
-                    )
-                    Text(
-                        text = if (probeConfirmedSafe) stringResource(R.string.mood_allow_writes_desc)
-                        else stringResource(R.string.mood_allow_writes_locked),
-                        fontSize = 11.sp,
-                        color = p.muted,
-                        lineHeight = 15.sp
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = smartModePrefs.allowRouterQosWrites && probeConfirmedSafe,
-                    enabled = probeConfirmedSafe || smartModePrefs.allowRouterQosWrites,
-                    onCheckedChange = onToggleAllowRouterWrites,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = p.green.text
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.mood_autorollback_title),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text
-                    )
-                    Text(
-                        text = stringResource(R.string.mood_autorollback_desc),
-                        fontSize = 11.sp,
-                        color = p.muted,
-                        lineHeight = 15.sp
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = smartModePrefs.autoRollbackOnHighPing,
-                    onCheckedChange = onToggleAutoRollback,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = p.blue.text
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.mood_duration_label),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = p.muted
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(30 to "30m", 60 to "1h", 120 to "2h", 240 to "4h", 0 to stringResource(R.string.mood_no_timer)).forEach { (mins, label) ->
-                    CalmChip(
-                        text = label,
-                        selected = smartModePrefs.durationMinutes == mins,
-                        onClick = { onSelectDurationMinutes(mins) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.mood_cap_label),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = p.muted
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(2, 5, 8, 12).forEach { mbps ->
-                    CalmChip(
-                        text = stringResource(R.string.mood_cap_mbps, mbps),
-                        selected = smartModePrefs.otherDevicesCapMbps == mbps,
-                        onClick = { onSelectCapMbps(mbps) }
-                    )
-                }
-            }
-
-            if (devices.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                CalmSoftButton(
-                    text = stringResource(R.string.mood_excluded_label, smartModePrefs.excludedMacs.size),
-                    tone = p.sand,
-                    icon = Lucide.ShieldCheck,
-                    onClick = { showExcludedPicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                    color = p.muted,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-    }
-
-    if (showExcludedPicker) {
-        val sortedDevices = remember(devices) {
-            devices.sortedWith(compareByDescending<ClientDevice> { it.isOnline }.thenBy { it.displayLabel.lowercase() })
-        }
-        AlertDialog(
-            onDismissRequest = { showExcludedPicker = false },
-            containerColor = p.card,
-            title = { Text(stringResource(R.string.mood_excluded_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.mood_excluded_hint),
-                        fontSize = 12.sp,
-                        color = p.muted,
-                        lineHeight = 18.sp
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    sortedDevices.forEachIndexed { idx, dev ->
-                        if (idx > 0) HorizontalDivider(color = p.border)
-                        val normMac = com.routercontrol.app.core.network.DeviceDeduplicator.normalizeMac(dev.mac).uppercase()
-                        val checked = normMac in smartModePrefs.excludedMacs
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable { onToggleExcludedMac(normMac) }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { onToggleExcludedMac(normMac) }
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.routercontrol.app.core.notifications.NotificationHelper.stripDuplicateIpSuffix(dev.displayLabel, dev.ip),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                CalmLtrText(
-                                    text = "${dev.ip} • $normMac",
-                                    style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
-                                    color = p.muted
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                OutlinedButton(
-                    onClick = { showExcludedPicker = false },
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(stringResource(R.string.mood_done))
-                }
-            }
-        )
     }
 
     if (showConsolePicker) {

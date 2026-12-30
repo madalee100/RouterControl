@@ -1086,4 +1086,23 @@
     <string name="place_prompt_pass_sub">الراوتر في «%1$s» رفض كلمة المرور المحفوظة. أوقفنا المحاولة التلقائية لحماية الراوتر من القفل.</string>
     <string name="place_prompt_pass_update">تحديث كلمة المرور</string>
     <string name="place_prompt_dismiss">تجاهل حالياً</string>
+
+    <!-- الصفحة الرئيسية الجديدة: الأوضاع وتحديد السرعة والاهتزاز -->
+    <string name="prefs_haptics_title">الاهتزاز التفاعلي (Vibration)</string>
+    <string name="prefs_haptics_desc">إحساس اهتزاز خفيف عند تفعيل أو إغلاق أي خيار أو تغيير الوضع.</string>
+    <string name="home_mood_tap_to_switch">اضغط للتغيير من هنا مباشرة</string>
+    <string name="home_mood_inline_hint">اختر الوضع للتبديل فوراً</string>
+    <string name="home_mood_diagnostics">فحص الـ Ping</string>
+    <string name="home_limit_speed_title">تحديد سرعة الإنترنت</string>
+    <string name="home_limit_speed_checking">جاري فحص دعم الراوتر…</string>
+    <string name="home_limit_speed_unsupported">غير مدعوم من الراوتر</string>
+    <string name="home_limit_speed_unsupported_pill">غير مدعوم من الراوتر</string>
+    <string name="home_limit_speed_unsupported_desc">فيرموير الراوتر لا يدعم تحديد السرعة بأمان. تم حفظ النتيجة تلقائياً لعدم تكرار الفحص كل مرة.</string>
+    <string name="home_limit_speed_active">مفعّل • حد %1$d ميجا</string>
+    <string name="home_limit_speed_ready">موقوف • اضغط لتحديد حد %1$d ميجا</string>
+    <string name="home_limit_speed_tap_check">اضغط لفحص دعم الراوتر</string>
+    <string name="home_limit_speed_desc">تحكم في أقصى سرعة لباقي الأجهزة مباشرة من الرئيسية بأمان كامل على الراوتر.</string>
+    <string name="home_limit_speed_check_now">فحص دعم الراوتر</string>
+    <string name="home_limit_speed_recheck">إعادة فحص الراوتر</string>
+    <string name="mood_limit_speed_moved_note">إعدادات تحديد السرعة (Set Limit Speed) أصبحت متاحة مباشرة في الصفحة الرئيسية.</string>
 </resources>

@@ -1089,4 +1089,23 @@
     <string name="place_prompt_pass_sub">\"%1$s\" rejected the saved admin password. To avoid locking your router, we paused automatic login.</string>
     <string name="place_prompt_pass_update">Update Password</string>
     <string name="place_prompt_dismiss">Dismiss for now</string>
+
+    <!-- Home Page Redesign: Inline Moods, Set Limit Speed & Global Haptics -->
+    <string name="prefs_haptics_title">Tactile Vibration</string>
+    <string name="prefs_haptics_desc">Subtle haptic feedback when toggling options or switching modes.</string>
+    <string name="home_mood_tap_to_switch">Tap to switch right here</string>
+    <string name="home_mood_inline_hint">Tap any mood to switch instantly</string>
+    <string name="home_mood_diagnostics">Ping &amp; Details</string>
+    <string name="home_limit_speed_title">Set Limit Speed</string>
+    <string name="home_limit_speed_checking">Checking router support…</string>
+    <string name="home_limit_speed_unsupported">Unsupported via router</string>
+    <string name="home_limit_speed_unsupported_pill">Unsupported via router</string>
+    <string name="home_limit_speed_unsupported_desc">Your router firmware does not support safe speed limiting. Result is saved so it won\'t re-check every time.</string>
+    <string name="home_limit_speed_active">Active • %1$d Mbps limit</string>
+    <string name="home_limit_speed_ready">Off • Tap to set %1$d Mbps limit</string>
+    <string name="home_limit_speed_tap_check">Tap to check router support</string>
+    <string name="home_limit_speed_desc">Control maximum speed for other devices right from Home while keeping your router firmware safe.</string>
+    <string name="home_limit_speed_check_now">Check router support</string>
+    <string name="home_limit_speed_recheck">Re-check router</string>
+    <string name="mood_limit_speed_moved_note">Speed limit controls (Set Limit Speed) now live directly on the Home screen.</string>
 </resources>

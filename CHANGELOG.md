@@ -5,6 +5,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-30 — New Home Page Experience: Hero Quota & Devices, Inline Tactile Moods, Set Limit Speed & Global Haptics
+
+### Added & Improved
+- **Hero Command Card Redesign (`DashboardScreen`):**
+  - Moved the **Monthly Quota Tracker** inside the Hero card as the very first frosted-glass module, showing plan name, remaining GB, renewal countdown, percentage, and an animated semantic progress bar (mint → amber → coral).
+  - Integrated the **Connected Devices** counter into the Hero card as an interactive frosted-glass strip with online/trusted counts and a pulsing badge for newly detected devices, removing redundant standalone rows from the Home scroll.
+- **Inline Tactile Moods Switcher (`DashboardScreen`, `MoodsScreen`):**
+  - Tapping **Moods** on Home now smoothly expands a tactile 5-mood grid directly in place with spring physics, animated icon/color morphing, instant mode switching without leaving Home, and inline console picking for Game Mode.
+- **Set Limit Speed on Home with Cached Auto-Check (`DashboardScreen`, `RouterControlRepository`, `DomainModels`, `MoodsScreen`):**
+  - Softly extracted Router QoS out of Moods onto the Home Page and renamed it to **Set Limit Speed** (Arabic: **تحديد سرعة الإنترنت**).
+  - Automatically runs a one-time read-only capability check by default and persists definitive router verdicts (`CachedQosCapability`) per profile/model in DataStore — unsupported routers immediately show **Unsupported via router** without re-probing every launch, while transient network/auth errors are never cached as unsupported.
+  - Supported routers get instant inline ON/OFF toggling (`CalmSwitch`) plus expandable speed cap (`2/5/8/12 Mbps`), timer, auto-rollback, excluded devices, and manual re-check controls right on Home.
+- **Global Tactile Vibration / Haptic Feedback (`CalmHaptics`, `CalmSwitch`, `CalmComponents`, `PreferencesSheet`, all screens):**
+  - Added semantic haptic engine (`TOGGLE_ON` / `TOGGLE_OFF` / `CONFIRM` / `REJECT` / `CLOCK_TICK` / `CONTEXT_CLICK`) with a crisp `VibrationEffect` fallback and TalkBack awareness.
+  - Upgraded switches, chips, buttons, nav bar, and inline Home cards across the app to tactile haptics, with a **Tactile Vibration** preference toggle in `PreferencesBottomSheet`.
+
 ## [2.2.1] - 2026-12-29 — RE200 Login Fix, Coverage Map Radar Layout, Huawei HG8145V5 Native DNS & Real UDP DNS Benchmark
 
 ### Fixed

@@ -32,6 +32,7 @@ import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.SunMoon
 import androidx.compose.material3.Button
@@ -78,12 +79,15 @@ fun PreferencesBottomSheet(
     themeMode: AppThemeMode,
     accentSeedArgb: Long,
     isArabic: Boolean,
+    hapticsEnabled: Boolean = true,
     onSelectTheme: (AppThemeMode) -> Unit,
     onSelectLanguage: (String) -> Unit,
     onSelectAccentColor: (Long) -> Unit,
+    onToggleHaptics: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val p = calm()
+    val haptics = LocalCalmHaptics.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCustomPicker by remember { mutableStateOf(false) }
     val pickerController = rememberColorPickerController()
@@ -556,7 +560,10 @@ fun PreferencesBottomSheet(
                             }
                             if (maskArgb(accentSeedArgb) != DEFAULT_ACCENT_SEED_ARGB) {
                                 OutlinedButton(
-                                    onClick = { onSelectAccentColor(DEFAULT_ACCENT_SEED_ARGB) },
+                                    onClick = {
+                                        haptics.select()
+                                        onSelectAccentColor(DEFAULT_ACCENT_SEED_ARGB)
+                                    },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
@@ -569,6 +576,51 @@ fun PreferencesBottomSheet(
                                 }
                             }
                         }
+                    }
+
+                    HorizontalDivider(color = p.border)
+
+                    // 4. Tactile Vibration / Haptic Feedback toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(p.cardSoft)
+                            .border(1.dp, if (hapticsEnabled) p.green.border else p.border, RoundedCornerShape(18.dp))
+                            .clickable {
+                                val next = !hapticsEnabled
+                                onToggleHaptics(next)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmIconBox(
+                            icon = Lucide.Smartphone,
+                            tone = if (hapticsEnabled) p.green else p.sand,
+                            size = 38.dp,
+                            corner = 12.dp,
+                            iconSize = 18.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.prefs_haptics_title),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(R.string.prefs_haptics_desc),
+                                fontSize = 11.sp,
+                                color = p.muted,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CalmSwitch(
+                            checked = hapticsEnabled,
+                            onCheckedChange = onToggleHaptics
+                        )
                     }
                 }
             }
