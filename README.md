@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.4.0` (Build `54` • Released `2026-12-30 — Modular Glass Bento Home & Live 3D Router with Dynamic Signal`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.4.1` (Build `55` • Released `2026-12-30 — Animated Pulsing 3D Router Rings & Zero-Truncation Bento Cards`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.4.0`:**
-> - **Modular 3D Hero Router Card (`DashboardScreen`, `img_hero_router_3d.webp`):**
-> - Replaced the monolithic Home hero card with a sleek 4-part glass Bento deck featuring a protruding **3D matte-white dual-antenna router** resting on a glowing neon ring.
-> - Added a **status-reactive Canvas signal, front LED, and neon base ring** that smoothly morph colors across all live states: **Emerald Mint** (Local Wi-Fi connected), **Sky Cyan** (Remote Cloud Bridge), **Warm Amber** (attention needed), **Animated Scanning Wave** (router rebooting), and **Coral-Red with disconnect slash** (Offline).
-> - Kept Monthly Quota (plan pill, percentage, animated progress bar, remaining GB, renewal countdown, and consumed/cap GB) plus the router model cleanly organized, with 1-tap router navigation and zero idle GPU drain.
+> **What's New in `v2.4.1`:**
+> - **Live Animated Neon Rings Under 3D Router (`DashboardScreen`):**
+> - Added a smooth breathing core neon ring (`FastOutSlowInEasing`, growing and shrinking softly) plus two staggered expanding ripple rings radiating beneath the 3D router, synced with a gently pulsing front LED and signal glow.
+> - Refined the front LED pill and offline disconnect slash for sharper hardware fidelity.
+> - **Zero-Truncation Layout Polish Across All Home Bento Cards (`DashboardScreen`):**
 <!-- AUTO-SYNC:END -->
 
 ---

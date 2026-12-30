@@ -7,6 +7,17 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-30 — Animated Pulsing 3D Router Rings & Zero-Truncation Bento Cards
+
+### Added & Improved
+- **Live Animated Neon Rings Under 3D Router (`DashboardScreen`):**
+  - Added a smooth breathing core neon ring (`FastOutSlowInEasing`, growing and shrinking softly) plus two staggered expanding ripple rings radiating beneath the 3D router, synced with a gently pulsing front LED and signal glow.
+  - Refined the front LED pill and offline disconnect slash for sharper hardware fidelity.
+- **Zero-Truncation Layout Polish Across All Home Bento Cards (`DashboardScreen`):**
+  - Moved the quota percentage (`48%`) onto the status badge row and freed full width on the plan pill (`maxLines = 2`) so long plan names like `Super speed 3-(400GB)` never truncate.
+  - Adjusted the Status / Health row to a `65% / 35%` split with compact icon sizing and `maxLines = 3` so `We cannot reach the router right now` displays in full on narrow screens.
+  - Rebalanced the split Devices + Run Speed Test bar (`1.08 / 0.92` weights, sleeker circular icons, `maxLines = 2` safety) so `0 devices connected`, `All devices reviewed`, and `Run Speed Test` never clip in English or Arabic RTL.
+
 ## [2.4.0] - 2026-12-30 — Modular Glass Bento Home & Live 3D Router with Dynamic Signal
 
 ### Added & Improved
