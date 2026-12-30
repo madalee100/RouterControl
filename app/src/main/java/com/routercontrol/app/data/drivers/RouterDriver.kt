@@ -11,6 +11,7 @@ import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.domain.model.RouterQosProbeResult
 import com.routercontrol.app.domain.model.RouterQosRuleRef
+import com.routercontrol.app.domain.model.RouterWifiSettings
 import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModeType
 
@@ -150,7 +151,39 @@ interface RouterDriver {
         channel24: Int
     ): DriverActionResult = DriverActionResult(
         success = false,
-        message = "Open router admin page to set 2.4 GHz channel to $channel24",
+        message = "Open router admin page to set 2.4 GHz channel to ${if (channel24 == 0) "Auto" else channel24}",
+        fallbackRequired = true
+    )
+
+    suspend fun setWifiChannel5(
+        credentials: RouterCredentials,
+        channel5: Int
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to set 5 GHz channel to ${if (channel5 == 0) "Auto" else channel5}",
+        fallbackRequired = true
+    )
+
+    /**
+     * Reads primary 2.4 GHz and 5 GHz Wi-Fi SSID, password, and channel settings from the router
+     * when natively supported. Returns null if the driver does not expose a native read API.
+     */
+    suspend fun getMainWifiSettings(
+        credentials: RouterCredentials
+    ): RouterWifiSettings? = null
+
+    /**
+     * Updates the primary 2.4 GHz or 5 GHz Wi-Fi network name (SSID) and WPA2 password.
+     * Defaults to WebView fallback when a driver does not support native Wi-Fi credential updates.
+     */
+    suspend fun setMainWifiCredentials(
+        credentials: RouterCredentials,
+        is5Ghz: Boolean,
+        ssid: String,
+        password: String
+    ): DriverActionResult = DriverActionResult(
+        success = false,
+        message = "Open router admin page to update ${if (is5Ghz) "5 GHz" else "2.4 GHz"} Wi-Fi name and password",
         fallbackRequired = true
     )
 

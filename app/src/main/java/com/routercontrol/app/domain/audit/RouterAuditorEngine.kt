@@ -9,6 +9,8 @@ import com.routercontrol.app.domain.model.AuditRecommendation
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.DnsBenchmarkResult
+import com.routercontrol.app.domain.model.DnsPresetCategory
+import com.routercontrol.app.domain.model.GlobalDnsPreset
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -374,17 +376,18 @@ class RouterAuditorEngine(
     suspend fun benchmarkDnsServers(
         currentDnsPrimary: String? = null
     ): List<DnsBenchmarkResult> = withContext(Dispatchers.IO) {
-        val basePresets = listOf(
-            DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 0),
-            DnsBenchmarkResult("Google Public DNS", "8.8.8.8", "8.8.4.4", 0),
-            DnsBenchmarkResult("Quad9", "9.9.9.9", "149.112.112.112", 0),
-            DnsBenchmarkResult("OpenDNS", "208.67.222.222", "208.67.220.220", 0),
-            DnsBenchmarkResult("Cloudflare Family Safe", "1.1.1.3", "1.0.0.3", 0, isFamilySafe = true),
-            DnsBenchmarkResult("AdGuard Ad-Block", "94.140.14.14", "94.140.15.15", 0, blocksAds = true),
-            DnsBenchmarkResult("AdGuard Family Safe", "94.140.14.15", "94.140.15.16", 0, isFamilySafe = true, blocksAds = true)
-        )
+        val basePresets = GLOBAL_DNS_PRESETS.map { p ->
+            DnsBenchmarkResult(
+                name = p.name,
+                primaryIp = p.primaryIp,
+                secondaryIp = p.secondaryIp,
+                latencyMs = 0,
+                isFamilySafe = p.isFamilySafe,
+                blocksAds = p.blocksAds
+            )
+        }
         val cleanCurrent = currentDnsPrimary?.trim().orEmpty()
-        val presets = if (cleanCurrent.matches(IPV4_REGEX) && basePresets.none { it.primaryIp == cleanCurrent }) {
+        val presets = if (isValidIpv4(cleanCurrent) && basePresets.none { it.primaryIp == cleanCurrent }) {
             basePresets + DnsBenchmarkResult("Current DNS", cleanCurrent, "", 0)
         } else {
             basePresets
@@ -457,6 +460,197 @@ class RouterAuditorEngine(
         private val TX_ID_GEN = AtomicInteger(1)
         private val IPV4_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
         private val PROBE_DOMAINS = listOf("example.com", "iana.org", "wikipedia.org")
+
+        val CHANNELS_24: List<Int> = (1..13).toList()
+        val NON_OVERLAPPING_CHANNELS_24: List<Int> = listOf(1, 6, 11)
+        val CHANNELS_5_NON_DFS: List<Int> = listOf(36, 40, 44, 48, 149, 153, 157, 161, 165)
+
+        /**
+         * Curated global public DNS catalog covering speed, privacy, security, ad-blocking,
+         * and family-safe filtering. Shared between the live benchmark engine and Router Settings UI.
+         */
+        val GLOBAL_DNS_PRESETS: List<GlobalDnsPreset> = listOf(
+            GlobalDnsPreset(
+                id = "cloudflare",
+                name = "Cloudflare",
+                primaryIp = "1.1.1.1",
+                secondaryIp = "1.0.0.1",
+                category = DnsPresetCategory.SPEED,
+                tagEn = "Fastest & private",
+                tagAr = "الأسرع والخصوصية"
+            ),
+            GlobalDnsPreset(
+                id = "google",
+                name = "Google Public DNS",
+                primaryIp = "8.8.8.8",
+                secondaryIp = "8.8.4.4",
+                category = DnsPresetCategory.SPEED,
+                tagEn = "Reliable global",
+                tagAr = "عالمي ومستقر"
+            ),
+            GlobalDnsPreset(
+                id = "quad9",
+                name = "Quad9",
+                primaryIp = "9.9.9.9",
+                secondaryIp = "149.112.112.112",
+                category = DnsPresetCategory.SECURITY,
+                tagEn = "Blocks malware",
+                tagAr = "حماية من البرمجيات الخبيثة"
+            ),
+            GlobalDnsPreset(
+                id = "opendns",
+                name = "OpenDNS",
+                primaryIp = "208.67.222.222",
+                secondaryIp = "208.67.220.220",
+                category = DnsPresetCategory.PRIVACY,
+                tagEn = "Reliable & safe",
+                tagAr = "موثوق وآمن"
+            ),
+            GlobalDnsPreset(
+                id = "controld",
+                name = "Control D",
+                primaryIp = "76.76.2.0",
+                secondaryIp = "76.76.10.0",
+                category = DnsPresetCategory.SPEED,
+                tagEn = "Fast unfiltered",
+                tagAr = "سريع بدون فلترة"
+            ),
+            GlobalDnsPreset(
+                id = "nextdns",
+                name = "NextDNS",
+                primaryIp = "45.90.28.0",
+                secondaryIp = "45.90.30.0",
+                category = DnsPresetCategory.PRIVACY,
+                tagEn = "Global privacy DNS",
+                tagAr = "DNS خصوصية عالمي"
+            ),
+            GlobalDnsPreset(
+                id = "adguard_ads",
+                name = "AdGuard Ad-Block",
+                primaryIp = "94.140.14.14",
+                secondaryIp = "94.140.15.15",
+                category = DnsPresetCategory.AD_BLOCK,
+                tagEn = "Blocks ads & trackers",
+                tagAr = "حجب الإعلانات والتتبع",
+                blocksAds = true
+            ),
+            GlobalDnsPreset(
+                id = "cloudflare_malware",
+                name = "Cloudflare Security",
+                primaryIp = "1.1.1.2",
+                secondaryIp = "1.0.0.2",
+                category = DnsPresetCategory.SECURITY,
+                tagEn = "Blocks malware",
+                tagAr = "يحجب المواقع الضارة"
+            ),
+            GlobalDnsPreset(
+                id = "cloudflare_family",
+                name = "Cloudflare Family Safe",
+                primaryIp = "1.1.1.3",
+                secondaryIp = "1.0.0.3",
+                category = DnsPresetCategory.FAMILY,
+                tagEn = "Family & malware safe",
+                tagAr = "حماية العائلة والبرمجيات",
+                isFamilySafe = true
+            ),
+            GlobalDnsPreset(
+                id = "adguard_family",
+                name = "AdGuard Family Safe",
+                primaryIp = "94.140.14.15",
+                secondaryIp = "94.140.15.16",
+                category = DnsPresetCategory.FAMILY,
+                tagEn = "Blocks ads & adult sites",
+                tagAr = "حجب الإعلانات والمحتوى",
+                isFamilySafe = true,
+                blocksAds = true
+            ),
+            GlobalDnsPreset(
+                id = "cleanbrowsing_family",
+                name = "CleanBrowsing Family",
+                primaryIp = "185.228.168.168",
+                secondaryIp = "185.228.169.168",
+                category = DnsPresetCategory.FAMILY,
+                tagEn = "Strict family filter",
+                tagAr = "فلتر عائلي قوي",
+                isFamilySafe = true
+            )
+        )
+
+        /**
+         * Strict IPv4 validation (four 0..255 decimal octets, no whitespace or trailing garbage).
+         */
+        fun isValidIpv4(value: String): Boolean {
+            val clean = value.trim()
+            if (!IPV4_REGEX.matches(clean)) return false
+            return clean.split('.').all { part ->
+                val n = part.toIntOrNull()
+                n != null && n in 0..255
+            }
+        }
+
+        /**
+         * Picks the least congested non-overlapping 2.4 GHz channel (1, 6, or 11) using weighted
+         * adjacent-channel overlap scoring (distance <= 2 overlaps strongly in 20 MHz 802.11b/g/n).
+         */
+        fun recommendBestChannel24(
+            channelCounts: Map<Int, Int>,
+            currentChannel: Int? = null
+        ): Int {
+            fun score(ch: Int): Int = channelCounts.entries.sumOf { (otherCh, count) ->
+                val dist = kotlin.math.abs(otherCh - ch)
+                if (dist <= 2) count * (3 - dist) else 0
+            }
+            val minScore = NON_OVERLAPPING_CHANNELS_24.minOf { score(it) }
+            val tied = NON_OVERLAPPING_CHANNELS_24.filter { score(it) == minScore }
+            return if (currentChannel != null && currentChannel in tied) {
+                currentChannel
+            } else {
+                tied.firstOrNull { it == 11 } ?: tied.first()
+            }
+        }
+
+        /**
+         * Picks the least crowded standard non-DFS 5 GHz channel (36–48, 149–165), preferring
+         * the current channel on ties to avoid unnecessary disconnects.
+         */
+        fun recommendBestChannel5(
+            channelCounts5: Map<Int, Int>,
+            currentChannel: Int? = null
+        ): Int {
+            val candidates = CHANNELS_5_NON_DFS
+            val minCount = candidates.minOf { ch -> channelCounts5[ch] ?: 0 }
+            val tied = candidates.filter { (channelCounts5[it] ?: 0) == minCount }
+            return if (currentChannel != null && currentChannel in tied) {
+                currentChannel
+            } else {
+                tied.first()
+            }
+        }
+
+        /**
+         * Validates a Wi-Fi SSID (IEEE 802.11: 1..32 UTF-8 bytes, no control characters).
+         * Returns null if valid, or a short error code ("empty", "too_long", "invalid_chars").
+         */
+        fun validateWifiSsid(ssid: String): String? {
+            val clean = ssid.trim()
+            if (clean.isEmpty()) return "empty"
+            if (clean.toByteArray(Charsets.UTF_8).size > 32) return "too_long"
+            if (clean.any { it.code < 0x20 || it.code == 0x7F }) return "invalid_chars"
+            return null
+        }
+
+        /**
+         * Validates a WPA2-PSK password using router-safe printable ASCII rules
+         * (8..63 chars, excluding `;:"'&` and control chars to avoid breaking router CGI/UCI/Lua forms).
+         * Returns null if valid, or a short error code ("too_short", "too_long", "invalid_chars").
+         */
+        fun validateWifiPassword(password: String): String? {
+            if (password.length < 8) return "too_short"
+            if (password.length > 63) return "too_long"
+            val forbidden = setOf(';', ':', '"', '\'', '&', '\\')
+            if (password.any { it.code !in 0x20..0x7E || it in forbidden }) return "invalid_chars"
+            return null
+        }
 
         /**
          * Selects the fastest reachable standard DNS server (avoiding ad-block/family-safe filtering

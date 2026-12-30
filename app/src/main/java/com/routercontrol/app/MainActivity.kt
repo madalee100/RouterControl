@@ -295,6 +295,13 @@ private fun RouterControlRootScaffold(
     val isDiscoveringAps by repo.isDiscoveringAps.collectAsState()
     val routerConfig by repo.routerConfig.collectAsState()
     val auditReport by repo.auditReport.collectAsState()
+    val wifiSettings by repo.wifiSettings.collectAsState()
+    val dnsBenchmarks by repo.dnsBenchmarks.collectAsState()
+    val channelScanReport by repo.channelScanReport.collectAsState()
+    val isLoadingWifiSettings by repo.isLoadingWifiSettings.collectAsState()
+    val isBenchmarkingDns by repo.isBenchmarkingDns.collectAsState()
+    val isScanningChannels by repo.isScanningChannels.collectAsState()
+    val isApplyingRouterSetting by repo.isApplyingRouterSetting.collectAsState()
     val smartMode by repo.smartMode.collectAsState()
     val smartModePrefs by repo.smartModePrefs.collectAsState()
     val guestWifi by repo.guestWifi.collectAsState()
@@ -742,8 +749,16 @@ private fun RouterControlRootScaffold(
                                 accessPoints = accessPoints,
                                 mainRouterName = status.routerModel,
                                 mainRouterIp = status.gatewayIp,
+                                routerConfig = routerConfig,
+                                wifiSettings = wifiSettings,
+                                dnsBenchmarks = dnsBenchmarks,
+                                channelScanReport = channelScanReport,
                                 isUpdatingGuestWifi = isTogglingGuestWifi,
                                 isDiscoveringAps = isDiscoveringAps,
+                                isLoadingWifiSettings = isLoadingWifiSettings,
+                                isBenchmarkingDns = isBenchmarkingDns,
+                                isScanningChannels = isScanningChannels,
+                                isApplyingRouterSetting = isApplyingRouterSetting,
                                 readLiveSignal = { repo.readLiveWifiSignalDbm() },
                                 onRefreshGuest = {
                                     scope.launch(Dispatchers.IO) {
@@ -764,7 +779,33 @@ private fun RouterControlRootScaffold(
                                 onSaveApCredentials = { ap, ip, drv, useMain, user, pass ->
                                     scope.launch { repo.saveAndTestAccessPointCredentials(ap, ip, drv, useMain, user, pass) }
                                 },
-                                onRebootAp = { ap -> scope.launch { repo.rebootAccessPoint(ap) } }
+                                onRebootAp = { ap -> scope.launch { repo.rebootAccessPoint(ap) } },
+                                onRefreshRouterSettings = {
+                                    scope.launch(Dispatchers.IO) { repo.loadMainWifiSettings(silent = true) }
+                                },
+                                onBenchmarkDns = {
+                                    scope.launch(Dispatchers.IO) { repo.benchmarkGlobalDns() }
+                                },
+                                onApplyDns = { primary, secondary, label ->
+                                    scope.launch(Dispatchers.IO) { repo.applyCustomDns(primary, secondary, label) }
+                                },
+                                onScanWifiChannels = {
+                                    scope.launch(Dispatchers.IO) { repo.scanWifiChannels() }
+                                },
+                                onApplyWifiChannel = { is5Ghz, ch ->
+                                    scope.launch(Dispatchers.IO) { repo.applyWifiChannel(is5Ghz, ch) }
+                                },
+                                onSaveMainWifiCredentials = { is5Ghz, ssid, pass ->
+                                    scope.launch(Dispatchers.IO) { repo.saveMainWifiCredentials(is5Ghz, ssid, pass) }
+                                },
+                                onOpenRouterAdminPage = {
+                                    repo.openRouterAdminWebView(
+                                        titleEn = "Router Settings",
+                                        titleAr = "إعدادات الراوتر",
+                                        hintEn = "Open LAN/DHCP for DNS or Wireless Settings for 2.4/5 GHz channel, name, and password.",
+                                        hintAr = "افتح إعدادات LAN/DHCP لتغيير DNS أو إعدادات الواي فاي للقناة والاسم وكلمة المرور."
+                                    )
+                                }
                             )
 
                             "protection" -> ProtectionScreen(

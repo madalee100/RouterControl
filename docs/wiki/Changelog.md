@@ -7,6 +7,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-30 — Router Settings Tab (Global DNS, 2.4/5 GHz Channels & Wi-Fi) & ZTE ZXHN H188A V6.0 Support
+
+### Added & Improved
+- **New `Router settings` Tab in Network (`NetworkScreen`, `RouterSettingsScreen`, `MainActivity`, EN/AR):**
+  - Expanded the Network frosted-glass segmented capsule switcher from 2 tabs to **3 tabs** (`Guest Wi-Fi` • `Access points` • `Router settings`) with responsive icon-above-label layout so all 3 tabs fit cleanly with zero truncation in English and Arabic RTL.
+  - **Global DNS Catalog & Live Best-DNS Finder (`RouterAuditorEngine`, `RouterControlRepository`):** Added 11 curated global DNS providers (Cloudflare, Google, Quad9, OpenDNS, Control D, NextDNS, AdGuard Ad-Block, Cloudflare Security, Cloudflare Family Safe, AdGuard Family Safe, CleanBrowsing Family) with category filter chips (`All`, `Speed`, `Ad-Block`, `Family`, `Security`), custom IPv4 Primary/Secondary inputs, strict IPv4 validation, and a **Find best DNS for my router** button that runs live parallel RFC 1035 UDP:53 benchmarks and highlights the fastest server for 1-tap apply.
+  - **2.4 GHz & 5 GHz Wi-Fi Channel Optimizer (`RouterAuditorEngine`, `RouterDriver`, drivers):** Added **Find best channels** assist scanning real nearby 2.4 GHz (`1–13`, non-overlapping `1/6/11` scoring) and 5 GHz (`36–48`, `149–165` non-DFS) networks with animated congestion bar charts, `Auto` (`0`) support, and native `setWifiChannel5` across `WeHuaweiDriver`, `WeZteDriver`, `OpenWrtDriver`, and `TpLinkDriver` (with safe WebView fallback on unsupported firmwares).
+  - **Main 2.4 GHz & 5 GHz Wi-Fi Name & Password Editor (`RouterDriver`, `RouterSettingsScreen`, drivers):** Added native `getMainWifiSettings` and `setMainWifiCredentials` across `WeHuaweiDriver` (ONT 5-node `set.cgi` + VDSL JSON), `WeZteDriver`, `OpenWrtDriver`, and `TpLinkDriver`, complete with strong password generator, copy/show toggle, router-safe ASCII validation, reconnect confirmation dialog, and WebView fallback.
+- **Full ZTE ZXHN H188A V6.0 (`V6.0.10P2_TE` / `V6.0.10P3N3_TE`) Lua XML Driver Upgrade (`WeZteDriver`, `DomainModels`, `RouterSettingsAndZteH188aTest`):**
+  - Implemented 2-step authenticated ZTE Lua login (`GET login_entry` → `sess_token` + `login_token` → SHA-256 → `POST login_entry` with `_sessionTOKEN`), lockout seconds reporting, `login_need_refresh` reload, and `\xNN` hex-unescaped `_sessionTmpToken` parsing.
+  - Updated connected device discovery to use real H188A/H288A/H168A endpoints (`accessdev_ssiddev_lua.lua`, `accessdev_landevs_lua.lua`, `localnet_lan_dhcps_lua.lua` with legacy fallbacks) and `localNetStatus` view warm-up with strict XML `<IF_ERRORSTR>SessionTimeout</IF_ERRORSTR>` handling.
+  - Added signed reboot (`devmgr_restartmgr_lua.lua` with `Check` header using RSA-2048 PKCS#1 v1.5 and plain SHA-256 / legacy fallbacks + connection-drop detection).
+  - Added real **VDSL2 line health parsing** (`dsl_interface_status_lua.lua` → SNR, attenuation, max/actual rate, CRC errors), CPU/RAM/uptime parsing (`devmgr_statusmgr_lua.lua`), dual-band Wi-Fi read/write & channel switching (`wlan_wlanbasicadconf_lua.lua` / `wlan_wlanssidconf_lua.lua`), MAC filter fallback (`fw_macfilter_lua.lua`), and DHCP DNS read/write.
+  - Added unit tests in `RouterSettingsAndZteH188aTest` covering DNS catalog validation, 2.4/5 GHz channel recommenders, Wi-Fi SSID/password rules, Huawei ONT 5 GHz channel parsing, and ZTE H188A V6.0 login/token/XML/DSL/RSA-Check helpers.
+  - *Protocol note:* ZTE Lua XML endpoint mappings & signed `Check`-header flow adapted from GPL-3.0 reference [`juacas/zte_tracker`](https://github.com/juacas/zte_tracker); strictly uses user-entered admin credentials (never uses unauthenticated bypasses).
+
 ## [2.5.0] - 2026-12-30 — Full-App Glass Bento Redesign & Studio 3D Hardware Suite
 
 ### Added & Improved

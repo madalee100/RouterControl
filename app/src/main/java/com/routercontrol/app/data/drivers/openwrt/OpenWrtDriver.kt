@@ -193,9 +193,38 @@ class OpenWrtDriver(
     override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
         withContext(Dispatchers.IO) {
             if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
-            val out = rpcExec(credentials, "uci set wireless.radio0.channel='$channel24' && uci commit wireless && wifi reload")
-            DriverActionResult(out != "ERROR", "OpenWrt 2.4 GHz channel set to $channel24", fallbackRequired = out == "ERROR")
+            val valStr = if (channel24 <= 0) "auto" else channel24.toString()
+            val out = rpcExec(credentials, "uci set wireless.radio0.channel='$valStr' && uci commit wireless && wifi reload")
+            DriverActionResult(out != "ERROR", "OpenWrt 2.4 GHz channel set to ${if (channel24 <= 0) "Auto" else channel24}", fallbackRequired = out == "ERROR")
         }
+
+    override suspend fun setWifiChannel5(credentials: RouterCredentials, channel5: Int): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+            val valStr = if (channel5 <= 0) "auto" else channel5.toString()
+            val out = rpcExec(credentials, "uci set wireless.radio1.channel='$valStr' && uci commit wireless && wifi reload")
+            DriverActionResult(out != "ERROR", "OpenWrt 5 GHz channel set to ${if (channel5 <= 0) "Auto" else channel5}", fallbackRequired = out == "ERROR")
+        }
+
+    override suspend fun setMainWifiCredentials(
+        credentials: RouterCredentials,
+        is5Ghz: Boolean,
+        ssid: String,
+        password: String
+    ): DriverActionResult = withContext(Dispatchers.IO) {
+        if (authToken.isBlank() && credentials.password.isNotBlank()) login(credentials)
+        val iface = if (is5Ghz) "default_radio1" else "default_radio0"
+        val bandLabel = if (is5Ghz) "5 GHz" else "2.4 GHz"
+        val safeSsid = ssid.trim().replace("'", "'\\''")
+        val safePass = password.replace("'", "'\\''")
+        val cmd = "uci set wireless.$iface.ssid='$safeSsid' && uci set wireless.$iface.key='$safePass' && uci commit wireless && wifi reload"
+        val out = rpcExec(credentials, cmd)
+        DriverActionResult(
+            out != "ERROR",
+            if (out != "ERROR") "OpenWrt $bandLabel Wi-Fi updated to '${ssid.trim()}'" else "Open LuCI WebView to update $bandLabel Wi-Fi",
+            fallbackRequired = out == "ERROR"
+        )
+    }
 
     override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
         withContext(Dispatchers.IO) {

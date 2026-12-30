@@ -942,8 +942,35 @@ class TpLinkDriver(
     override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
         postDs(credentials, """{"wireless":{"wlan_wps_2g":{"enable":"${if (enabled) 1 else 0}"}},"method":"set"}""", "WPS ${if (enabled) "enabled" else "disabled"} on TP-Link")
 
-    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
-        postDs(credentials, """{"wireless":{"wlan_host_2g":{"channel":"$channel24"}},"method":"set"}""", "TP-Link 2.4 GHz channel set to $channel24")
+    override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult {
+        val chVal = if (channel24 <= 0) "0" else channel24.toString()
+        val label = if (channel24 <= 0) "Auto" else "$channel24"
+        return postDs(credentials, """{"wireless":{"wlan_host_2g":{"channel":"$chVal"}},"method":"set"}""", "TP-Link 2.4 GHz channel set to $label")
+    }
+
+    override suspend fun setWifiChannel5(credentials: RouterCredentials, channel5: Int): DriverActionResult {
+        val chVal = if (channel5 <= 0) "0" else channel5.toString()
+        val label = if (channel5 <= 0) "Auto" else "$channel5"
+        return postDs(credentials, """{"wireless":{"wlan_host_5g":{"channel":"$chVal"}},"method":"set"}""", "TP-Link 5 GHz channel set to $label")
+    }
+
+    override suspend fun setMainWifiCredentials(
+        credentials: RouterCredentials,
+        is5Ghz: Boolean,
+        ssid: String,
+        password: String
+    ): DriverActionResult {
+        val section = if (is5Ghz) "wlan_host_5g" else "wlan_host_2g"
+        val bandLabel = if (is5Ghz) "5 GHz" else "2.4 GHz"
+        val cleanSsid = ssid.trim()
+        val escSsid = cleanSsid.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escPass = password.replace("\\", "\\\\").replace("\"", "\\\"")
+        return postDs(
+            credentials,
+            """{"wireless":{"$section":{"ssid":"$escSsid","key":"$escPass"}},"method":"set"}""",
+            "TP-Link $bandLabel Wi-Fi updated to '$cleanSsid'"
+        )
+    }
 
     override suspend fun probeQosSupport(credentials: RouterCredentials): RouterQosProbeResult =
         RouterQosProbeResult(

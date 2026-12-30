@@ -40,31 +40,39 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Wifi
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.ClientDevice
+import com.routercontrol.app.domain.model.DnsBenchmarkResult
 import com.routercontrol.app.domain.model.GuestWifiState
+import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.domain.model.RouterWifiSettings
+import com.routercontrol.app.domain.model.WifiChannelScanReport
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.guest.GuestWifiScreen
 
 enum class NetworkTab {
     GUEST_WIFI,
-    ACCESS_POINTS
+    ACCESS_POINTS,
+    ROUTER_SETTINGS
 }
 
 /**
- * Unified 2-Tab Network Screen:
+ * Unified 3-Tab Network Screen:
  *  - Tab 1: Guest Wi-Fi (master toggle, live connected guest devices, QR share, credentials)
  *  - Tab 2: Access Points (main router root node, live Placement Radar, AP management)
+ *  - Tab 3: Router Settings (Global DNS + Best DNS finder, 2.4/5 GHz Channels, Main Wi-Fi SSID & Password)
  */
 @Composable
 fun NetworkScreen(
@@ -76,8 +84,16 @@ fun NetworkScreen(
     accessPoints: List<AccessPointNode>,
     mainRouterName: String,
     mainRouterIp: String,
+    routerConfig: RouterConfigSnapshot = RouterConfigSnapshot(),
+    wifiSettings: RouterWifiSettings = RouterWifiSettings(),
+    dnsBenchmarks: List<DnsBenchmarkResult> = emptyList(),
+    channelScanReport: WifiChannelScanReport? = null,
     isUpdatingGuestWifi: Boolean = false,
     isDiscoveringAps: Boolean = false,
+    isLoadingWifiSettings: Boolean = false,
+    isBenchmarkingDns: Boolean = false,
+    isScanningChannels: Boolean = false,
+    isApplyingRouterSetting: Boolean = false,
     readLiveSignal: () -> Pair<Int, Int>,
     onRefreshGuest: () -> Unit,
     onStartGuest: (String, String, Boolean) -> Unit,
@@ -87,7 +103,14 @@ fun NetworkScreen(
     onDiscoverAps: () -> Unit,
     onUpdateApAppearance: (AccessPointNode, String, String?) -> Unit = { _, _, _ -> },
     onSaveApCredentials: (AccessPointNode, String, RouterDriverType, Boolean, String, String) -> Unit,
-    onRebootAp: (AccessPointNode) -> Unit
+    onRebootAp: (AccessPointNode) -> Unit,
+    onRefreshRouterSettings: () -> Unit = {},
+    onBenchmarkDns: () -> Unit = {},
+    onApplyDns: (String, String, String) -> Unit = { _, _, _ -> },
+    onScanWifiChannels: () -> Unit = {},
+    onApplyWifiChannel: (Boolean, Int) -> Unit = { _, _ -> },
+    onSaveMainWifiCredentials: (Boolean, String, String) -> Unit = { _, _, _ -> },
+    onOpenRouterAdminPage: () -> Unit = {}
 ) {
     val p = calm()
     val isDark = p.bg.luminance() < 0.5f
@@ -108,7 +131,7 @@ fun NetworkScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Frosted-glass Segmented 2-Tab Pill Switcher
+        // Frosted-glass Segmented 3-Tab Pill Switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,6 +160,16 @@ fun NetworkScreen(
                 badgeTextColor = p.sageText,
                 selected = selectedTab == NetworkTab.ACCESS_POINTS,
                 onClick = { onSelectTab(NetworkTab.ACCESS_POINTS) },
+                modifier = Modifier.weight(1f)
+            )
+            NetworkSegmentTab(
+                title = stringResource(R.string.network_router_settings_title),
+                icon = Lucide.Settings,
+                badge = null,
+                badgeColor = p.blue.soft,
+                badgeTextColor = p.blue.text,
+                selected = selectedTab == NetworkTab.ROUTER_SETTINGS,
+                onClick = { onSelectTab(NetworkTab.ROUTER_SETTINGS) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -174,6 +207,28 @@ fun NetworkScreen(
                     onRebootAp = onRebootAp,
                     bottomSpacerDp = 96
                 )
+
+                NetworkTab.ROUTER_SETTINGS -> RouterSettingsScreen(
+                    routerModel = mainRouterName,
+                    gatewayIp = mainRouterIp,
+                    routerConfig = routerConfig,
+                    wifiSettings = wifiSettings,
+                    dnsBenchmarks = dnsBenchmarks,
+                    channelScanReport = channelScanReport,
+                    guestManager = guestManager,
+                    isLoadingSettings = isLoadingWifiSettings,
+                    isBenchmarkingDns = isBenchmarkingDns,
+                    isScanningChannels = isScanningChannels,
+                    isApplying = isApplyingRouterSetting,
+                    onRefreshSettings = onRefreshRouterSettings,
+                    onBenchmarkDns = onBenchmarkDns,
+                    onApplyDns = onApplyDns,
+                    onScanChannels = onScanWifiChannels,
+                    onApplyChannel = onApplyWifiChannel,
+                    onSaveWifiCredentials = onSaveMainWifiCredentials,
+                    onOpenAdminPage = onOpenRouterAdminPage,
+                    bottomSpacerDp = 96
+                )
             }
         }
     }
@@ -201,9 +256,9 @@ private fun NetworkSegmentTab(
     )
     val shape = RoundedCornerShape(16.dp)
 
-    Row(
+    Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .then(
                 if (selected) {
                     Modifier.shadow(
@@ -233,43 +288,48 @@ private fun NetworkSegmentTab(
                 }
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = title,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-            color = fg,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        if (!badge.isNullOrBlank()) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (selected) Color.White.copy(alpha = 0.22f) else badgeColor)
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = badge,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (selected) Color.White else badgeTextColor
-                )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(15.dp)
+            )
+            if (!badge.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White.copy(alpha = 0.22f) else badgeColor)
+                        .padding(horizontal = 5.dp, vertical = 0.5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badge,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (selected) Color.White else badgeTextColor
+                    )
+                }
             }
         }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = title,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+            color = fg,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

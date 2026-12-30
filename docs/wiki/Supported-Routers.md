@@ -7,7 +7,7 @@ Router Control uses a modular **RouterDriver Adapter Architecture** (`RouterDriv
 | Driver | Models / Firmware | Native Capabilities |
 | :--- | :--- | :--- |
 | **WE / Huawei** (`WeHuaweiDriver`) | HG630 V2, HG633, DG8045, DN8245V, **EchoLife HG8145V5 (`TEDATA2` Fiber ONT)** | Login, Connected Devices, MAC Filter Block/Unblock, Reboot, Wi-Fi Toggle, Guest Wi-Fi (ON/OFF + Isolation + Live/QR Sync), Family DNS, VDSL/Fiber Line Health |
-| **WE / ZTE** (`WeZteDriver`) | ZXHN H168N (V3.1 / V3.5), H188A, H108N | Login, Connected Devices, MAC Filter Block/Unblock, Reboot, Wi-Fi Toggle, Guest Wi-Fi, Family DNS |
+| **WE / ZTE** (`WeZteDriver`) | **ZXHN H188A V6.0** (`V6.0.10P2_TE` / `V6.0.10P3N3_TE`), ZXHN H168N (V3.1 / V3.5), H288A, H168A, H169A, H2640, H3600P, H3640, H388X, H108N | 2-step `sess_token` + SHA-256 Login, Connected Devices (`accessdev_ssiddev_lua.lua` / `accessdev_landevs_lua.lua`), MAC Filter Block/Unblock, RSA-2048 Signed Reboot (`Check` header), VDSL2 Line Health (`dsl_interface_status_lua.lua`), Main Wi-Fi 2.4/5 GHz Read/Write & Channels, Guest Wi-Fi, Family/Global DNS |
 | **TP-Link / Mercusys** (`TpLinkDriver`) | Archer / WR / Deco / Mercusys HTTP API | Login, Devices, MAC Block/Unblock, Reboot, Wi-Fi Toggle, Guest Wi-Fi, QoS |
 | **OpenWrt** (`OpenWrtDriver`) | LuCI JSON-RPC (`/cgi-bin/luci/rpc`) | Full native Devices, Firewall MAC Block, Reboot, Wi-Fi, Guest Wi-Fi, SQM/CAKE QoS, DNS |
 | **MikroTik** (`MikroTikDriver`) | RouterOS v7 REST API | Full native DHCP Leases, Firewall Drop Rules, Reboot, Simple Queue QoS, DNS |

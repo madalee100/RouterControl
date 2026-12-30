@@ -82,6 +82,7 @@ import com.routercontrol.app.domain.model.BandwidthSnapshot
 import com.routercontrol.app.domain.model.CachedQosCapability
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.domain.model.DnsBenchmarkResult
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.IgnoredNetworkEntry
@@ -106,12 +107,15 @@ import com.routercontrol.app.domain.model.RouterProfile
 import com.routercontrol.app.domain.model.RouterQosProbeResult
 import com.routercontrol.app.domain.model.RouterQosRuleRef
 import com.routercontrol.app.domain.model.RouterSchedule
+import com.routercontrol.app.domain.model.RouterWifiSettings
 import com.routercontrol.app.domain.model.ScheduleType
 import com.routercontrol.app.domain.model.SmartModeApplyConfig
 import com.routercontrol.app.domain.model.SmartModePreferences
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
+import com.routercontrol.app.domain.model.WifiChannelScanReport
+import com.routercontrol.app.domain.model.WifiRadioInfo
 import com.routercontrol.app.domain.modes.SmartModesEngine
 import com.routercontrol.app.core.work.DeviceResumeWorker
 import com.routercontrol.app.core.work.IspQuotaSyncWorker
@@ -272,6 +276,27 @@ class RouterControlRepository(
 
     private val _auditReport = MutableStateFlow<AuditReport?>(null)
     val auditReport: StateFlow<AuditReport?> = _auditReport.asStateFlow()
+
+    private val _wifiSettings = MutableStateFlow(RouterWifiSettings())
+    val wifiSettings: StateFlow<RouterWifiSettings> = _wifiSettings.asStateFlow()
+
+    private val _dnsBenchmarks = MutableStateFlow<List<DnsBenchmarkResult>>(emptyList())
+    val dnsBenchmarks: StateFlow<List<DnsBenchmarkResult>> = _dnsBenchmarks.asStateFlow()
+
+    private val _channelScanReport = MutableStateFlow<WifiChannelScanReport?>(null)
+    val channelScanReport: StateFlow<WifiChannelScanReport?> = _channelScanReport.asStateFlow()
+
+    private val _isLoadingWifiSettings = MutableStateFlow(false)
+    val isLoadingWifiSettings: StateFlow<Boolean> = _isLoadingWifiSettings.asStateFlow()
+
+    private val _isBenchmarkingDns = MutableStateFlow(false)
+    val isBenchmarkingDns: StateFlow<Boolean> = _isBenchmarkingDns.asStateFlow()
+
+    private val _isScanningChannels = MutableStateFlow(false)
+    val isScanningChannels: StateFlow<Boolean> = _isScanningChannels.asStateFlow()
+
+    private val _isApplyingRouterSetting = MutableStateFlow(false)
+    val isApplyingRouterSetting: StateFlow<Boolean> = _isApplyingRouterSetting.asStateFlow()
 
     private val _smartMode = MutableStateFlow(SmartModeState())
     val smartMode: StateFlow<SmartModeState> = _smartMode.asStateFlow()
@@ -1612,6 +1637,9 @@ class RouterControlRepository(
         _accessPoints.value = db.accessPointDao().getByProfile(activated.id).map { PlacementAdvisor.enrichAccessPoint(it.toDomain()) }
         _routerConfig.value = RouterConfigSnapshot()
         _auditReport.value = null
+        _wifiSettings.value = RouterWifiSettings()
+        _dnsBenchmarks.value = emptyList()
+        _channelScanReport.value = null
 
         val isAr = Locale.getDefault().language.startsWith("ar")
         postBanner(
@@ -1713,6 +1741,9 @@ class RouterControlRepository(
         _accessPoints.value = emptyList()
         _routerConfig.value = RouterConfigSnapshot()
         _auditReport.value = null
+        _wifiSettings.value = RouterWifiSettings()
+        _dnsBenchmarks.value = emptyList()
+        _channelScanReport.value = null
 
         // Seed clean default schedules for the new place
         db.scheduleDao().upsert(
@@ -4164,6 +4195,9 @@ class RouterControlRepository(
             measuredDownMbps = _bandwidth.value.downloadMbps.takeIf { it > 0.0 }
         )
         _auditReport.value = report
+        if (report.dnsBenchmarks.isNotEmpty()) {
+            _dnsBenchmarks.value = report.dnsBenchmarks
+        }
         return report
     }
 
@@ -4983,6 +5017,387 @@ class RouterControlRepository(
 
     fun dismissAdultShieldRefreshPrompt() {
         _adultShield.value = _adultShield.value.copy(needsDeviceRefresh = false)
+    }
+
+    // =========================================================================
+    // Router Settings Tab: Global DNS, 2.4/5 GHz Channels, Main Wi-Fi Credentials
+    // =========================================================================
+
+    suspend fun loadMainWifiSettings(silent: Boolean = false): RouterWifiSettings {
+        if (_isLoadingWifiSettings.value) return _wifiSettings.value
+        _isLoadingWifiSettings.value = true
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        return try {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank()) {
+                runCatching { driver.login(creds) }
+            }
+            val loaded = withTimeoutOrNull(20_000L) {
+                runCatching { driver.getMainWifiSettings(creds) }.getOrNull()
+            }
+            val cfg = runCatching {
+                withTimeoutOrNull(12_000L) { driver.getRouterConfig(creds) }
+            }.getOrNull()
+            if (cfg != null) {
+                _routerConfig.value = cfg
+            }
+            val activeCfg = cfg ?: _routerConfig.value
+            val currentSsid = _networkStatus.value.ssid
+                .takeIf { it.isNotBlank() && !it.equals("Wi-Fi Network", ignoreCase = true) }
+                .orEmpty()
+            val merged = if (loaded != null) {
+                _routerConfig.value = _routerConfig.value.copy(
+                    wifiChannel24 = if (loaded.radio24.channel > 0) loaded.radio24.channel else _routerConfig.value.wifiChannel24,
+                    wifiChannel5 = if (loaded.radio5.channel > 0) loaded.radio5.channel else _routerConfig.value.wifiChannel5,
+                    autoChannel24 = loaded.radio24.autoChannel,
+                    autoChannel5 = loaded.radio5.autoChannel,
+                    ssid24 = loaded.radio24.ssid.ifBlank { _routerConfig.value.ssid24 },
+                    password24 = loaded.radio24.password.ifBlank { _routerConfig.value.password24 },
+                    ssid5 = loaded.radio5.ssid.ifBlank { _routerConfig.value.ssid5 },
+                    password5 = loaded.radio5.password.ifBlank { _routerConfig.value.password5 }
+                )
+                loaded
+            } else {
+                RouterWifiSettings(
+                    radio24 = WifiRadioInfo(
+                        band = "2.4G",
+                        ssid = activeCfg.ssid24.ifBlank { currentSsid },
+                        password = activeCfg.password24,
+                        channel = if (activeCfg.autoChannel24) 0 else activeCfg.wifiChannel24,
+                        autoChannel = activeCfg.autoChannel24
+                    ),
+                    radio5 = WifiRadioInfo(
+                        band = "5G",
+                        ssid = activeCfg.ssid5,
+                        password = activeCfg.password5,
+                        channel = if (activeCfg.autoChannel5) 0 else activeCfg.wifiChannel5,
+                        autoChannel = activeCfg.autoChannel5
+                    ),
+                    hasDualBand = true,
+                    loadedFromRouter = false
+                )
+            }
+            _wifiSettings.value = merged
+            if (!silent) {
+                postBanner(
+                    if (merged.loadedFromRouter) {
+                        if (isAr) "تم تحديث إعدادات الراوتر بنجاح" else "Router settings refreshed"
+                    } else {
+                        if (isAr) "تم تحديث الحالة الأساسية — بعض الإعدادات قد تتطلب فتح صفحة الراوتر"
+                        else "Synced basic status — some settings may open the router page"
+                    }
+                )
+            }
+            merged
+        } finally {
+            _isLoadingWifiSettings.value = false
+        }
+    }
+
+    suspend fun benchmarkGlobalDns(): List<DnsBenchmarkResult> {
+        if (_isBenchmarkingDns.value) return _dnsBenchmarks.value
+        _isBenchmarkingDns.value = true
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        return try {
+            val currentPrimary = _routerConfig.value.currentDnsPrimary
+            val results = auditor.benchmarkDnsServers(currentDnsPrimary = currentPrimary)
+            _dnsBenchmarks.value = results
+            _auditReport.value = _auditReport.value?.copy(dnsBenchmarks = results)
+            val best = RouterAuditorEngine.pickFastestStandardDns(results)
+            if (best != null) {
+                postBanner(
+                    if (isAr) "أفضل DNS لشبكتك: ${best.name} (${best.latencyMs} ms)"
+                    else "Best DNS for your router: ${best.name} (${best.latencyMs} ms)"
+                )
+            } else {
+                postBanner(
+                    if (isAr) "تعذّر الوصول لخوادم DNS أثناء الاختبار — تحقق من الاتصال"
+                    else "No DNS servers responded during test — check your connection"
+                )
+            }
+            results
+        } finally {
+            _isBenchmarkingDns.value = false
+        }
+    }
+
+    suspend fun applyCustomDns(
+        primaryDns: String,
+        secondaryDns: String,
+        label: String = ""
+    ): DriverActionResult {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val cleanPrimary = primaryDns.trim()
+        val cleanSecondary = secondaryDns.trim()
+        if (!RouterAuditorEngine.isValidIpv4(cleanPrimary)) {
+            val msg = if (isAr) "عنوان DNS الأساسي غير صالح" else "Primary DNS address is not a valid IPv4"
+            postBanner(msg)
+            return DriverActionResult(false, msg)
+        }
+        if (cleanSecondary.isNotBlank() && !RouterAuditorEngine.isValidIpv4(cleanSecondary)) {
+            val msg = if (isAr) "عنوان DNS الثانوي غير صالح" else "Secondary DNS address is not a valid IPv4"
+            postBanner(msg)
+            return DriverActionResult(false, msg)
+        }
+        _isApplyingRouterSetting.value = true
+        return try {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank()) {
+                runCatching { driver.login(creds) }
+            }
+            val res = withTimeoutOrNull(25_000L) {
+                driver.setDnsServers(creds, cleanPrimary, cleanSecondary)
+            } ?: DriverActionResult(
+                success = false,
+                message = if (isAr) "انتهت مهلة الاتصال بالراوتر" else "Router timed out while updating DNS",
+                fallbackRequired = true
+            )
+            val displayLabel = label.ifBlank { cleanPrimary }
+            if (res.success) {
+                _routerConfig.value = _routerConfig.value.copy(
+                    currentDnsPrimary = cleanPrimary,
+                    currentDnsSecondary = cleanSecondary
+                )
+                logEvent(
+                    category = "DNS",
+                    titleEn = "DNS updated to $displayLabel",
+                    titleAr = "تم تغيير DNS إلى $displayLabel",
+                    detailEn = "$cleanPrimary${if (cleanSecondary.isNotBlank()) " / $cleanSecondary" else ""}",
+                    detailAr = "$cleanPrimary${if (cleanSecondary.isNotBlank()) " / $cleanSecondary" else ""}",
+                    severity = AuditSeverity.PASS
+                )
+                postBanner(
+                    if (isAr) "تم تغيير DNS إلى $displayLabel ($cleanPrimary)"
+                    else "DNS updated to $displayLabel ($cleanPrimary)"
+                )
+            } else if (res.fallbackRequired) {
+                postBanner(res.message)
+                openRouterAdminWebView(
+                    titleEn = "Change Router DNS",
+                    titleAr = "تغيير DNS الراوتر",
+                    hintEn = "Set Primary DNS to $cleanPrimary${if (cleanSecondary.isNotBlank()) " and Secondary to $cleanSecondary" else ""} in DHCP/DNS settings.",
+                    hintAr = "اضبط DNS الأساسي على $cleanPrimary${if (cleanSecondary.isNotBlank()) " والثانوي على $cleanSecondary" else ""} من إعدادات DHCP/DNS."
+                )
+            } else {
+                postBanner(res.message)
+            }
+            res
+        } finally {
+            _isApplyingRouterSetting.value = false
+        }
+    }
+
+    suspend fun scanWifiChannels(): WifiChannelScanReport {
+        if (_isScanningChannels.value) return _channelScanReport.value ?: WifiChannelScanReport()
+        _isScanningChannels.value = true
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        return try {
+            val gw = gatewayDiscovery.discover()
+            val scanResults = if (gw.isOnWifi) gatewayDiscovery.getWifiScanResults() else emptyList()
+            val counts24 = scanResults
+                .filter { it.frequency in 2400..2500 }
+                .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
+                .eachCount()
+            val counts5 = scanResults
+                .filter { it.frequency in 5150..5850 }
+                .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
+                .eachCount()
+
+            val current24 = _routerConfig.value.wifiChannel24.takeIf { it in 1..13 }
+            val current5 = _routerConfig.value.wifiChannel5.takeIf { it in 36..165 }
+            val best24 = RouterAuditorEngine.recommendBestChannel24(counts24, currentChannel = current24)
+            val best5 = RouterAuditorEngine.recommendBestChannel5(counts5, currentChannel = current5)
+            val report = WifiChannelScanReport(
+                channelCounts24 = counts24,
+                channelCounts5 = counts5,
+                recommendedChannel24 = best24,
+                recommendedChannel5 = best5,
+                totalNetworks24 = counts24.values.sum(),
+                totalNetworks5 = counts5.values.sum(),
+                scanSucceeded = scanResults.isNotEmpty(),
+                scannedAtMillis = System.currentTimeMillis()
+            )
+            _channelScanReport.value = report
+            if (counts24.isNotEmpty()) {
+                _auditReport.value = _auditReport.value?.copy(
+                    channelCongestion = counts24,
+                    recommendedChannel24 = best24
+                )
+            }
+            postBanner(
+                if (report.scanSucceeded) {
+                    if (isAr) "أفضل قناة مقترحة: 2.4G → $best24 • 5G → $best5"
+                    else "Best channels found: 2.4G → $best24 • 5G → $best5"
+                } else {
+                    if (isAr) "لم تتوفر نتائج فحص الشبكات القريبة — تأكد من تفعيل الواي فاي والموقع"
+                    else "No nearby Wi-Fi scan results — check Wi-Fi & Location permission"
+                }
+            )
+            report
+        } finally {
+            _isScanningChannels.value = false
+        }
+    }
+
+    suspend fun applyWifiChannel(is5Ghz: Boolean, channel: Int): DriverActionResult {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val bandLabel = if (is5Ghz) "5 GHz" else "2.4 GHz"
+        val chLabel = if (channel <= 0) {
+            if (isAr) "تلقائي" else "Auto"
+        } else {
+            channel.toString()
+        }
+        _isApplyingRouterSetting.value = true
+        return try {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank()) {
+                runCatching { driver.login(creds) }
+            }
+            val res = withTimeoutOrNull(25_000L) {
+                if (is5Ghz) driver.setWifiChannel5(creds, channel) else driver.setWifiChannel(creds, channel)
+            } ?: DriverActionResult(
+                success = false,
+                message = if (isAr) "انتهت مهلة الاتصال بالراوتر" else "Router timed out while changing channel",
+                fallbackRequired = true
+            )
+            if (res.success) {
+                if (is5Ghz) {
+                    _routerConfig.value = _routerConfig.value.copy(
+                        wifiChannel5 = if (channel > 0) channel else _routerConfig.value.wifiChannel5,
+                        autoChannel5 = channel <= 0
+                    )
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio5 = _wifiSettings.value.radio5.copy(
+                            channel = channel.coerceAtLeast(0),
+                            autoChannel = channel <= 0
+                        )
+                    )
+                } else {
+                    _routerConfig.value = _routerConfig.value.copy(
+                        wifiChannel24 = if (channel > 0) channel else _routerConfig.value.wifiChannel24,
+                        autoChannel24 = channel <= 0
+                    )
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio24 = _wifiSettings.value.radio24.copy(
+                            channel = channel.coerceAtLeast(0),
+                            autoChannel = channel <= 0
+                        )
+                    )
+                }
+                logEvent(
+                    category = "Wi-Fi",
+                    titleEn = "$bandLabel channel set to $chLabel",
+                    titleAr = "تم تغيير قناة $bandLabel إلى $chLabel",
+                    detailEn = res.message,
+                    detailAr = res.message,
+                    severity = AuditSeverity.PASS
+                )
+                postBanner(
+                    if (isAr) "تم ضبط قناة $bandLabel على $chLabel"
+                    else "$bandLabel channel set to $chLabel"
+                )
+            } else if (res.fallbackRequired) {
+                postBanner(res.message)
+                openRouterAdminWebView(
+                    titleEn = "Change $bandLabel Channel",
+                    titleAr = "تغيير قناة $bandLabel",
+                    hintEn = "Open Wireless Advanced Settings and set $bandLabel channel to $chLabel.",
+                    hintAr = "افتح إعدادات الواي فاي المتقدمة واضبط قناة $bandLabel على $chLabel."
+                )
+            } else {
+                postBanner(res.message)
+            }
+            res
+        } finally {
+            _isApplyingRouterSetting.value = false
+        }
+    }
+
+    suspend fun saveMainWifiCredentials(
+        is5Ghz: Boolean,
+        ssid: String,
+        password: String
+    ): DriverActionResult {
+        val isAr = Locale.getDefault().language.startsWith("ar")
+        val bandLabel = if (is5Ghz) "5 GHz" else "2.4 GHz"
+        val cleanSsid = ssid.trim()
+        val ssidErr = RouterAuditorEngine.validateWifiSsid(cleanSsid)
+        if (ssidErr != null) {
+            val msg = when (ssidErr) {
+                "empty" -> if (isAr) "اسم الشبكة لا يمكن أن يكون فارغاً" else "Wi-Fi name cannot be empty"
+                "too_long" -> if (isAr) "اسم الشبكة يجب ألا يتجاوز 32 بايت" else "Wi-Fi name must be 32 bytes or fewer"
+                else -> if (isAr) "اسم الشبكة يحتوي على رموز غير صالحة" else "Wi-Fi name contains invalid characters"
+            }
+            postBanner(msg)
+            return DriverActionResult(false, msg)
+        }
+        val passErr = RouterAuditorEngine.validateWifiPassword(password)
+        if (passErr != null) {
+            val msg = when (passErr) {
+                "too_short" -> if (isAr) "كلمة المرور يجب أن تكون 8 أحرف على الأقل" else "Password must be at least 8 characters"
+                "too_long" -> if (isAr) "كلمة المرور يجب ألا تتجاوز 63 حرفاً" else "Password must be 63 characters or fewer"
+                else -> if (isAr) "تجنب الرموز ; : \" ' & \\ أو الأحرف العربية في كلمة مرور الواي فاي" else "Use printable ASCII chars (avoid ; : \" ' & \\)"
+            }
+            postBanner(msg)
+            return DriverActionResult(false, msg)
+        }
+        _isApplyingRouterSetting.value = true
+        return try {
+            val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+            val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+            if (profile.encryptedPassword.isNotBlank()) {
+                runCatching { driver.login(creds) }
+            }
+            val res = withTimeoutOrNull(25_000L) {
+                driver.setMainWifiCredentials(creds, is5Ghz, cleanSsid, password)
+            } ?: DriverActionResult(
+                success = false,
+                message = if (isAr) "انتهت مهلة الاتصال بالراوتر — تحقق مما إذا كانت الشبكة أعيد تشغيلها"
+                else "Router timed out — check if Wi-Fi restarted with the new details",
+                fallbackRequired = true
+            )
+            if (res.success) {
+                if (is5Ghz) {
+                    _routerConfig.value = _routerConfig.value.copy(ssid5 = cleanSsid, password5 = password)
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio5 = _wifiSettings.value.radio5.copy(ssid = cleanSsid, password = password)
+                    )
+                } else {
+                    _routerConfig.value = _routerConfig.value.copy(ssid24 = cleanSsid, password24 = password)
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio24 = _wifiSettings.value.radio24.copy(ssid = cleanSsid, password = password)
+                    )
+                }
+                logEvent(
+                    category = "Wi-Fi",
+                    titleEn = "$bandLabel Wi-Fi updated ($cleanSsid)",
+                    titleAr = "تم تحديث واي فاي $bandLabel ($cleanSsid)",
+                    detailEn = "SSID and password updated. Reconnect devices with the new password.",
+                    detailAr = "تم تحديث اسم الشبكة وكلمة المرور. أعد توصيل الأجهزة بكلمة المرور الجديدة.",
+                    severity = AuditSeverity.PASS
+                )
+                postBanner(
+                    if (isAr) "تم تحديث شبكة $bandLabel إلى «$cleanSsid»"
+                    else "$bandLabel Wi-Fi updated to \"$cleanSsid\""
+                )
+            } else if (res.fallbackRequired) {
+                postBanner(res.message)
+                openRouterAdminWebView(
+                    titleEn = "Update $bandLabel Wi-Fi",
+                    titleAr = "تحديث واي فاي $bandLabel",
+                    hintEn = "Open $bandLabel Basic Wi-Fi settings and update SSID to \"$cleanSsid\" and password.",
+                    hintAr = "افتح إعدادات الواي فاي الأساسية $bandLabel وحدّث الاسم إلى «$cleanSsid» وكلمة المرور."
+                )
+            } else {
+                postBanner(res.message)
+            }
+            res
+        } finally {
+            _isApplyingRouterSetting.value = false
+        }
     }
 
     suspend fun sendWakeOnLan(mac: String): Result<Unit> {

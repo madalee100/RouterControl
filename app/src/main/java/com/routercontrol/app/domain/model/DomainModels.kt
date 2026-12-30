@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 enum class RouterDriverType(val displayName: String) {
     AUTO("Auto-Detect"),
     WE_HUAWEI("WE / Huawei (HG8145V5 / HG630 / DG8045 / DN8245V)"),
-    WE_ZTE("WE / ZTE (H168N / H188A / H108N)"),
+    WE_ZTE("WE / ZTE (H188A V6.0 / H168N / H288A / H108N)"),
     TP_LINK("TP-Link / Mercusys"),
     OPENWRT("OpenWrt (LuCI)"),
     MIKROTIK("MikroTik (RouterOS)"),
@@ -338,6 +338,12 @@ data class RouterConfigSnapshot(
     val currentDnsSecondary: String = "8.8.8.8",
     val wifiChannel24: Int = 6,
     val wifiChannel5: Int = 36,
+    val autoChannel24: Boolean = false,
+    val autoChannel5: Boolean = false,
+    val ssid24: String = "",
+    val password24: String = "",
+    val ssid5: String = "",
+    val password5: String = "",
     val wifiEnabled: Boolean = true,
     val guestWifiEnabled: Boolean = false,
     val vdslStats: VdslLineStats? = null
@@ -709,3 +715,48 @@ data class RouterAdminWebViewRequest(
     val username: String = "",
     val password: String = ""
 )
+
+data class WifiRadioInfo(
+    val band: String, // "2.4G" or "5G"
+    val ssid: String = "",
+    val password: String = "",
+    val channel: Int = 0, // 0 = Auto
+    val autoChannel: Boolean = false,
+    val enabled: Boolean = true,
+    val supported: Boolean = true
+)
+
+data class RouterWifiSettings(
+    val radio24: WifiRadioInfo = WifiRadioInfo(band = "2.4G", channel = 6),
+    val radio5: WifiRadioInfo = WifiRadioInfo(band = "5G", channel = 36),
+    val hasDualBand: Boolean = true,
+    val loadedFromRouter: Boolean = false
+)
+
+enum class DnsPresetCategory {
+    SPEED, SECURITY, AD_BLOCK, FAMILY, PRIVACY
+}
+
+data class GlobalDnsPreset(
+    val id: String,
+    val name: String,
+    val primaryIp: String,
+    val secondaryIp: String,
+    val category: DnsPresetCategory,
+    val tagEn: String,
+    val tagAr: String,
+    val isFamilySafe: Boolean = false,
+    val blocksAds: Boolean = false
+)
+
+data class WifiChannelScanReport(
+    val channelCounts24: Map<Int, Int> = emptyMap(),
+    val channelCounts5: Map<Int, Int> = emptyMap(),
+    val recommendedChannel24: Int = 11,
+    val recommendedChannel5: Int = 36,
+    val totalNetworks24: Int = 0,
+    val totalNetworks5: Int = 0,
+    val scanSucceeded: Boolean = false,
+    val scannedAtMillis: Long = System.currentTimeMillis()
+)
+

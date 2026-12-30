@@ -1,0 +1,217 @@
+/*
+ * Copyright (C) 2026 MADA — Licensed under GNU GPLv3.
+ */
+package com.routercontrol.app.drivers
+
+import com.routercontrol.app.data.drivers.huawei.WeHuaweiDriver
+import com.routercontrol.app.data.drivers.zte.WeZteDriver
+import com.routercontrol.app.domain.audit.RouterAuditorEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class RouterSettingsAndZteH188aTest {
+
+    @Test
+    fun globalDnsCatalogContainsValidIpv4Entries() {
+        val presets = RouterAuditorEngine.GLOBAL_DNS_PRESETS
+        assertTrue(presets.size >= 10)
+        assertTrue(presets.any { it.primaryIp == "1.1.1.1" })
+        assertTrue(presets.any { it.primaryIp == "8.8.8.8" })
+        assertTrue(presets.any { it.primaryIp == "9.9.9.9" })
+        assertTrue(presets.any { it.isFamilySafe })
+        assertTrue(presets.any { it.blocksAds })
+        presets.forEach { preset ->
+            assertTrue("Invalid primary IP: ${preset.primaryIp}", RouterAuditorEngine.isValidIpv4(preset.primaryIp))
+            assertTrue("Invalid secondary IP: ${preset.secondaryIp}", RouterAuditorEngine.isValidIpv4(preset.secondaryIp))
+        }
+        assertFalse(RouterAuditorEngine.isValidIpv4("999.1.1.1"))
+        assertFalse(RouterAuditorEngine.isValidIpv4("1.1.1"))
+        assertFalse(RouterAuditorEngine.isValidIpv4("abc.def.ghi.jkl"))
+    }
+
+    @Test
+    fun channelRecommendersPickLeastCrowdedNonOverlappingChannels() {
+        val counts24 = mapOf(1 to 5, 2 to 2, 6 to 4, 11 to 0)
+        assertEquals(11, RouterAuditorEngine.recommendBestChannel24(counts24))
+        assertEquals(6, RouterAuditorEngine.recommendBestChannel24(mapOf(1 to 4, 6 to 0, 11 to 5)))
+        // Tie preserves current channel
+        assertEquals(1, RouterAuditorEngine.recommendBestChannel24(emptyMap(), currentChannel = 1))
+
+        val counts5 = mapOf(36 to 4, 40 to 3, 44 to 0, 48 to 2)
+        assertEquals(44, RouterAuditorEngine.recommendBestChannel5(counts5))
+        assertEquals(149, RouterAuditorEngine.recommendBestChannel5(mapOf(36 to 2, 40 to 2, 44 to 2, 48 to 2)))
+        assertEquals(48, RouterAuditorEngine.recommendBestChannel5(emptyMap(), currentChannel = 48))
+    }
+
+    @Test
+    fun wifiSsidAndPasswordValidationFollowsRouterSafeRules() {
+        assertNull(RouterAuditorEngine.validateWifiSsid("Home_5G"))
+        assertEquals("empty", RouterAuditorEngine.validateWifiSsid("   "))
+        assertEquals("too_long", RouterAuditorEngine.validateWifiSsid("A".repeat(33)))
+        assertEquals("invalid_chars", RouterAuditorEngine.validateWifiSsid("Bad\nSSID"))
+
+        assertNull(RouterAuditorEngine.validateWifiPassword("Str0ng@Pass#2026"))
+        assertEquals("too_short", RouterAuditorEngine.validateWifiPassword("1234567"))
+        assertEquals("too_long", RouterAuditorEngine.validateWifiPassword("a".repeat(64)))
+        assertEquals("invalid_chars", RouterAuditorEngine.validateWifiPassword("pass;word1"))
+        assertEquals("invalid_chars", RouterAuditorEngine.validateWifiPassword("باسورد12345"))
+    }
+
+    @Test
+    fun huaweiOntChannel5ParserReadsWlanConfiguration5() {
+        val html = """
+            function stWlanAdv(domain, Enable, Channel, AutoChannelEnable) { this.domain = domain; }
+            var advList = new Array(
+                new stWlanAdv("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","1","6","0"),
+                new stWlanAdv("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","1","149","0"),
+                null
+            );
+        """.trimIndent()
+        assertEquals(149, WeHuaweiDriver.parseHuaweiOntWifiChannel5(html))
+
+        val autoHtml = """
+            function stWlanAdv(domain, Enable, Channel, AutoChannelEnable) { this.domain = domain; }
+            new stWlanAdv("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5","1","36","1")
+        """.trimIndent()
+        assertEquals(0, WeHuaweiDriver.parseHuaweiOntWifiChannel5(autoHtml))
+    }
+
+    @Test
+    fun zteH188aLoginEntryAndHexTokenParsingWorks() {
+        val json = """{"lockingTime":0,"loginErrMsg":"","sess_token":"abc\\x2fdef\\x3d1","login_need_refresh":1}"""
+        val info = WeZteDriver.parseLoginEntryJson(json)
+        assertEquals("abc/def=1", info.sessToken)
+        assertEquals(0, info.lockingTime)
+        assertEquals("", info.loginErrMsg)
+        assertTrue(info.needRefresh)
+
+        val locked = WeZteDriver.parseLoginEntryJson("""{"lockingTime":60,"loginErrMsg":"Too many errors","sess_token":""}""")
+        assertEquals(60, locked.lockingTime)
+
+        val jsToken = """var _sessionTmpToken = "\x31\x32\x33\x41";"""
+        assertEquals("123A", WeZteDriver.extractSessionToken(jsToken))
+    }
+
+    @Test
+    fun zteH188aSessionTimeoutAndWriteAcceptedChecksAreStrict() {
+        assertTrue(WeZteDriver.isZteSessionTimeout("<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>"))
+        // Must not mistake a hostname containing "SessionTimeout" for an error
+        assertFalse(WeZteDriver.isZteSessionTimeout("<Instance><ParaName>HostName</ParaName><ParaValue>SessionTimeout-pc</ParaValue></Instance>"))
+
+        assertTrue(WeZteDriver.isZteWriteAccepted("<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR></ajax_response_xml_root>"))
+        assertFalse(WeZteDriver.isZteWriteAccepted("<ajax_response_xml_root><IF_ERRORSTR>FAIL</IF_ERRORSTR></ajax_response_xml_root>"))
+        assertFalse(WeZteDriver.isZteWriteAccepted("""{"login_entry":1}"""))
+    }
+
+    @Test
+    fun zteH188aRebootCheckHeaderSupportsPlainAndRsa2048() {
+        val body = "IF_ACTION=Restart&Btn_restart=&_sessionTOKEN=test123"
+        val plain = WeZteDriver.buildZteRebootCheckHeader(body, encrypted = false)
+        val rsa = WeZteDriver.buildZteRebootCheckHeader(body, encrypted = true)
+
+        assertEquals(64, plain.length)
+        assertTrue(plain.all { it in '0'..'9' || it in 'a'..'f' })
+        assertNotEquals(plain, rsa)
+        // RSA-2048 ciphertext is 256 bytes -> 344 Base64 chars
+        assertEquals(256, Base64.getDecoder().decode(rsa).size)
+    }
+
+    @Test
+    fun zteH188aStatusAndDslStatsAndWifiSettingsParseCleanly() {
+        val statusXml = """
+            <OBJ_DEVINFO_ID><Instance>
+                <ParaName>ModelName</ParaName><ParaValue>ZXHN H188A V6.0</ParaValue>
+                <ParaName>SoftwareVer</ParaName><ParaValue>V6.0.10P3N3_TE</ParaValue>
+                <ParaName>HardwareVer</ParaName><ParaValue>V6.0.10</ParaValue>
+            </Instance></OBJ_DEVINFO_ID>
+            <OBJ_POWERONTIME_ID><Instance>
+                <ParaName>PowerOnTime</ParaName><ParaValue>86400</ParaValue>
+            </Instance></OBJ_POWERONTIME_ID>
+            <OBJ_CPUMEMUSAGE_ID><Instance>
+                <ParaName>CpuUsage1</ParaName><ParaValue>18</ParaValue>
+                <ParaName>MemUsage</ParaName><ParaValue>44</ParaValue>
+            </Instance></OBJ_CPUMEMUSAGE_ID>
+        """.trimIndent()
+        val status = WeZteDriver.parseZteStatusXml(statusXml)
+        assertEquals("ZXHN H188A V6.0", status.modelName)
+        assertEquals("V6.0.10P3N3_TE", status.firmwareVersion)
+        assertEquals(86400L, status.uptimeSeconds)
+        assertEquals(18, status.cpuUsagePercent)
+        assertEquals(44, status.ramUsagePercent)
+
+        val dslXml = """
+            <OBJ_DSLINTERFACE_ID><Instance>
+                <ParaName>Downstream_noise_margin</ParaName><ParaValue>125</ParaValue>
+                <ParaName>Upstream_noise_margin</ParaName><ParaValue>140</ParaValue>
+                <ParaName>Downstream_attenuation</ParaName><ParaValue>95</ParaValue>
+                <ParaName>Upstream_attenuation</ParaName><ParaValue>60</ParaValue>
+                <ParaName>Downstream_max_rate</ParaName><ParaValue>72000</ParaValue>
+                <ParaName>Downstream_current_rate</ParaName><ParaValue>35000</ParaValue>
+                <ParaName>Downstream_crc_errors</ParaName><ParaValue>3</ParaValue>
+            </Instance></OBJ_DSLINTERFACE_ID>
+        """.trimIndent()
+        val dsl = WeZteDriver.parseZteDslStats(dslXml)
+        assertNotNull(dsl)
+        assertEquals(12.5, dsl!!.snrDownDb, 0.01)
+        assertEquals(14.0, dsl.snrUpDb, 0.01)
+        assertEquals(72.0, dsl.maxRateDownMbps, 0.01)
+        assertEquals(35.0, dsl.actualRateDownMbps, 0.01)
+        assertEquals(3, dsl.crcErrors)
+
+        val ssidXml = """
+            <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue>
+                <ParaName>ESSID</ParaName><ParaValue>Home24</ParaValue>
+                <ParaName>KeyPassphrase</ParaName><ParaValue>Pass24_123</ParaValue>
+            </Instance>
+            <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5</ParaValue>
+                <ParaName>ESSID</ParaName><ParaValue>Home5G</ParaValue>
+                <ParaName>KeyPassphrase</ParaName><ParaValue>Pass5G_456</ParaValue>
+            </Instance>
+        """.trimIndent()
+        val basicXml = """
+            <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue><ParaName>Channel</ParaName><ParaValue>11</ParaValue></Instance>
+            <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD2</ParaValue><ParaName>Channel</ParaName><ParaValue>44</ParaValue></Instance>
+        """.trimIndent()
+        val wifi = WeZteDriver.parseZteWifiSettings(basicXml, ssidXml)
+        assertNotNull(wifi)
+        assertEquals("Home24", wifi!!.radio24.ssid)
+        assertEquals("Pass24_123", wifi.radio24.password)
+        assertEquals(11, wifi.radio24.channel)
+        assertEquals("Home5G", wifi.radio5.ssid)
+        assertEquals("Pass5G_456", wifi.radio5.password)
+        assertEquals(44, wifi.radio5.channel)
+    }
+
+    @Test
+    fun zteH188aDeviceXmlFiltersInactiveAndDetectsBands() {
+        val xml = """
+            <OBJ_ACCESSDEV_ID>
+                <Instance>
+                    <ParaName>Active</ParaName><ParaValue>1</ParaValue>
+                    <ParaName>MACAddress</ParaName><ParaValue>AA:BB:CC:11:22:33</ParaValue>
+                    <ParaName>IPAddress</ParaName><ParaValue>192.168.1.20</ParaValue>
+                    <ParaName>HostName</ParaName><ParaValue>iPhone</ParaValue>
+                    <ParaName>Port</ParaName><ParaValue>SSID5</ParaValue>
+                </Instance>
+                <Instance>
+                    <ParaName>Active</ParaName><ParaValue>0</ParaValue>
+                    <ParaName>MACAddress</ParaName><ParaValue>AA:BB:CC:99:88:77</ParaValue>
+                    <ParaName>IPAddress</ParaName><ParaValue>192.168.1.21</ParaValue>
+                    <ParaName>HostName</ParaName><ParaValue>OldLaptop</ParaValue>
+                </Instance>
+            </OBJ_ACCESSDEV_ID>
+        """.trimIndent()
+        val devices = WeZteDriver.parseZteLanDevicesXml(xml, isWifi = true)
+        assertEquals(1, devices.size)
+        assertEquals("5 GHz", devices[0].band)
+        assertEquals("iPhone", devices[0].hostname)
+    }
+}
