@@ -49,11 +49,15 @@ import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
 import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.toolkit.PingStats
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmEmptyState
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmScoreRing
 import com.routercontrol.app.ui.components.WifiChannelGraph
 import com.routercontrol.app.ui.components.calm
@@ -118,48 +122,63 @@ fun AuditAndToolsScreen(
                 )
             }
         } else {
-            // Health Score Overview
+            // Health Score Overview with 3D Security Shield Hero
             item(key = "score_overview") {
-                val scoreTone = if (auditReport.healthScore >= 80) p.green else p.orange
-                CalmCard(borderColor = scoreTone.border) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CalmScoreRing(
-                            score = auditReport.healthScore,
-                            label = "",
-                            size = 92.dp,
-                            ringColor = scoreTone.text,
-                            trackColor = scoreTone.soft,
-                            innerFillColor = p.cardSoft,
-                            numberColor = p.text,
-                            strokeWidth = 7.dp,
-                            numberSize = 26,
-                            showDenominator = true
+                val auditGlow = when {
+                    auditReport.healthScore >= 80 -> Color(0xFF34F5A5)
+                    auditReport.healthScore >= 55 -> Color(0xFFFFB84D)
+                    else -> Color(0xFFFF4D79)
+                }
+                BentoHero3DCard(
+                    drawableRes = R.drawable.img_hero_shield_3d,
+                    visualDescription = stringResource(R.string.audit_health_title),
+                    glowColor = auditGlow,
+                    onTapVisual = onRunAudit,
+                    endCaption = {
+                        CalmLtrText(
+                            text = "${auditReport.healthScore}%",
+                            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black),
+                            color = auditGlow,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.audit_health_title),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.text
-                            )
-                            Text(
-                                text = "${routerConfig.modelName} • ${routerConfig.wifiEncryption}",
-                                fontSize = 12.sp,
-                                color = p.muted,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            CalmPill(
-                                text = stringResource(R.string.audit_best_channel, auditReport.recommendedChannel24),
-                                tone = p.green
-                            )
-                        }
                     }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, auditGlow.copy(alpha = 0.42f), CircleShape)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        CalmPulseDot(color = auditGlow, size = 6.dp, active = true)
+                        Text(
+                            text = stringResource(R.string.audit_best_channel, auditReport.recommendedChannel24),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.audit_health_title),
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${routerConfig.modelName} • ${routerConfig.wifiEncryption}",
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = Color.White.copy(alpha = 0.84f),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
             }
 

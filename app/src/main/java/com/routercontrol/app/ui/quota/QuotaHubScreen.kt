@@ -112,6 +112,7 @@ import com.routercontrol.app.domain.model.QuotaSaverState
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
 import com.routercontrol.app.domain.quota.MonthlyQuotaTracker
+import com.routercontrol.app.ui.components.Bento3DVisualStage
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
@@ -259,40 +260,50 @@ fun QuotaHubScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Signature Spatial Glass Gradient Hero Card (Zero Truncation)
+        // 1. Signature Spatial Glass Gradient Hero Card + Protruding 3D Data Core
         CalmStaggeredEntrance(index = 0) {
             val heroShape = RoundedCornerShape(28.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(heroShape)
-                    .background(Brush.linearGradient(listOf(heroStart, heroMid, heroEnd)))
-            ) {
-                // Soft ambient glow orbs for depth
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.08f),
-                        radius = size.width * 0.42f,
-                        center = Offset(size.width * 0.92f, size.height * 0.12f)
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.05f),
-                        radius = size.width * 0.34f,
-                        center = Offset(size.width * 0.08f, size.height * 0.92f)
-                    )
-                }
-
-                Column(
+            val quotaGlow = when {
+                remainingPct <= 10 -> Color(0xFFFF4D79)
+                remainingPct <= 25 -> Color(0xFFFFB84D)
+                else -> Color(0xFF34F5A5)
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp)
+                        .padding(top = 26.dp)
+                        .clip(heroShape)
+                        .background(Brush.linearGradient(listOf(heroStart, heroMid, heroEnd)))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), heroShape)
                 ) {
-                    // Top status pill + masked landline
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    // Soft ambient glow orbs for depth
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawCircle(
+                            color = quotaGlow.copy(alpha = 0.16f),
+                            radius = size.width * 0.42f,
+                            center = Offset(size.width * 0.88f, size.height * 0.14f)
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.05f),
+                            radius = size.width * 0.34f,
+                            center = Offset(size.width * 0.08f, size.height * 0.92f)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
                     ) {
+                        // Top status pill + masked landline (leave right margin for protruding 3D Data Core)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 74.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         Row(
                             modifier = Modifier
                                 .weight(1f, fill = false)
@@ -519,6 +530,23 @@ fun QuotaHubScreen(
                         )
                     }
                 }
+                }
+
+                // Protruding 3D Data Core with live animated rings
+                Bento3DVisualStage(
+                    drawableRes = R.drawable.img_hero_quota_3d,
+                    contentDescription = stringResource(R.string.more_plan_title),
+                    glowColor = quotaGlow,
+                    isScanning = isBusy,
+                    stageWidth = 86.dp,
+                    stageHeight = 82.dp,
+                    imageWidth = 68.dp,
+                    imageHeight = 62.dp,
+                    imageTopPadding = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 12.dp)
+                )
             }
         }
 
@@ -1160,8 +1188,9 @@ private fun HeroGlassTile(
             Text(
                 text = label,
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 color = Color.White.copy(alpha = 0.82f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -5,6 +5,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-30 — Full-App Glass Bento Redesign & Studio 3D Hardware Suite
+
+### Added & Improved
+- **Unified Frosted-Glass Bento System Across All Screens (`CalmComponents`, `MainActivity`):**
+  - Upgraded `CalmCard` and `CalmIconButton` globally to the themed translucent frosted-glass Bento aesthetic with specular borders in Dark Mode and high-contrast soft frosted glass in Light Mode — seamlessly unifying every screen, sub-screen, and sheet across all 8 accent presets and custom wheel colors.
+  - Added reusable `Bento3DVisualStage` and `BentoHero3DCard` featuring protruding matte-white 3D hardware models, breathing core neon rings, staggered expanding ripple waves, and optional live radar scan sweeps.
+  - Added matching tab title icons in `CalmTopBar` across all 5 main tabs (`Home`, `Devices`, `Network`, `Protection`, `More`).
+- **7 New Studio Matte-White 3D Transparent WebP Assets (~93 KB Total):**
+  - **Devices (`DevicesScreen`, `img_hero_devices_3d.webp`):** Protruding 3D Laptop + Smartphone hero stage with live status/scanning radar rings and interactive Online / Paused / New stat strip.
+  - **Network — Guest Wi-Fi & Access Points (`NetworkScreen`, `SecondaryFeatureSheets`, `AccessPointsScreen`):** Frosted-glass 2-tab capsule switcher, protruding **3D Guest Pass** (`img_hero_guest_3d.webp`) with live active/inactive rings, and protruding **3D Mesh Node** (`img_hero_mesh_3d.webp`) with glowing front LED slit.
+  - **Protection & Audit (`ProtectionScreen`, `AuditAndToolsScreen`, `img_hero_shield_3d.webp`):** Protruding **3D Security Shield** with a live animated glowing checkmark/alert emblem drawn inside the shield, pulsing status rings, and integrated frosted security checks.
+  - **More & Quota Hub (`MoreScreen`, `QuotaHubScreen`, `img_hero_quota_3d.webp`):** Protruding **3D Data Core** with live quota-reactive rings (Emerald → Amber → Coral) and glowing progress bar.
+  - **Smart Home, Schedules, Reboot, Onboarding & Android Widget (`SmartHomeScreen`, `SchedulesScreen`, `RouterRebootScreen`, `OnboardingScreen`, `RouterGlanceWidget`):** Added protruding **3D Smart Home Hub** (`img_hero_smarthome_3d.webp`), **3D Bedtime Clock** (`img_hero_schedule_3d.webp`), live **3D Router / Mesh Node** reboot tracker (auto-switching when rebooting an AP), flagship **3D Router** onboarding welcome stage, and the **3D Router** inside the Android Home Screen Glance Widget.
+- **App-Wide Zero-Truncation Sweep (`CalmSoftButton`, `DevicesScreen`, `MoreScreen`, `SettingsScreen`, `AccessPointsScreen`, `QuotaHubScreen`, `PlaceSheets`, `NetworkScreen`):**
+  - Replaced rigid single-line text limits with responsive 2-line wrapping and tuned spacing across buttons, device titles, AP cards, settings rows, quota tiles, and multi-place prompts in both English and Arabic RTL.
+
 ## [2.4.1] - 2026-12-30 — Animated Pulsing 3D Router Rings & Zero-Truncation Bento Cards
 
 ### Added & Improved

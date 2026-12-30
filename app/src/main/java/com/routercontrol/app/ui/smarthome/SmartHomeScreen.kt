@@ -96,9 +96,12 @@ import com.routercontrol.app.core.smarthome.SmartHomeDeviceRole
 import com.routercontrol.app.core.smarthome.SmartHomeExposurePrefs
 import com.routercontrol.app.core.smarthome.SmartHomeUiState
 import com.routercontrol.app.domain.guest.TimedGuestWifiManager
+import androidx.compose.ui.text.style.TextAlign
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.theme.CalmTone
@@ -194,36 +197,98 @@ fun SmartHomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // =====================================================================
-        // 0. Quick 3-Step Visual Progress Tracker
+        // 0. 3D Smart Home Hub Hero + Quick 3-Step Visual Progress Tracker
         // =====================================================================
-        CalmCard(contentPadding = PaddingValues(14.dp)) {
+        val hubGlow = when {
+            state.isPaired && (state.googleLinked || state.alexaLinked) -> Color(0xFF34F5A5)
+            state.isPaired -> Color(0xFF38D9FF)
+            else -> Color(0xFFC084FC)
+        }
+        BentoHero3DCard(
+            drawableRes = R.drawable.img_hero_smarthome_3d,
+            visualDescription = stringResource(R.string.header_title_smarthome),
+            glowColor = hubGlow,
+            endCaption = {
+                Text(
+                    text = if (state.isPaired) {
+                        stringResource(R.string.sh_stat_cloud)
+                    } else {
+                        stringResource(R.string.sh_stat_voice)
+                    },
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            bottomContent = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StepStatusChip(
+                        number = "1",
+                        label = stringResource(R.string.sh_stat_role),
+                        done = true,
+                        tone = if (state.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB) p.green else p.blue,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StepStatusChip(
+                        number = "2",
+                        label = stringResource(R.string.sh_stat_cloud),
+                        done = state.isPaired,
+                        tone = if (state.isPaired) p.green else p.orange,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StepStatusChip(
+                        number = "3",
+                        label = stringResource(R.string.sh_stat_voice),
+                        done = state.googleLinked || state.alexaLinked,
+                        tone = if (state.googleLinked || state.alexaLinked) p.green else p.purple,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(1.dp, hubGlow.copy(alpha = 0.45f), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                StepStatusChip(
-                    number = "1",
-                    label = stringResource(R.string.sh_stat_role),
-                    done = true,
-                    tone = if (state.deviceRole == SmartHomeDeviceRole.HOME_RELAY_HUB) p.green else p.blue,
-                    modifier = Modifier.weight(1f)
-                )
-                StepStatusChip(
-                    number = "2",
-                    label = stringResource(R.string.sh_stat_cloud),
-                    done = state.isPaired,
-                    tone = if (state.isPaired) p.green else p.orange,
-                    modifier = Modifier.weight(1f)
-                )
-                StepStatusChip(
-                    number = "3",
-                    label = stringResource(R.string.sh_stat_voice),
-                    done = state.googleLinked || state.alexaLinked,
-                    tone = if (state.googleLinked || state.alexaLinked) p.green else p.purple,
-                    modifier = Modifier.weight(1f)
+                CalmPulseDot(color = hubGlow, size = 6.dp, active = state.isPaired)
+                Text(
+                    text = routerModel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Text(
+                text = stringResource(R.string.header_title_smarthome),
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.header_sub_smarthome),
+                fontSize = 11.sp,
+                lineHeight = 14.5.sp,
+                color = Color.White.copy(alpha = 0.84f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         // =====================================================================

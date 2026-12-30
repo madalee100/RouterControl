@@ -36,6 +36,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.ShieldCheck
+import com.composables.icons.lucide.SlidersHorizontal
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -548,7 +549,14 @@ private fun RouterControlRootScaffold(
                         placeName = profile.name,
                         isAwayFromPlace = isAwayFromActivePlace,
                         onOpenPlaces = { showPlacesSheet = true },
-                        leadingTitleIcon = if (currentRoute == "dashboard") Lucide.House else null
+                        leadingTitleIcon = when (currentRoute) {
+                            "dashboard" -> Lucide.House
+                            "devices" -> Lucide.MonitorSmartphone
+                            "network" -> Lucide.Router
+                            "protection" -> Lucide.ShieldCheck
+                            "more" -> Lucide.SlidersHorizontal
+                            else -> null
+                        }
                     )
 
                     val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl

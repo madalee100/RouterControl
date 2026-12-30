@@ -52,6 +52,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -70,13 +73,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +107,7 @@ import com.routercontrol.app.ui.theme.CalmPalette
 import com.routercontrol.app.ui.theme.CalmTone
 import com.routercontrol.app.ui.theme.LocalCalmPalette
 
-/** Soft rounded Calm Home card with gentle border, shadow & tactile press scale. */
+/** Unified frosted-glass Bento card adapted to Dark & Light modes across all app accents. */
 @Composable
 fun CalmCard(
     modifier: Modifier = Modifier,
@@ -110,7 +117,12 @@ fun CalmCard(
     contentPadding: PaddingValues = PaddingValues(15.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val p = LocalCalmPalette.current
+    val isDark = p.bg.luminance() < 0.5f
+    val shape = RoundedCornerShape(24.dp)
+    val useGlassSurface = background == p.card
+    val useDefaultBorder = borderColor == p.border
+
     val animatedBg by animateColorAsState(
         targetValue = background,
         animationSpec = CalmMotion.colorTween,
@@ -122,34 +134,73 @@ fun CalmCard(
         label = "cardBorder"
     )
     val interactionSource = remember { MutableInteractionSource() }
-    Surface(
+
+    val glassBrush = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(p.card, p.heroStart, 0.34f),
+                lerp(p.card, p.heroEnd, 0.42f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                lerp(Color.White, p.sageSoft, 0.16f),
+                lerp(p.cardSoft, p.sageSoft, 0.30f)
+            )
+        )
+    }
+    val glassBorderBrush = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.07f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.88f),
+                p.sageBorder
+            )
+        )
+    }
+
+    Column(
         modifier = modifier
+            .fillMaxWidth()
             .then(if (onClick != null) Modifier.calmPressScale(interactionSource, targetScale = 0.98f) else Modifier)
+            .shadow(
+                elevation = if (isDark) 5.dp else 2.dp,
+                shape = shape,
+                ambientColor = p.heroEnd.copy(alpha = if (isDark) 0.30f else 0.10f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.08f)
+            )
             .clip(shape)
+            .then(
+                if (useGlassSurface) Modifier.background(glassBrush)
+                else Modifier.background(animatedBg)
+            )
+            .then(
+                if (useDefaultBorder && useGlassSurface) Modifier.border(1.dp, glassBorderBrush, shape)
+                else Modifier.border(1.dp, animatedBorder, shape)
+            )
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(),
+                        indication = androidx.compose.material3.ripple(
+                            color = if (isDark) Color.White else p.sageDeep
+                        ),
                         onClick = onClick
                     )
                 } else {
                     Modifier
                 }
-            ),
-        shape = shape,
-        color = animatedBg,
-        tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, animatedBorder)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(contentPadding),
-            content = content
-        )
-    }
+            )
+            .padding(contentPadding),
+        content = content
+    )
 }
 
 /** Rounded tinted icon container (soft background + colored icon) with optional click. */
@@ -287,9 +338,11 @@ fun CalmSoftButton(
             Text(
                 text = text,
                 fontSize = 12.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = fg,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -757,12 +810,30 @@ fun CalmIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val isDark = p.bg.luminance() < 0.5f
+        val circleBg = if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    lerp(p.card, p.heroStart, 0.40f),
+                    lerp(p.card, p.heroEnd, 0.46f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(listOf(Color.White, p.cardSoft))
+        }
+        val circleBorder = if (isDark) {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f))
+            )
+        } else {
+            Brush.verticalGradient(listOf(Color.White, p.sageBorder))
+        }
         Box(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(p.card)
-                .border(1.dp, p.border, CircleShape),
+                .background(circleBg)
+                .border(1.dp, circleBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1322,6 +1393,337 @@ fun CalmAmbientAuraBackdrop(
                 center = Offset(size.width * 0.50f, size.height * 0.96f)
             )
         }
+    }
+}
+
+/**
+ * Reusable animated 3D matte-white hardware stage with breathing neon core ring,
+ * two staggered expanding ripple waves, ambient glow, optional scanning radar ring,
+ * and an optional foreground Canvas overlay (e.g. LED slit, Wi-Fi waves, or shield check).
+ */
+@Composable
+fun Bento3DVisualStage(
+    @DrawableRes drawableRes: Int,
+    contentDescription: String,
+    glowColor: Color,
+    modifier: Modifier = Modifier,
+    isScanning: Boolean = false,
+    stageWidth: Dp = 114.dp,
+    stageHeight: Dp = 108.dp,
+    imageWidth: Dp = 94.dp,
+    imageHeight: Dp = 84.dp,
+    imageTopPadding: Dp = 6.dp,
+    overlayContent: (DrawScope.(breathe: Float, ripplePhase: Float) -> Unit)? = null
+) {
+    val animatedGlow by animateColorAsState(
+        targetValue = glowColor,
+        animationSpec = tween(durationMillis = 420),
+        label = "bento3dGlow"
+    )
+    val transition = rememberInfiniteTransition(label = "bento3dLiveAura")
+    val breathe by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bento3dBreathe"
+    )
+    val ripplePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bento3dRipple"
+    )
+    val scanAngle = if (isScanning) ripplePhase * 360f else 0f
+
+    Box(
+        modifier = modifier
+            .width(stageWidth)
+            .height(stageHeight),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        // Back layer: Ambient radial bloom + breathing & expanding elliptical neon rings
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.50f
+            val baseCy = size.height * 0.86f
+            val baseRingW = size.width * 0.78f
+            val baseRingH = size.height * 0.19f
+
+            // Ambient radial halo behind the 3D object
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        animatedGlow.copy(alpha = 0.30f + breathe * 0.10f),
+                        animatedGlow.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, size.height * 0.42f),
+                    radius = size.width * 0.46f
+                ),
+                radius = size.width * 0.46f,
+                center = Offset(cx, size.height * 0.42f)
+            )
+
+            // Two staggered expanding ripple rings beneath the 3D object
+            val phases = listOf(ripplePhase, (ripplePhase + 0.5f) % 1f)
+            phases.forEach { phase ->
+                val scale = 0.76f + phase * 0.48f
+                val fadeIn = (phase / 0.18f).coerceIn(0f, 1f)
+                val fadeOut = (1f - phase).coerceIn(0f, 1f)
+                val alpha = fadeIn * fadeOut * fadeOut * 0.76f
+                if (alpha > 0.01f) {
+                    val rw = baseRingW * scale
+                    val rh = baseRingH * scale
+                    val tl = Offset(cx - rw / 2f, baseCy - rh / 2f)
+                    val sz = Size(rw, rh)
+                    drawOval(
+                        color = animatedGlow.copy(alpha = alpha * 0.38f),
+                        topLeft = tl,
+                        size = sz,
+                        style = Stroke(width = 4.2.dp.toPx())
+                    )
+                    drawOval(
+                        color = lerp(animatedGlow, Color.White, 0.25f).copy(alpha = alpha),
+                        topLeft = tl,
+                        size = sz,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            }
+
+            // Core breathing neon ellipse
+            val coreScale = 0.94f + breathe * 0.10f
+            val coreW = baseRingW * coreScale
+            val coreH = baseRingH * coreScale
+            val coreTl = Offset(cx - coreW / 2f, baseCy - coreH / 2f)
+            val coreSz = Size(coreW, coreH)
+
+            drawOval(
+                color = animatedGlow.copy(alpha = 0.14f + breathe * 0.08f),
+                topLeft = coreTl,
+                size = coreSz
+            )
+            drawOval(
+                color = animatedGlow.copy(alpha = 0.22f + breathe * 0.14f),
+                topLeft = Offset(coreTl.x - 1.5.dp.toPx(), coreTl.y - 0.8.dp.toPx()),
+                size = Size(coreSz.width + 3.dp.toPx(), coreSz.height + 1.6.dp.toPx()),
+                style = Stroke(width = 5.dp.toPx())
+            )
+            drawOval(
+                color = animatedGlow.copy(alpha = 0.78f + breathe * 0.20f),
+                topLeft = coreTl,
+                size = coreSz,
+                style = Stroke(width = 1.9.dp.toPx())
+            )
+            drawOval(
+                color = Color.White.copy(alpha = 0.38f + breathe * 0.20f),
+                topLeft = coreTl,
+                size = coreSz,
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+
+            // Optional rotating radar scan arc when actively scanning
+            if (isScanning) {
+                val scanR = size.width * 0.44f
+                drawArc(
+                    color = lerp(animatedGlow, Color.White, 0.40f).copy(alpha = 0.85f),
+                    startAngle = scanAngle,
+                    sweepAngle = 72f,
+                    useCenter = false,
+                    topLeft = Offset(cx - scanR, size.height * 0.46f - scanR),
+                    size = Size(scanR * 2f, scanR * 2f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // Middle layer: Transparent 3D matte-white hardware asset
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .padding(top = imageTopPadding)
+                .width(imageWidth)
+                .height(imageHeight)
+        )
+
+        // Optional foreground Canvas overlay
+        if (overlayContent != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                overlayContent(breathe, ripplePhase)
+            }
+        }
+    }
+}
+
+/**
+ * Reusable Hero Card with a protruding 3D matte-white visual on the End side,
+ * animated pulsing neon base rings, deep themed gradient, and zero-clipping layout.
+ */
+@Composable
+fun BentoHero3DCard(
+    @DrawableRes drawableRes: Int,
+    visualDescription: String,
+    glowColor: Color,
+    modifier: Modifier = Modifier,
+    heroStartOverride: Color? = null,
+    heroMidOverride: Color? = null,
+    heroEndOverride: Color? = null,
+    isScanning: Boolean = false,
+    onTapVisual: (() -> Unit)? = null,
+    visualOverlay: (DrawScope.(breathe: Float, ripplePhase: Float) -> Unit)? = null,
+    endCaption: (@Composable ColumnScope.() -> Unit)? = null,
+    bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
+    startContent: @Composable ColumnScope.() -> Unit
+) {
+    val p = LocalCalmPalette.current
+    val isDark = p.bg.luminance() < 0.5f
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val cardShape = RoundedCornerShape(26.dp)
+
+    val hStart by animateColorAsState(heroStartOverride ?: p.heroStart, CalmMotion.colorTween, label = "bentoHeroStart")
+    val hMid by animateColorAsState(heroMidOverride ?: p.heroMid, CalmMotion.colorTween, label = "bentoHeroMid")
+    val hEnd by animateColorAsState(heroEndOverride ?: p.heroEnd, CalmMotion.colorTween, label = "bentoHeroEnd")
+    val animatedGlow by animateColorAsState(glowColor, tween(420), label = "bentoHeroGlow")
+
+    val visualInteraction = remember { MutableInteractionSource() }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 30.dp)
+                .shadow(
+                    elevation = if (isDark) 10.dp else 5.dp,
+                    shape = cardShape,
+                    ambientColor = hEnd.copy(alpha = 0.42f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.18f)
+                )
+                .clip(cardShape)
+                .background(Brush.linearGradient(listOf(hStart, hMid, hEnd)))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    ),
+                    shape = cardShape
+                )
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val visualSideX = if (isRtl) size.width * 0.20f else size.width * 0.80f
+                val oppSideX = if (isRtl) size.width * 0.86f else size.width * 0.14f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedGlow.copy(alpha = 0.24f),
+                            animatedGlow.copy(alpha = 0.07f),
+                            Color.Transparent
+                        ),
+                        center = Offset(visualSideX, size.height * 0.28f),
+                        radius = size.width * 0.42f
+                    ),
+                    radius = size.width * 0.42f,
+                    center = Offset(visualSideX, size.height * 0.28f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.06f),
+                    radius = size.width * 0.30f,
+                    center = Offset(oppSideX, -size.height * 0.04f)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        content = startContent
+                    )
+                    if (endCaption != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 4.dp)
+                                .width(1.dp)
+                                .background(Color.White.copy(alpha = 0.16f))
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .width(106.dp)
+                            .fillMaxHeight()
+                            .padding(start = 6.dp)
+                            .then(
+                                if (onTapVisual != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(
+                                            interactionSource = visualInteraction,
+                                            indication = androidx.compose.material3.ripple(color = Color.White),
+                                            onClick = onTapVisual
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        Spacer(modifier = Modifier.height(72.dp))
+                        if (endCaption != null) {
+                            endCaption()
+                        }
+                    }
+                }
+                if (bottomContent != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    bottomContent()
+                }
+            }
+        }
+
+        // Protruding 3D Hardware Visual aligned directly over the End column
+        Bento3DVisualStage(
+            drawableRes = drawableRes,
+            contentDescription = visualDescription,
+            glowColor = animatedGlow,
+            isScanning = isScanning,
+            overlayContent = visualOverlay,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 6.dp)
+                .then(
+                    if (onTapVisual != null) {
+                        Modifier.clickable(
+                            interactionSource = visualInteraction,
+                            indication = null,
+                            onClick = onTapVisual
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        )
     }
 }
 

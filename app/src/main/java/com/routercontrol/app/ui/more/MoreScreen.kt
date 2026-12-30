@@ -81,12 +81,17 @@ import com.routercontrol.app.domain.model.IspAuthUiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
 import com.routercontrol.app.domain.model.QuotaUsageSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmProgressBar
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
 import com.routercontrol.app.ui.components.calm
@@ -183,160 +188,248 @@ fun MoreScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        // 1. Calm Monthly Plan summary card (taps straight into dedicated QuotaHubScreen)
+        // 1. 3D Data Core Monthly Plan Hero Card (taps into dedicated QuotaHubScreen)
         CalmStaggeredEntrance(index = 0) {
-            CalmCard(
-                onClick = onOpenQuotaHub,
-                borderColor = if (quota.usagePercent >= 0.85f) p.orange.border else p.border
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        CalmIconBox(
-                            icon = Lucide.ChartPie,
-                            tone = when {
-                                quota.usagePercent >= 0.85f -> p.orange
-                                quota.usageSource == QuotaUsageSource.ISP_ACCOUNT -> p.purple
-                                else -> p.green
-                            },
-                            size = 38.dp,
-                            corner = 12.dp,
-                            iconSize = 19.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = cardTitle,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = sourceSubtitle,
-                                fontSize = 11.sp,
-                                color = p.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CalmLtrText(
-                            text = stringResource(R.string.more_quota_value, consumedText, capText),
-                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                            color = if (quota.usagePercent >= 0.85f) p.orange.text else p.sageText
-                        )
-                        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                        Icon(
-                            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                            contentDescription = stringResource(R.string.quota_hub_open_details),
-                            tint = p.faint,
-                            modifier = Modifier
-                                .padding(start = 2.dp)
-                                .size(18.dp)
-                        )
-                    }
-                }
-
-                // Compact live status pills (max 3 calm pills, zero clutter)
-                if (quota.ispConnected || quotaSaverEnabled) {
-                    Row(
+            val clampedPct = quota.usagePercent.coerceIn(0f, 1f)
+            val quotaGlow = when {
+                clampedPct >= 0.90f -> Color(0xFFFF4D79)
+                clampedPct >= 0.75f -> Color(0xFFFFB84D)
+                else -> Color(0xFF34F5A5)
+            }
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            BentoHero3DCard(
+                drawableRes = R.drawable.img_hero_quota_3d,
+                visualDescription = stringResource(R.string.more_plan_title),
+                glowColor = quotaGlow,
+                isScanning = ispAuthState.isSyncing,
+                onTapVisual = onOpenQuotaHub,
+                endCaption = {
+                    CalmLtrText(
+                        text = stringResource(R.string.more_quota_value, consumedText, capText),
+                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    CalmLtrText(
+                        text = "${(clampedPct * 100).toInt()}%",
+                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = quotaGlow,
+                        textAlign = TextAlign.Center
+                    )
+                },
+                bottomContent = {
+                    // Luminous frosted quota bar
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f))
+                    ) {
+                        if (clampedPct > 0.005f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(clampedPct)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color.White.copy(alpha = 0.92f), quotaGlow)
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(7.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (quota.ispConnected) {
-                            CalmPill(
-                                text = stringResource(
-                                    if (quota.ispSessionValid) R.string.quota_we_connected_pill
-                                    else R.string.quota_we_session_expired_pill
-                                ),
-                                tone = if (quota.ispSessionValid) p.purple else p.orange
-                            )
+                        Text(
+                            text = if (leftGb <= 0.0) stringResource(R.string.more_quota_over)
+                            else stringResource(R.string.more_quota_left, leftText),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (leftGb <= 0.0) p.heroRingWarn else Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.more_quota_renews_date, nextDateText, quota.daysUntilRenewal),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Text(
+                        text = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT) {
+                            stringResource(R.string.quota_we_daily_budget, safeBudgetText, dailyAvgText)
+                        } else {
+                            stringResource(R.string.more_quota_daily_avg, dailyAvgText, quota.renewalDayOfMonth)
+                        },
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        color = Color.White.copy(alpha = 0.76f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+
+                    if (quota.ispConnected || quotaSaverEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (quota.ispConnected) {
+                                CalmPill(
+                                    text = stringResource(
+                                        if (quota.ispSessionValid) R.string.quota_we_connected_pill
+                                        else R.string.quota_we_session_expired_pill
+                                    ),
+                                    tone = if (quota.ispSessionValid) p.purple else p.orange
+                                )
+                            }
+                            if (quotaSaverEnabled) {
+                                CalmPill(
+                                    text = stringResource(R.string.quota_hub_saver_title),
+                                    tone = p.green
+                                )
+                            }
+                            quota.ispBalanceEgp?.let { bal ->
+                                CalmPill(
+                                    text = stringResource(
+                                        R.string.quota_we_balance_pill,
+                                        String.format(Locale.US, "%.2f", bal)
+                                    ),
+                                    tone = p.blue
+                                )
+                            }
                         }
-                        if (quotaSaverEnabled) {
-                            CalmPill(
-                                text = stringResource(R.string.quota_hub_saver_title),
-                                tone = p.green
-                            )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.20f))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                .clickable(
+                                    enabled = !ispAuthState.isSyncing,
+                                    onClick = {
+                                        if (quota.ispConnected) {
+                                            onSyncQuotaFromIsp()
+                                        } else {
+                                            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                                            showWeSheet = true
+                                        }
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (quota.ispConnected) Lucide.RefreshCw else Lucide.Globe,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            !quota.ispConnected -> R.string.quota_connect_we
+                                            ispAuthState.isSyncing -> R.string.quota_syncing_we
+                                            else -> R.string.quota_sync_we
+                                        }
+                                    ),
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        quota.ispBalanceEgp?.let { bal ->
-                            CalmPill(
-                                text = stringResource(
-                                    R.string.quota_we_balance_pill,
-                                    String.format(Locale.US, "%.2f", bal)
-                                ),
-                                tone = p.blue
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenQuotaHub)
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                                contentDescription = stringResource(R.string.quota_hub_open_details),
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                CalmProgressBar(progress = quota.usagePercent)
-                Spacer(modifier = Modifier.height(8.dp))
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, quotaGlow.copy(alpha = 0.45f), CircleShape)
+                        .clickable(onClick = onOpenQuotaHub)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    CalmPulseDot(color = quotaGlow, size = 6.dp, active = true)
                     Text(
-                        text = if (leftGb <= 0.0) stringResource(R.string.more_quota_over)
-                        else stringResource(R.string.more_quota_left, leftText),
-                        fontSize = 11.5.sp,
+                        text = stringResource(sourceLabelRes),
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (leftGb <= 0.0) p.orange.text else p.text
-                    )
-                    Text(
-                        text = stringResource(R.string.more_quota_renews_date, nextDateText, quota.daysUntilRenewal),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
-                    text = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT) {
-                        stringResource(R.string.quota_we_daily_budget, safeBudgetText, dailyAvgText)
-                    } else {
-                        stringResource(R.string.more_quota_daily_avg, dailyAvgText, quota.renewalDayOfMonth)
-                    },
-                    fontSize = 11.sp,
-                    color = p.faint,
-                    modifier = Modifier.padding(top = 4.dp)
+                    text = cardTitle,
+                    fontSize = 15.5.sp,
+                    lineHeight = 19.5.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onOpenQuotaHub)
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-                if (quota.ispConnected) {
-                    CalmSoftButton(
-                        text = stringResource(
-                            if (ispAuthState.isSyncing) R.string.quota_syncing_we else R.string.quota_sync_we
-                        ),
-                        tone = p.purple,
-                        icon = Lucide.RefreshCw,
-                        enabled = !ispAuthState.isSyncing,
-                        onClick = onSyncQuotaFromIsp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    CalmSoftButton(
-                        text = stringResource(R.string.quota_connect_we),
-                        tone = p.purple,
-                        icon = Lucide.Globe,
-                        onClick = {
-                            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
-                            showWeSheet = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                Text(
+                    text = sourceSubtitle,
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -739,16 +832,18 @@ private fun SettingsRow(
             Text(
                 text = title,
                 fontSize = 13.sp,
+                lineHeight = 16.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.text,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
+                lineHeight = 14.5.sp,
                 color = p.muted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 1.dp)
             )

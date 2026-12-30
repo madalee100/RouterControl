@@ -104,11 +104,16 @@ import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.domain.model.AccessPointNode
 import com.routercontrol.app.domain.model.PlacementVerdict
 import com.routercontrol.app.domain.model.RouterDriverType
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.lerp
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.theme.CalmTone
@@ -205,47 +210,153 @@ fun AccessPointsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Visual TP-Link-style Wi-Fi Coverage Map (Router in center, APs positioned by signal quality)
-        CalmCard(
-            borderColor = if (checkingSpot) liveTone.border else p.green.border
+        // 0. 3D Mesh / Access Points Hero Stage Card
+        val meshGlow = when {
+            isDiscovering -> Color(0xFF38D9FF)
+            accessPoints.isEmpty() -> Color(0xFF38D9FF)
+            onlineCount == accessPoints.size -> Color(0xFF34F5A5)
+            onlineCount > 0 -> Color(0xFFFFB84D)
+            else -> Color(0xFFFF4D79)
+        }
+        BentoHero3DCard(
+            drawableRes = R.drawable.img_hero_mesh_3d,
+            visualDescription = stringResource(R.string.network_aps_title),
+            glowColor = meshGlow,
+            isScanning = isDiscovering,
+            onTapVisual = if (!isDiscovering) onDiscoverAps else null,
+            visualOverlay = { breathe, _ ->
+                // Live glowing front LED slit on the matte-white mesh pod
+                val cx = size.width * 0.50f
+                val ledCy = 6.dp.toPx() + 84.dp.toPx() * 0.855f
+                val ledW = 6.dp.toPx()
+                val ledH = 1.8.dp.toPx()
+                drawOval(
+                    color = meshGlow.copy(alpha = 0.34f + breathe * 0.24f),
+                    topLeft = Offset(cx - ledW * 0.85f, ledCy - ledH * 1.4f),
+                    size = Size(ledW * 1.70f, ledH * 2.8f)
+                )
+                drawRoundRect(
+                    color = lerp(meshGlow, Color.White, 0.35f + breathe * 0.15f),
+                    topLeft = Offset(cx - ledW / 2f, ledCy - ledH / 2f),
+                    size = Size(ledW, ledH),
+                    cornerRadius = CornerRadius(ledH / 2f, ledH / 2f)
+                )
+            },
+            endCaption = {
+                CalmLtrText(
+                    text = "${onlineCount + 1} / ${accessPoints.size + 1}",
+                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold),
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.network_aps_title),
+                    fontSize = 9.5.sp,
+                    color = Color.White.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(1.dp, meshGlow.copy(alpha = 0.42f), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.ap_coverage_map_title),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                CalmPulseDot(color = meshGlow, size = 6.dp, active = true)
+                Text(
+                    text = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = stringResource(R.string.ap_coverage_map_title),
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(
+                    if (checkingSpot) R.string.ap_coverage_map_live_sub
+                    else R.string.ap_coverage_map_sub
+                ),
+                fontSize = 11.sp,
+                lineHeight = 14.5.sp,
+                color = Color.White.copy(alpha = 0.84f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                    .clickable(enabled = !isDiscovering, onClick = onDiscoverAps)
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Lucide.RefreshCw,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = stringResource(
-                            if (checkingSpot) R.string.ap_coverage_map_live_sub
-                            else R.string.ap_coverage_map_sub
+                            if (isDiscovering) R.string.ap_scanning_btn else R.string.ap_scan_btn
                         ),
                         fontSize = 11.5.sp,
-                        color = p.muted,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                CalmSoftButton(
+            }
+        }
+
+        // 1. Visual TP-Link-style Wi-Fi Coverage Map (Router in center, APs positioned by signal quality)
+        CalmCard(
+            borderColor = if (checkingSpot) liveTone.border else p.green.border
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.ap_coverage_map_title),
+                    fontSize = 14.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
                     text = stringResource(
-                        if (isDiscovering) R.string.ap_scanning_btn else R.string.ap_scan_btn
+                        if (checkingSpot) R.string.ap_coverage_map_live_sub
+                        else R.string.ap_coverage_map_sub
                     ),
-                    tone = p.blue,
-                    icon = Lucide.RefreshCw,
-                    enabled = !isDiscovering,
-                    onClick = onDiscoverAps
+                    fontSize = 11.5.sp,
+                    color = p.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -423,7 +534,7 @@ fun AccessPointsScreen(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = p.text,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(

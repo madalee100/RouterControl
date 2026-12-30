@@ -986,16 +986,18 @@ private fun SettingsNavRow(
                 Text(
                     text = title,
                     fontSize = 13.sp,
+                    lineHeight = 16.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = p.text,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
                     color = p.muted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1033,14 +1035,16 @@ private fun SettingsSwitchRow(
             Text(
                 text = title,
                 fontSize = 13.sp,
+                lineHeight = 16.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = p.text,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
+                lineHeight = 14.5.sp,
                 color = p.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

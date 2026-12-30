@@ -83,6 +83,8 @@ import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.Wifi
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.NetworkStatusSummary
+import com.routercontrol.app.ui.components.Bento3DVisualStage
+import com.routercontrol.app.ui.components.CalmAmbientAuraBackdrop
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmMotion
@@ -199,52 +201,71 @@ fun RouterRebootScreen(
         modifier = Modifier.fillMaxSize(),
         color = p.bg
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 1. Top Router / Access Point Badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+        Box(modifier = Modifier.fillMaxSize()) {
+            CalmAmbientAuraBackdrop()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = if (isAp) Lucide.Wifi else Lucide.Router,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp)
+                // 0. Live 3D Hardware Visual (Router vs Access Point Mesh Node) with pulsing rings
+                val rebootGlow = when {
+                    isReconnected -> Color(0xFF34F5A5)
+                    isTimeout -> Color(0xFFFF4D79)
+                    else -> Color(0xFF38D9FF)
+                }
+                Bento3DVisualStage(
+                    drawableRes = if (isAp) R.drawable.img_hero_mesh_3d else R.drawable.img_hero_router_3d,
+                    contentDescription = targetLabel ?: targetIp,
+                    glowColor = rebootGlow,
+                    isScanning = !isReconnected && !isTimeout,
+                    stageWidth = 124.dp,
+                    stageHeight = 110.dp,
+                    imageWidth = 102.dp,
+                    imageHeight = 86.dp
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                if (targetLabel != null) {
-                    Text(
-                        text = targetLabel,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+
+                // 1. Top Router / Access Point Badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isAp) Lucide.Wifi else Lucide.Router,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "•",
-                        fontSize = 13.sp,
+                    if (targetLabel != null) {
+                        Text(
+                            text = targetLabel,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.text,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "•",
+                            fontSize = 13.sp,
+                            color = p.muted
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    CalmLtrText(
+                        text = targetIp,
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                         color = p.muted
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                CalmLtrText(
-                    text = targetIp,
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                    color = p.muted
-                )
-            }
 
             // 2. Crisp Countdown Timer Card (Right Above the Mini-Game!)
             CalmCard(
@@ -450,6 +471,7 @@ fun RouterRebootScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

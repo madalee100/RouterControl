@@ -121,6 +121,7 @@ import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.domain.model.ClientDevice
 import com.routercontrol.app.domain.model.DeviceCategory
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmEmptyState
@@ -997,334 +998,87 @@ private fun DevicesHeroCard(
     onOpenGroups: () -> Unit
 ) {
     val p = calm()
-    val heroStart by animateColorAsState(
-        targetValue = if (isOffline) Color(0xFF4B5563) else p.heroStart,
-        animationSpec = CalmMotion.colorTween,
-        label = "devHeroStart"
-    )
-    val heroMid by animateColorAsState(
-        targetValue = if (isOffline) Color(0xFF374151) else p.heroMid,
-        animationSpec = CalmMotion.colorTween,
-        label = "devHeroMid"
-    )
-    val heroEnd by animateColorAsState(
-        targetValue = if (isOffline) Color(0xFF1F2937) else p.heroEnd,
-        animationSpec = CalmMotion.colorTween,
-        label = "devHeroEnd"
-    )
-
     val animatedOnline by animateIntAsState(
         targetValue = onlineCount,
         animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "devHeroOnlineAnim"
     )
-    val activeRatio = if (totalCount > 0) (onlineCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedRatio by animateFloatAsState(
-        targetValue = activeRatio,
-        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-        label = "devHeroRingAnim"
-    )
+    val glowColor = when {
+        isScanning -> Color(0xFF38D9FF)
+        isOffline -> Color(0xFFFF4D79)
+        newCount > 0 -> Color(0xFFFFB84D)
+        else -> Color(0xFF34F5A5)
+    }
 
-    // Smooth radar sweep & sonar wave animations only run when actively scanning
-    val scanTransition = if (isScanning) rememberInfiniteTransition(label = "heroRadarScan") else null
-    val radarSweepAngle = scanTransition?.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radarSweep"
-    )?.value ?: 0f
-    val sonarWave1 = scanTransition?.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sonar1"
-    )?.value ?: 0f
-    val sonarWave2 = scanTransition?.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, delayMillis = 750, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sonar2"
-    )?.value ?: 0f
+    val spinAngle = if (isScanning) {
+        val transition = rememberInfiniteTransition(label = "devicesScanBtnSpin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "devicesScanSpinAngle"
+        ).value
+    } else {
+        0f
+    }
 
-    val shape = RoundedCornerShape(24.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(heroStart, heroMid, heroEnd)
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
-    ) {
-        // Subtle ambient glass glow orbs
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.13f), Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.20f),
-                    radius = size.minDimension * 0.70f
-                ),
-                radius = size.minDimension * 0.70f,
-                center = Offset(size.width * 0.88f, size.height * 0.20f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
-                    center = Offset(size.width * 0.10f, size.height * 0.90f),
-                    radius = size.minDimension * 0.52f
-                ),
-                radius = size.minDimension * 0.52f,
-                center = Offset(size.width * 0.10f, size.height * 0.90f)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Top bar: Live Wi-Fi / Scanning / Offline pill + Groups button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    BentoHero3DCard(
+        drawableRes = R.drawable.img_hero_devices_3d,
+        visualDescription = stringResource(R.string.nav_devices),
+        glowColor = glowColor,
+        heroStartOverride = if (isOffline) Color(0xFF4B5563) else null,
+        heroMidOverride = if (isOffline) Color(0xFF374151) else null,
+        heroEndOverride = if (isOffline) Color(0xFF1F2937) else null,
+        isScanning = isScanning,
+        onTapVisual = if (!isScanning) onScanDevices else null,
+        endCaption = {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 30.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (hasPausedGroup) Color(0xFFF59E0B).copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = 0.16f)
+                    )
+                    .border(
+                        1.dp,
+                        if (hasPausedGroup) Color(0xFFFDE68A).copy(alpha = 0.55f)
+                        else Color.White.copy(alpha = 0.24f),
+                        CircleShape
+                    )
+                    .clickable(onClick = onOpenGroups)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (isScanning) 0.24f else 0.15f))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (isOffline && !isScanning) {
-                        Icon(
-                            imageVector = Lucide.WifiOff,
-                            contentDescription = null,
-                            tint = Color(0xFFFDE68A),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    } else {
-                        CalmPulseDot(
-                            color = if (isScanning) Color(0xFF6EE7B7) else Color(0xFF86EFAC),
-                            size = 7.dp
-                        )
-                    }
+                    Icon(
+                        imageVector = Lucide.Users,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.5.dp)
+                    )
                     Text(
-                        text = when {
-                            isScanning -> stringResource(R.string.device_scan_banner_title)
-                            isOffline -> stringResource(R.string.device_hero_offline_cache)
-                            networkName.isNotBlank() -> networkName
-                            else -> stringResource(R.string.device_hero_live_wifi)
+                        text = if (groupCount > 0) {
+                            "${stringResource(R.string.device_groups_button_short)} ($groupCount)"
+                        } else {
+                            stringResource(R.string.device_groups_button_short)
                         },
-                        fontSize = 11.5.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 32.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasPausedGroup) Color(0xFFF59E0B).copy(alpha = 0.28f)
-                            else Color.White.copy(alpha = 0.16f)
-                        )
-                        .border(
-                            1.dp,
-                            if (hasPausedGroup) Color(0xFFFDE68A).copy(alpha = 0.55f)
-                            else Color.White.copy(alpha = 0.24f),
-                            CircleShape
-                        )
-                        .clickable(onClick = onOpenGroups)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Lucide.Users,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(13.5.dp)
-                        )
-                        Text(
-                            text = if (groupCount > 0) {
-                                "${stringResource(R.string.device_groups_button_short)} ($groupCount)"
-                            } else {
-                                stringResource(R.string.device_groups_button_short)
-                            },
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
             }
-
-            // Center hero row: Online count + Morphing Radar / Active Ratio Ring
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row {
-                        CalmLtrText(
-                            text = animatedOnline.toString(),
-                            style = TextStyle(
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-1).sp
-                            ),
-                            color = Color.White,
-                            modifier = Modifier.alignByBaseline()
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.device_hero_online_label),
-                            fontSize = 13.5.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.86f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.alignByBaseline()
-                        )
-                    }
-                    Text(
-                        text = when {
-                            isScanning -> stringResource(R.string.device_scan_banner_sub)
-                            isOffline -> stringResource(R.string.device_hero_offline_sub)
-                            else -> stringResource(R.string.device_hero_total_sub, totalCount)
-                        },
-                        fontSize = 11.5.sp,
-                        color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                // Interactive Circular Gauge that morphs into a sleek UniFi/Fing Radar Sweep while scanning
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = !isScanning, onClick = onScanDevices),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val stroke = 5.dp.toPx()
-                        val pad = stroke / 2f
-                        val arcSize = Size(size.width - stroke, size.height - stroke)
-
-                        if (isScanning) {
-                            val maxR = size.minDimension / 2f - 2.dp.toPx()
-                            // Subtle concentric radar rings
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.14f),
-                                radius = maxR * 0.55f,
-                                center = c,
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.18f),
-                                radius = maxR,
-                                center = c,
-                                style = Stroke(width = 1.2.dp.toPx())
-                            )
-                            // Expanding sonar pulses
-                            listOf(sonarWave1, sonarWave2).forEach { prog ->
-                                val alpha = (1f - prog).coerceIn(0f, 1f)
-                                drawCircle(
-                                    color = Color(0xFF86EFAC).copy(alpha = alpha * 0.55f),
-                                    radius = maxR * prog,
-                                    center = c,
-                                    style = Stroke(width = 1.8.dp.toPx())
-                                )
-                            }
-                            // Glowing rotating radar sweep arc
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    0f to Color.Transparent,
-                                    0.65f to Color(0xFF86EFAC).copy(alpha = 0.18f),
-                                    1f to Color(0xFF86EFAC)
-                                ),
-                                startAngle = radarSweepAngle,
-                                sweepAngle = 115f,
-                                useCenter = false,
-                                topLeft = Offset(pad, pad),
-                                size = arcSize,
-                                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            // Orbiting live discovery ping dot
-                            val rad = Math.toRadians((radarSweepAngle + 115f).toDouble())
-                            val dotPt = Offset(
-                                x = c.x + (maxR * 0.72f * kotlin.math.cos(rad)).toFloat(),
-                                y = c.y + (maxR * 0.72f * kotlin.math.sin(rad)).toFloat()
-                            )
-                            drawCircle(color = Color(0xFF86EFAC), radius = 3.dp.toPx(), center = dotPt)
-                        } else {
-                            drawArc(
-                                color = Color.White.copy(alpha = 0.18f),
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(pad, pad),
-                                size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = if (isOffline) Color(0xFFFDE68A) else Color(0xFF86EFAC),
-                                startAngle = -90f,
-                                sweepAngle = 360f * animatedRatio,
-                                useCenter = false,
-                                topLeft = Offset(pad, pad),
-                                size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = when {
-                            isScanning -> Lucide.Radar
-                            isOffline -> Lucide.WifiOff
-                            else -> Lucide.Router
-                        },
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-
+        },
+        bottomContent = {
             // Interactive 3-tile Glass Stat Strip (Online / Paused / New)
             Row(
                 modifier = Modifier
@@ -1364,6 +1118,8 @@ private fun DevicesHeroCard(
                 )
             }
 
+            Spacer(modifier = Modifier.height(9.dp))
+
             // Bottom tactile action row: Scan Now + Trust All (when newCount > 0)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1380,11 +1136,11 @@ private fun DevicesHeroCard(
                         .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
                         .clickable(
                             interactionSource = scanInteraction,
-                            indication = androidx.compose.material3.ripple(),
+                            indication = androidx.compose.material3.ripple(color = Color.White),
                             enabled = !isScanning,
                             onClick = onScanDevices
                         )
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -1397,14 +1153,15 @@ private fun DevicesHeroCard(
                             tint = Color.White,
                             modifier = Modifier
                                 .size(15.dp)
-                                .graphicsLayer { rotationZ = radarSweepAngle }
+                                .graphicsLayer { rotationZ = spinAngle }
                         )
                         Text(
                             text = stringResource(if (isScanning) R.string.device_scanning else R.string.scan_now),
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1424,12 +1181,12 @@ private fun DevicesHeroCard(
                                 indication = androidx.compose.material3.ripple(),
                                 onClick = onTrustAllDevices
                             )
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Lucide.ShieldCheck,
@@ -1439,29 +1196,103 @@ private fun DevicesHeroCard(
                             )
                             Text(
                                 text = stringResource(R.string.trust_all_devices_count, newCount),
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = p.sageDeep,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Sleek 3dp integrated glowing scan line along the bottom edge of the hero card (zero layout jump)
-        if (isScanning) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = Color(0xFF86EFAC),
-                trackColor = Color.White.copy(alpha = 0.14f)
+            AnimatedVisibility(visible = isScanning) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .height(3.dp)
+                        .clip(CircleShape),
+                    color = Color(0xFF38D9FF),
+                    trackColor = Color.White.copy(alpha = 0.16f)
+                )
+            }
+        }
+    ) {
+        // Start half: Live status pill + animated online count + total summary
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (isScanning) 0.24f else 0.16f))
+                .border(1.dp, glowColor.copy(alpha = 0.42f), CircleShape)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (isOffline && !isScanning) {
+                Icon(
+                    imageVector = Lucide.WifiOff,
+                    contentDescription = null,
+                    tint = Color(0xFFFFB4A6),
+                    modifier = Modifier.size(12.dp)
+                )
+            } else {
+                CalmPulseDot(color = glowColor, size = 6.dp)
+            }
+            Text(
+                text = when {
+                    isScanning -> stringResource(R.string.device_scan_banner_title)
+                    isOffline -> stringResource(R.string.device_hero_offline_cache)
+                    networkName.isNotBlank() -> networkName
+                    else -> stringResource(R.string.device_hero_live_wifi)
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            CalmLtrText(
+                text = animatedOnline.toString(),
+                style = TextStyle(
+                    fontSize = 34.sp,
+                    lineHeight = 38.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-1).sp
+                ),
+                color = Color.White,
+                modifier = Modifier.alignByBaseline()
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.device_hero_online_label),
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alignByBaseline()
+            )
+        }
+
+        Text(
+            text = when {
+                isScanning -> stringResource(R.string.device_scan_banner_sub)
+                isOffline -> stringResource(R.string.device_hero_offline_sub)
+                else -> stringResource(R.string.device_hero_total_sub, totalCount)
+            },
+            fontSize = 11.sp,
+            lineHeight = 14.5.sp,
+            color = Color.White.copy(alpha = 0.82f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1493,21 +1324,23 @@ private fun HeroGlassStatTile(
             .background(bg)
             .border(if (selected) 1.5.dp else 1.dp, border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         CalmLtrText(
             text = count.toString(),
-            style = TextStyle(fontSize = 16.5.sp, fontWeight = FontWeight.Black),
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
             color = if (count > 0 || selected) accent else Color.White.copy(alpha = 0.72f)
         )
         Text(
             text = label,
             fontSize = 10.5.sp,
+            lineHeight = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = Color.White.copy(alpha = if (selected) 1f else 0.84f),
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -1567,8 +1400,9 @@ private fun NewDevicesReviewCard(
                         reviewTimeLabel(reviewDevice.lastSeenMillis)
                     ),
                     fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     color = p.muted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -1707,10 +1541,11 @@ private fun DeviceItemCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = cleanTitle,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
+                    lineHeight = 18.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.text,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 

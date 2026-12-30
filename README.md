@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.4.1` (Build `55` • Released `2026-12-30 — Animated Pulsing 3D Router Rings & Zero-Truncation Bento Cards`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.5.0` (Build `56` • Released `2026-12-30 — Full-App Glass Bento Redesign & Studio 3D Hardware Suite`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.4.1`:**
-> - **Live Animated Neon Rings Under 3D Router (`DashboardScreen`):**
-> - Added a smooth breathing core neon ring (`FastOutSlowInEasing`, growing and shrinking softly) plus two staggered expanding ripple rings radiating beneath the 3D router, synced with a gently pulsing front LED and signal glow.
-> - Refined the front LED pill and offline disconnect slash for sharper hardware fidelity.
-> - **Zero-Truncation Layout Polish Across All Home Bento Cards (`DashboardScreen`):**
+> **What's New in `v2.5.0`:**
+> - **Unified Frosted-Glass Bento System Across All Screens (`CalmComponents`, `MainActivity`):**
+> - Upgraded `CalmCard` and `CalmIconButton` globally to the themed translucent frosted-glass Bento aesthetic with specular borders in Dark Mode and high-contrast soft frosted glass in Light Mode — seamlessly unifying every screen, sub-screen, and sheet across all 8 accent presets and custom wheel colors.
+> - Added reusable `Bento3DVisualStage` and `BentoHero3DCard` featuring protruding matte-white 3D hardware models, breathing core neon rings, staggered expanding ripple waves, and optional live radar scan sweeps.
+> - Added matching tab title icons in `CalmTopBar` across all 5 main tabs (`Home`, `Devices`, `Network`, `Protection`, `More`).
 <!-- AUTO-SYNC:END -->
 
 ---

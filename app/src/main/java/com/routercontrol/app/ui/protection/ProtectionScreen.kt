@@ -66,10 +66,20 @@ import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.domain.parental.FamilyShieldProvider
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
+import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmScoreRing
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
@@ -137,84 +147,176 @@ fun ProtectionScreen(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        // 1. Network health card
+        // 1. 3D Security Shield & Network Health Hero Stage
         CalmStaggeredEntrance(index = 0) {
-            CalmCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CalmScoreRing(
-                        score = healthScore,
-                        displayText = if (hasAudit) null else "--",
-                        label = "",
-                        size = 88.dp,
-                        ringColor = when {
-                            !hasAudit -> p.blue.text
-                            healthScore >= 80 -> p.sageDeep
-                            healthScore >= 55 -> p.orange.text
-                            else -> p.danger.text
-                        },
-                        trackColor = if (hasAudit) p.sageSoft else p.blue.soft,
-                        innerFillColor = p.cardSoft,
-                        numberColor = p.text,
-                        strokeWidth = 7.dp,
-                        numberSize = 26,
-                        showDenominator = hasAudit
-                    )
-                    Spacer(modifier = Modifier.width(13.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.protection_health_label),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.muted
+            val shieldGlow = when {
+                isAuditing -> Color(0xFF38D9FF)
+                !hasAudit -> Color(0xFF38D9FF)
+                healthScore >= 80 -> Color(0xFF34F5A5)
+                healthScore >= 55 -> Color(0xFFFFB84D)
+                else -> Color(0xFFFF4D79)
+            }
+            val isSafeShield = hasAudit && healthScore >= 80
+            BentoHero3DCard(
+                drawableRes = R.drawable.img_hero_shield_3d,
+                visualDescription = stringResource(R.string.nav_protection),
+                glowColor = shieldGlow,
+                isScanning = isAuditing,
+                onTapVisual = if (!isAuditing) onRunAudit else null,
+                visualOverlay = { breathe, _ ->
+                    // Subtle live glowing checkmark (when safe) or alert emblem inside the white 3D shield
+                    val cx = size.width * 0.50f
+                    val cy = 6.dp.toPx() + 84.dp.toPx() * 0.48f
+                    val emblemColor = lerp(shieldGlow, Color.White, 0.20f)
+                    if (isSafeShield || !hasAudit) {
+                        val checkPath = Path().apply {
+                            moveTo(cx - 10.dp.toPx(), cy + 1.dp.toPx())
+                            lineTo(cx - 3.dp.toPx(), cy + 8.dp.toPx())
+                            lineTo(cx + 11.dp.toPx(), cy - 7.dp.toPx())
+                        }
+                        drawPath(
+                            path = checkPath,
+                            color = shieldGlow.copy(alpha = 0.34f + breathe * 0.22f),
+                            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
-                        Text(
-                            text = stringResource(verdictRes),
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (!hasAudit || healthScore >= 60) p.text else p.orange.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        drawPath(
+                            path = checkPath,
+                            color = emblemColor,
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
-                        Text(
-                            text = stringResource(
-                                if (hasAudit) R.string.protection_last_scan_today
-                                else R.string.protection_last_scan_never
-                            ),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.faint,
-                            modifier = Modifier.padding(top = 2.dp)
+                    } else {
+                        // Exclamation mark for warnings / critical findings
+                        drawLine(
+                            color = emblemColor,
+                            start = Offset(cx, cy - 9.dp.toPx()),
+                            end = Offset(cx, cy + 2.dp.toPx()),
+                            strokeWidth = 3.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = emblemColor,
+                            radius = 2.2.dp.toPx(),
+                            center = Offset(cx, cy + 8.dp.toPx())
                         )
                     }
+                },
+                endCaption = {
+                    CalmLtrText(
+                        text = if (hasAudit) "$healthScore%" else "--",
+                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black),
+                        color = lerp(shieldGlow, Color.White, 0.35f),
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = stringResource(R.string.protection_health_label),
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
+                        color = Color.White.copy(alpha = 0.80f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                bottomContent = {
+                    // Integrated frosted security checks + 1-tap scan CTA
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        HeroCheckRow(
+                            title = stringResource(R.string.protection_check_password),
+                            ok = passwordOk,
+                            showDivider = false
+                        )
+                        HeroCheckRow(
+                            title = stringResource(R.string.protection_check_ports),
+                            ok = portsOk,
+                            showDivider = true
+                        )
+                        HeroCheckRow(
+                            title = stringResource(R.string.protection_check_dns),
+                            ok = dnsOk,
+                            showDivider = true
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 46.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.20f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                            .clickable(enabled = !isAuditing, onClick = onRunAudit)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Gauge,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isAuditing) R.string.protection_scanning else R.string.protection_run_scan
+                                ),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Column {
-                    CheckRow(
-                        title = stringResource(R.string.protection_check_password),
-                        ok = passwordOk,
-                        showDivider = false
-                    )
-                    CheckRow(
-                        title = stringResource(R.string.protection_check_ports),
-                        ok = portsOk,
-                        showDivider = true
-                    )
-                    CheckRow(
-                        title = stringResource(R.string.protection_check_dns),
-                        ok = dnsOk,
-                        showDivider = true
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, shieldGlow.copy(alpha = 0.45f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    CalmPulseDot(color = shieldGlow, size = 6.dp, active = true)
+                    Text(
+                        text = stringResource(R.string.protection_health_label),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                CalmSoftButton(
+                Text(
+                    text = stringResource(verdictRes),
+                    fontSize = 17.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
                     text = stringResource(
-                        if (isAuditing) R.string.protection_scanning else R.string.protection_run_scan
+                        if (hasAudit) R.string.protection_last_scan_today
+                        else R.string.protection_last_scan_never
                     ),
-                    tone = p.green,
-                    icon = Lucide.Gauge,
-                    onClick = onRunAudit,
-                    enabled = !isAuditing,
-                    modifier = Modifier.fillMaxWidth()
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -585,32 +687,32 @@ fun ProtectionScreen(
 }
 
 @Composable
-private fun CheckRow(
+private fun HeroCheckRow(
     title: String,
     ok: Boolean,
     showDivider: Boolean
 ) {
-    val p = calm()
+    val badgeColor = if (ok) Color(0xFF34F5A5) else Color(0xFFFFB84D)
     if (showDivider) {
-        HorizontalDivider(color = p.border)
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (ok) p.sageSoft else p.orange.soft),
+                .background(badgeColor.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (ok) Lucide.Check else Lucide.TriangleAlert,
                 contentDescription = null,
-                tint = if (ok) p.sageText else p.orange.text,
+                tint = badgeColor,
                 modifier = Modifier.size(13.dp)
             )
         }
@@ -618,8 +720,9 @@ private fun CheckRow(
         Text(
             text = title,
             fontSize = 12.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = p.text,
+            color = Color.White,
             modifier = Modifier.weight(1f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -629,7 +732,7 @@ private fun CheckRow(
             text = stringResource(if (ok) R.string.protection_ok else R.string.protection_review),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = if (ok) p.sageText else p.orange.text
+            color = badgeColor
         )
     }
 }

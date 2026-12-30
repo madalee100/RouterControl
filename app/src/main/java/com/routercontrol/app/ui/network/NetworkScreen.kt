@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,16 +90,32 @@ fun NetworkScreen(
     onRebootAp: (AccessPointNode) -> Unit
 ) {
     val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
+    val capsuleBg = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(p.card, p.heroStart, 0.36f),
+                lerp(p.card, p.heroEnd, 0.44f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(listOf(Color.White, p.cardSoft))
+    }
+    val capsuleBorder = if (isDark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White, p.sageBorder))
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Sleek Calm Home Segmented 2-Tab Pill Switcher
+        // Frosted-glass Segmented 2-Tab Pill Switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(p.card)
-                .border(1.dp, p.border, RoundedCornerShape(20.dp))
+                .background(capsuleBg)
+                .border(1.dp, capsuleBorder, RoundedCornerShape(20.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -189,10 +207,10 @@ private fun NetworkSegmentTab(
             .then(
                 if (selected) {
                     Modifier.shadow(
-                        elevation = 4.dp,
+                        elevation = 5.dp,
                         shape = shape,
-                        ambientColor = p.sageDeep.copy(alpha = 0.28f),
-                        spotColor = p.sageDeep.copy(alpha = 0.24f)
+                        ambientColor = p.sageDeep.copy(alpha = 0.32f),
+                        spotColor = p.sageDeep.copy(alpha = 0.28f)
                     )
                 } else {
                     Modifier
@@ -203,8 +221,19 @@ private fun NetworkSegmentTab(
                 if (selected) Brush.verticalGradient(listOf(p.sage, p.sageDeep))
                 else Brush.verticalGradient(listOf(bg, bg))
             )
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        1.dp,
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f))),
+                        shape
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -212,20 +241,21 @@ private fun NetworkSegmentTab(
             imageVector = icon,
             contentDescription = null,
             tint = fg,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = title,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
             color = fg,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
         )
         if (!badge.isNullOrBlank()) {
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -235,7 +265,7 @@ private fun NetworkSegmentTab(
             ) {
                 Text(
                     text = badge,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = if (selected) Color.White else badgeTextColor
                 )

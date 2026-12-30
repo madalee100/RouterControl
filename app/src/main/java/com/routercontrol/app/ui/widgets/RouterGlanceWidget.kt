@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -21,12 +23,15 @@ import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -95,16 +100,16 @@ private fun CalmWidgetContent(
     quotaSubText: String,
     usageProgress: Float
 ) {
-    val bgColor = ColorProvider(day = Color(0xFFF3F1E8), night = Color(0xFF181F1B))
+    val bgColor = ColorProvider(day = Color(0xFFF3F1E8), night = Color(0xFF1A2521))
     val titleColor = ColorProvider(day = Color(0xFF295E4B), night = Color(0xFFADDACA))
     val badgeColor = ColorProvider(day = Color(0xFF386F5E), night = Color(0xFF7FB39B))
-    val valueColor = ColorProvider(day = Color(0xFF232C28), night = Color(0xFFF0EEE6))
-    val mutedColor = ColorProvider(day = Color(0xFF52605A), night = Color(0xFFA3B2A9))
-    val trackColor = ColorProvider(day = Color(0xFFDDD8C8), night = Color(0xFF2A3630))
+    val valueColor = ColorProvider(day = Color(0xFF232C28), night = Color(0xFFF5F4EE))
+    val mutedColor = ColorProvider(day = Color(0xFF52605A), night = Color(0xFFB3C4BA))
+    val trackColor = ColorProvider(day = Color(0xFFDDD8C8), night = Color(0xFF2E3D36))
     val progressColor = when {
-        usageProgress >= 0.90f -> ColorProvider(day = Color(0xFFC84336), night = Color(0xFFFF8A7E))
-        usageProgress >= 0.75f -> ColorProvider(day = Color(0xFFD07A28), night = Color(0xFFFFB76B))
-        else -> ColorProvider(day = Color(0xFF295E4B), night = Color(0xFF7AD3AE))
+        usageProgress >= 0.90f -> ColorProvider(day = Color(0xFFC84336), night = Color(0xFFFF6B8A))
+        usageProgress >= 0.75f -> ColorProvider(day = Color(0xFFD07A28), night = Color(0xFFFFB84D))
+        else -> ColorProvider(day = Color(0xFF295E4B), night = Color(0xFF34F5A5))
     }
 
     Column(
@@ -121,35 +126,51 @@ private fun CalmWidgetContent(
             horizontalAlignment = Alignment.Horizontal.Start,
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
-            Text(
-                text = title,
-                maxLines = 1,
-                style = TextStyle(
-                    color = titleColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = titleColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        )
+                    )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Text(
+                        text = activeMode,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = badgeColor,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                Text(
+                    text = primaryHeadline,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = valueColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp
+                    )
                 )
-            )
-            Spacer(modifier = GlanceModifier.defaultWeight())
-            Text(
-                text = activeMode,
-                style = TextStyle(
-                    color = badgeColor,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp
-                )
+            }
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            Image(
+                provider = ImageProvider(R.drawable.img_hero_router_3d),
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                modifier = GlanceModifier.size(width = 56.dp, height = 48.dp)
             )
         }
-        Spacer(modifier = GlanceModifier.height(6.dp))
-        Text(
-            text = primaryHeadline,
-            style = TextStyle(
-                color = valueColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp
-            )
-        )
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.height(8.dp))
         LinearProgressIndicator(
             progress = usageProgress.coerceIn(0f, 1f),
             modifier = GlanceModifier.fillMaxWidth().height(6.dp),

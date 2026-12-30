@@ -2774,16 +2774,27 @@ private fun CompactQuickActionTile(
     highlighted: Boolean = false
 ) {
     val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
     val shape = RoundedCornerShape(22.dp)
     val borderColor by animateColorAsState(
-        targetValue = if (highlighted) tone.border else p.border,
+        targetValue = if (highlighted) tone.border else if (isDark) Color.White.copy(alpha = 0.16f) else p.sageBorder,
         animationSpec = CalmMotion.colorTween,
         label = "compactQuickActionBorder"
     )
-    val bg = if (highlighted) {
-        Brush.verticalGradient(listOf(p.card, tone.soft))
-    } else {
-        Brush.verticalGradient(listOf(p.card, p.card))
+    val bg = when {
+        highlighted -> Brush.verticalGradient(listOf(if (isDark) lerp(p.card, p.heroStart, 0.30f) else p.card, tone.soft))
+        isDark -> Brush.verticalGradient(
+            listOf(
+                lerp(p.card, p.heroStart, 0.34f),
+                lerp(p.card, p.heroEnd, 0.42f)
+            )
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                lerp(Color.White, p.sageSoft, 0.16f),
+                lerp(p.cardSoft, p.sageSoft, 0.30f)
+            )
+        )
     }
     val interactionSource = remember { MutableInteractionSource() }
 

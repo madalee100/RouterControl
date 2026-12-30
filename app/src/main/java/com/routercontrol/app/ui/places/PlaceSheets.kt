@@ -639,9 +639,10 @@ fun SwitchSavedPlaceSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.place_prompt_switch_cta, prompt.targetProfile.name),
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -653,10 +654,11 @@ fun SwitchSavedPlaceSheet(
             ) {
                 Text(
                     text = stringResource(R.string.place_prompt_stay_readonly, currentPlaceName),
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = p.text,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -667,9 +669,10 @@ fun SwitchSavedPlaceSheet(
             ) {
                 Text(
                     text = stringResource(R.string.place_prompt_stay_hide, currentPlaceName),
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.5.sp,
                     color = p.muted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

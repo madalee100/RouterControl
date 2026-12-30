@@ -92,6 +92,8 @@ import com.routercontrol.app.R
 import com.routercontrol.app.core.security.PasskeyCredentialHelper
 import com.routercontrol.app.domain.model.AppThemeMode
 import com.routercontrol.app.domain.model.RouterDriverType
+import com.routercontrol.app.ui.components.Bento3DVisualStage
+import com.routercontrol.app.ui.components.CalmAmbientAuraBackdrop
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
@@ -141,15 +143,20 @@ fun OnboardingScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
+        CalmAmbientAuraBackdrop()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
         // Top Brand + Animated Progress Bar
         Column {
             Row(
@@ -204,8 +211,22 @@ fun OnboardingScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (currentStep) {
-                    // STEP 1: LANGUAGE
+                    // STEP 1: LANGUAGE + Flagship 3D Router Welcome Stage
                     0 -> {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Bento3DVisualStage(
+                                drawableRes = R.drawable.img_hero_router_3d,
+                                contentDescription = stringResource(R.string.app_name),
+                                glowColor = Color(0xFF34F5A5),
+                                stageWidth = 132.dp,
+                                stageHeight = 114.dp,
+                                imageWidth = 112.dp,
+                                imageHeight = 94.dp
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.onboarding_lang_title),
                             fontSize = 23.sp,
@@ -539,6 +560,7 @@ fun OnboardingScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
         }
     }
 }
