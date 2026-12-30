@@ -7,7 +7,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -19,6 +24,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +34,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -62,12 +70,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,11 +110,13 @@ import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Router
+import com.composables.icons.lucide.Server
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wifi
+import com.composables.icons.lucide.WifiOff
 import com.composables.icons.lucide.X
 import com.routercontrol.app.R
 import com.routercontrol.app.core.network.DeviceDeduplicator
@@ -118,7 +138,6 @@ import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.ui.components.CalmAnimatedUpdateBar
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
-import com.routercontrol.app.ui.components.CalmHeroContainer
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmMotion
@@ -193,7 +212,6 @@ fun DashboardScreen(
     var showExcludedPicker by remember { mutableStateOf(false) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
-    val trustedCount = devices.count { it.isTrusted }
     val newCount = devices.count { !it.isTrusted && !it.isBlocked }
     val hasAudit = auditReport != null
     val healthScore = auditReport?.healthScore ?: 0
@@ -202,6 +220,13 @@ fun DashboardScreen(
     } ?: 0
     val isOffline = status.connectionMode == "OFFLINE"
     val needsAttention = !isOffline && (newCount > 0 || (hasAudit && healthScore < 70))
+    val signalState = when {
+        status.isReconnectingAfterReboot -> RouterSignalVisualState.REBOOTING
+        isOffline -> RouterSignalVisualState.OFFLINE
+        needsAttention -> RouterSignalVisualState.ATTENTION
+        status.connectionMode.startsWith("REMOTE") -> RouterSignalVisualState.CONNECTED_REMOTE
+        else -> RouterSignalVisualState.CONNECTED_LOCAL
+    }
 
     val heroTitleRes = when {
         isOffline -> R.string.home_hero_title_offline
@@ -212,12 +237,6 @@ fun DashboardScreen(
         isOffline -> R.string.home_hero_sub_offline
         needsAttention -> R.string.home_hero_sub_warn
         else -> R.string.home_hero_sub_online
-    }
-    val ringTint = when {
-        !hasAudit -> Color.White.copy(alpha = 0.8f)
-        healthScore >= 80 -> p.heroRingSafe
-        healthScore >= 55 -> p.heroRingWarn
-        else -> p.heroRingDanger
     }
 
     val downloadValue = if (bandwidth.downloadMbps > 0.0) String.format(Locale.US, "%.1f", bandwidth.downloadMbps) else "--"
@@ -230,8 +249,8 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Optional router-auth note
         AnimatedVisibility(
@@ -366,256 +385,74 @@ fun DashboardScreen(
         }
 
         // =====================================================================
-        // 1. Hero Command Card (Quota Bar FIRST + Health + Connected Devices + Speed)
+        // 1. Modular Bento Hero Dashboard (3D Router + Live Signal + Glass Cards)
         // =====================================================================
         CalmStaggeredEntrance(index = 0) {
-            CalmHeroContainer {
-                // Top micro status strip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .padding(start = 6.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CalmPulseDot(
-                            color = if (isOffline) p.heroStatusOffline else p.heroStatusOnline,
-                            size = 6.5.dp,
-                            active = !isOffline
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = when {
-                                isOffline -> stringResource(R.string.status_offline)
-                                status.connectionMode.startsWith("REMOTE") -> stringResource(R.string.status_remote)
-                                else -> stringResource(R.string.status_connected)
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                    CalmLtrText(
-                        text = status.routerModel,
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.90f),
-                        textAlign = TextAlign.End,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(start = 8.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // FIRST MODULE INSIDE HERO: Monthly Quota Tracker Glass Strip
-                HeroQuotaStrip(
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 1A. Hero Card: Monthly Quota + Protruding 3D Router with Dynamic Signal
+                HeroRouterQuotaCard(
+                    status = status,
+                    signalState = signalState,
                     quota = quota,
                     leftGb = leftGb,
                     isRtl = isRtl,
-                    onClick = {
+                    onOpenQuota = {
                         haptics.tap()
                         onOpenQuotaHub()
+                    },
+                    onTapRouter = {
+                        haptics.tap()
+                        if (status.isReconnectingAfterReboot) {
+                            onOpenRebootScreen()
+                        } else {
+                            onOpenNetwork()
+                        }
                     }
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Network Headline + Health Score Ring
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.20f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Lucide.Wifi,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(heroTitleRes),
-                                fontSize = 17.5.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Text(
-                            text = stringResource(heroSubRes),
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = Color.White.copy(alpha = 0.88f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp, end = 6.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
-                            .clickable(onClick = {
-                                haptics.tap()
-                                onOpenProtection()
-                            })
-                            .padding(2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CalmScoreRing(
-                            score = healthScore,
-                            displayText = if (hasAudit) null else "--",
-                            label = if (hasAudit) {
-                                stringResource(R.string.home_network_health)
-                            } else {
-                                stringResource(R.string.home_tap_to_scan)
-                            },
-                            size = 80.dp,
-                            ringColor = ringTint,
-                            ringEndColor = Color.White.copy(alpha = 0.72f),
-                            trackColor = Color.White.copy(alpha = 0.22f),
-                            innerFillColor = Color.White.copy(alpha = 0.12f),
-                            numberColor = Color.White,
-                            labelColor = Color.White.copy(alpha = 0.92f),
-                            strokeWidth = 6.dp,
-                            numberSize = 22,
-                            labelSize = 11,
-                            showDenominator = hasAudit
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // CONNECTED DEVICES MODULE INSIDE HERO
-                HeroConnectedDevicesStrip(
-                    onlineCount = onlineCount,
-                    trustedCount = trustedCount,
-                    newCount = newCount,
+                // 1B. Status Summary (61%) + Network Health Score Ring (39%)
+                HeroStatusAndHealthRow(
+                    signalState = signalState,
+                    title = stringResource(heroTitleRes),
+                    subtitle = stringResource(heroSubRes),
+                    hasAudit = hasAudit,
+                    healthScore = healthScore,
                     isRtl = isRtl,
-                    onClick = {
+                    onOpenStatus = {
+                        haptics.tap()
+                        onOpenNetwork()
+                    },
+                    onOpenHealth = {
+                        haptics.tap()
+                        onOpenProtection()
+                    }
+                )
+
+                // 1C. Unified Speed Metrics Glass Bar (Download | Upload | Ping)
+                HeroSpeedMetricsBar(
+                    downloadValue = downloadValue,
+                    uploadValue = uploadValue,
+                    pingValue = pingValue
+                )
+
+                // 1D. Split Devices + Speed Test Glass Action Bar
+                HeroDevicesAndSpeedTestBar(
+                    onlineCount = onlineCount,
+                    newCount = newCount,
+                    isSpeedTesting = isSpeedTesting,
+                    isRtl = isRtl,
+                    onOpenDevices = {
                         haptics.tap()
                         onOpenDevices()
+                    },
+                    onRunSpeedTest = {
+                        haptics.confirm()
+                        onRunSpeedTest()
                     }
                 )
-
-                Spacer(modifier = Modifier.height(11.dp))
-
-                // Speed Metrics 3-up
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    HeroMetric(
-                        icon = Lucide.Download,
-                        label = stringResource(R.string.home_metric_download),
-                        value = downloadValue,
-                        unit = stringResource(R.string.unit_mbps),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    HeroMetric(
-                        icon = Lucide.Upload,
-                        label = stringResource(R.string.home_metric_upload),
-                        value = uploadValue,
-                        unit = stringResource(R.string.unit_mbps),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    HeroMetric(
-                        icon = Lucide.Activity,
-                        label = stringResource(R.string.home_metric_ping),
-                        value = pingValue,
-                        unit = stringResource(R.string.unit_ms),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(11.dp))
-
-                val speedBtnInteraction = remember { MutableInteractionSource() }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .calmPressScale(speedBtnInteraction, enabled = !isSpeedTesting, targetScale = 0.97f)
-                        .defaultMinSize(minHeight = 46.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.20f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                        .clickable(
-                            enabled = !isSpeedTesting,
-                            interactionSource = speedBtnInteraction,
-                            indication = androidx.compose.material3.ripple(color = Color.White),
-                            onClick = {
-                                haptics.confirm()
-                                onRunSpeedTest()
-                            }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    if (isSpeedTesting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Lucide.Gauge,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isSpeedTesting) stringResource(R.string.testing_speed)
-                        else stringResource(R.string.run_speed_test),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                AnimatedVisibility(visible = isSpeedTesting) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.22f)
-                    )
-                }
             }
         }
 
@@ -1053,20 +890,46 @@ fun DashboardScreen(
     }
 }
 
+/** Live connection/health state driving the 3D hero router's signal arcs, front LED, and glowing neon pad. */
+private enum class RouterSignalVisualState {
+    CONNECTED_LOCAL,
+    CONNECTED_REMOTE,
+    ATTENTION,
+    REBOOTING,
+    OFFLINE
+}
+
+private fun routerSignalColor(state: RouterSignalVisualState): Color = when (state) {
+    RouterSignalVisualState.CONNECTED_LOCAL -> Color(0xFF34F5A5)
+    RouterSignalVisualState.CONNECTED_REMOTE -> Color(0xFF38D9FF)
+    RouterSignalVisualState.ATTENTION -> Color(0xFFFFB84D)
+    RouterSignalVisualState.REBOOTING -> Color(0xFF38BDF8)
+    RouterSignalVisualState.OFFLINE -> Color(0xFFFF4D79)
+}
+
 /**
- * First module inside the Hero Command Card:
- * Frosted glass monthly quota tracker with animated semantic progress fill.
+ * Modular Bento Hero Card 1: Monthly Quota summary on the start half + protruding 3D matte-white
+ * router on the end half with live status-reactive Wi-Fi signal arcs, front LED, and neon base ring.
  */
 @Composable
-private fun HeroQuotaStrip(
+private fun HeroRouterQuotaCard(
+    status: NetworkStatusSummary,
+    signalState: RouterSignalVisualState,
     quota: QuotaState,
     leftGb: Double,
     isRtl: Boolean,
-    onClick: () -> Unit
+    onOpenQuota: () -> Unit,
+    onTapRouter: () -> Unit
 ) {
     val p = calm()
-    val shape = RoundedCornerShape(18.dp)
-    val interactionSource = remember { MutableInteractionSource() }
+    val isDark = p.bg.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(26.dp)
+    val animatedSignalColor by animateColorAsState(
+        targetValue = routerSignalColor(signalState),
+        animationSpec = tween(durationMillis = 420),
+        label = "heroRouterSignalColor"
+    )
+
     val clampedProgress = quota.usagePercent.coerceIn(0f, 1f)
     val animatedFill by animateFloatAsState(
         targetValue = clampedProgress,
@@ -1083,225 +946,1067 @@ private fun HeroQuotaStrip(
     } else {
         stringResource(R.string.more_plan_title)
     }
+    val statusLabel = when (signalState) {
+        RouterSignalVisualState.REBOOTING -> stringResource(R.string.status_rebooting)
+        RouterSignalVisualState.OFFLINE -> stringResource(R.string.status_offline)
+        RouterSignalVisualState.CONNECTED_REMOTE -> stringResource(R.string.status_remote)
+        RouterSignalVisualState.CONNECTED_LOCAL,
+        RouterSignalVisualState.ATTENTION -> stringResource(R.string.status_connected)
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .calmPressScale(interactionSource, targetScale = 0.98f)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.15f))
-            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = Color.White),
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Lucide.ChartPie,
-                        contentDescription = null,
-                        tint = barColor,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = planTitle,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CalmLtrText(
-                    text = "${(clampedProgress * 100).toInt()}%",
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold),
-                    color = barColor
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-        }
+    val quotaInteraction = remember { MutableInteractionSource() }
+    val routerInteraction = remember { MutableInteractionSource() }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Luminous frosted progress bar
+    // Outer Box reserves 34dp at top so the 3D router antennas & glowing Wi-Fi waves
+    // protrude cleanly above the card top rim without colliding with banners above.
+    Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
+                .padding(top = 34.dp)
+                .shadow(
+                    elevation = if (isDark) 12.dp else 6.dp,
+                    shape = cardShape,
+                    ambientColor = p.heroEnd.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.20f)
+                )
+                .clip(cardShape)
+                .background(Brush.linearGradient(listOf(p.heroStart, p.heroMid, p.heroEnd)))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.30f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    ),
+                    shape = cardShape
+                )
         ) {
-            if (animatedFill > 0.005f) {
+            // Subtle themed ambient highlight + live signal-colored glow behind the router zone
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val routerSideX = if (isRtl) size.width * 0.20f else size.width * 0.80f
+                val oppositeSideX = if (isRtl) size.width * 0.86f else size.width * 0.14f
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedSignalColor.copy(alpha = 0.26f),
+                            animatedSignalColor.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(routerSideX, size.height * 0.32f),
+                        radius = size.width * 0.42f
+                    ),
+                    radius = size.width * 0.42f,
+                    center = Offset(routerSideX, size.height * 0.32f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.06f),
+                    radius = size.width * 0.30f,
+                    center = Offset(oppositeSideX, -size.height * 0.05f)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Start half: Status badge + Monthly Quota strip
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    // Live connection status pill
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, animatedSignalColor.copy(alpha = 0.42f), CircleShape)
+                            .padding(start = 7.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmPulseDot(
+                            color = animatedSignalColor,
+                            size = 6.5.dp,
+                            active = signalState != RouterSignalVisualState.OFFLINE
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = statusLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Interactive plan pill (opens Quota Hub)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .calmPressScale(quotaInteraction, targetScale = 0.97f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                            .clickable(
+                                interactionSource = quotaInteraction,
+                                indication = androidx.compose.material3.ripple(color = Color.White),
+                                onClick = onOpenQuota
+                            )
+                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Lucide.ChartPie,
+                            contentDescription = null,
+                            tint = barColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = planTitle,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        CalmLtrText(
+                            text = "${(clampedProgress * 100).toInt()}%",
+                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
+                            color = barColor
+                        )
+                        Icon(
+                            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    // Luminous rounded quota bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f))
+                    ) {
+                        if (animatedFill > 0.005f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedFill)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.94f),
+                                                barColor
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
+                    // Remaining GB & renewal countdown
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Server,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.home_quota_sub,
+                                String.format(Locale.US, "%.0f", leftGb),
+                                quota.daysUntilRenewal
+                            ),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.90f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Vertical hairline divider
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(animatedFill)
                         .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.92f),
-                                    barColor
-                                )
-                            )
-                        )
+                        .padding(vertical = 4.dp)
+                        .width(1.dp)
+                        .background(Color.White.copy(alpha = 0.16f))
                 )
+
+                // End half: Landing zone under the 3D router + consumed/cap GB + router model
+                Column(
+                    modifier = Modifier
+                        .width(118.dp)
+                        .fillMaxHeight()
+                        .padding(start = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(
+                            interactionSource = routerInteraction,
+                            indication = androidx.compose.material3.ripple(color = Color.White),
+                            onClick = onTapRouter
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Spacer(modifier = Modifier.height(72.dp))
+                    if (quota.monthlyCapGb > 0.0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Server,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.5.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            CalmLtrText(
+                                text = "${String.format(Locale.US, "%.0f", quota.consumedGb)} / ${String.format(Locale.US, "%.0f", quota.monthlyCapGb)} GB",
+                                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                        if (status.routerModel.isNotBlank()) {
+                            CalmLtrText(
+                                text = status.routerModel,
+                                style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
+                                color = Color.White.copy(alpha = 0.72f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    } else {
+                        CalmLtrText(
+                            text = status.routerModel.ifBlank { stringResource(R.string.nav_network) },
+                            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        // Protruding 3D Router with live color-reactive Wi-Fi signal, LED, and glowing neon pad
+        HeroRouter3DVisual(
+            signalState = signalState,
+            signalColor = animatedSignalColor,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 10.dp)
+                .clickable(
+                    interactionSource = routerInteraction,
+                    indication = null,
+                    onClick = onTapRouter
+                )
+        )
+    }
+}
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(
-                    R.string.home_quota_sub,
-                    String.format(Locale.US, "%.0f", leftGb),
-                    quota.daysUntilRenewal
+/**
+ * 3D matte-white router illustration layered with a dynamic Canvas glowing base pad,
+ * status-matched front LED indicator, and live Wi-Fi signal arcs centered between both antennas.
+ */
+@Composable
+private fun HeroRouter3DVisual(
+    signalState: RouterSignalVisualState,
+    signalColor: Color,
+    modifier: Modifier = Modifier
+) {
+    // Only run an infinite wave scan while actively rebooting (zero idle GPU burn otherwise)
+    val rebootScanPhase = if (signalState == RouterSignalVisualState.REBOOTING) {
+        val transition = rememberInfiniteTransition(label = "routerRebootWave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "routerRebootScanPhase"
+        ).value
+    } else {
+        3f
+    }
+
+    Box(
+        modifier = modifier
+            .width(120.dp)
+            .height(110.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        // Back layer: Ambient signal bloom + glowing elliptical neon pad beneath router base
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.50f
+            // Upper ambient glow behind Wi-Fi arcs
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        signalColor.copy(alpha = if (signalState == RouterSignalVisualState.OFFLINE) 0.24f else 0.36f),
+                        signalColor.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, size.height * 0.28f),
+                    radius = size.width * 0.44f
                 ),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.90f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                radius = size.width * 0.44f,
+                center = Offset(cx, size.height * 0.28f)
             )
-            CalmLtrText(
-                text = "${String.format(Locale.US, "%.0f", quota.consumedGb)} / ${String.format(Locale.US, "%.0f", quota.monthlyCapGb)} GB",
-                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                color = Color.White.copy(alpha = 0.78f),
-                modifier = Modifier.padding(start = 8.dp)
+
+            // Elliptical glowing neon ring under router body
+            val ringW = size.width * 0.90f
+            val ringH = size.height * 0.22f
+            val ringTopLeft = Offset(cx - ringW / 2f, size.height * 0.77f)
+            val ringSize = Size(ringW, ringH)
+
+            // Soft pad fill
+            drawOval(
+                color = signalColor.copy(alpha = 0.16f),
+                topLeft = ringTopLeft,
+                size = ringSize
             )
+            // Outer bloom stroke
+            drawOval(
+                color = signalColor.copy(alpha = 0.26f),
+                topLeft = Offset(ringTopLeft.x - 2.dp.toPx(), ringTopLeft.y - 1.dp.toPx()),
+                size = Size(ringSize.width + 4.dp.toPx(), ringSize.height + 2.dp.toPx()),
+                style = Stroke(width = 6.dp.toPx())
+            )
+            // Primary neon ring
+            drawOval(
+                color = signalColor.copy(alpha = 0.90f),
+                topLeft = ringTopLeft,
+                size = ringSize,
+                style = Stroke(width = 2.dp.toPx())
+            )
+            // Crisp specular core line
+            drawOval(
+                color = Color.White.copy(alpha = 0.50f),
+                topLeft = ringTopLeft,
+                size = ringSize,
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+        }
+
+        // Middle layer: Transparent 3D matte-white dual-antenna router asset
+        Image(
+            painter = painterResource(id = R.drawable.img_hero_router_3d),
+            contentDescription = stringResource(R.string.home_router_visual_cd),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .width(104.dp)
+                .height(88.dp)
+        )
+
+        // Front layer: Live front LED slit + Wi-Fi signal waves centered between antennas
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.50f
+            val imgTopPx = 8.dp.toPx()
+            val imgHeightPx = 88.dp.toPx()
+
+            // 1. Live glowing front LED indicator aligned directly over the router's recessed LED slit
+            val ledCy = imgTopPx + imgHeightPx * 0.898f
+            val ledW = 7.dp.toPx()
+            val ledH = 2.2.dp.toPx()
+            drawOval(
+                color = signalColor.copy(alpha = 0.45f),
+                topLeft = Offset(cx - ledW * 0.95f, ledCy - ledH * 1.45f),
+                size = Size(ledW * 1.90f, ledH * 2.90f)
+            )
+            drawRoundRect(
+                color = lerp(signalColor, Color.White, 0.35f),
+                topLeft = Offset(cx - ledW / 2f, ledCy - ledH / 2f),
+                size = Size(ledW, ledH),
+                cornerRadius = CornerRadius(ledH / 2f, ledH / 2f)
+            )
+
+            // 2. Live Wi-Fi signal icon centered cleanly between both white antennas
+            val dotCenter = Offset(cx, imgTopPx + imgHeightPx * 0.42f)
+            val isOffline = signalState == RouterSignalVisualState.OFFLINE
+            val isRebooting = signalState == RouterSignalVisualState.REBOOTING
+            val coreArcColor = lerp(signalColor, Color.White, 0.28f)
+
+            val dotAlpha = if (isRebooting) 0.95f else 1f
+            drawCircle(
+                color = signalColor.copy(alpha = 0.38f * dotAlpha),
+                radius = 5.2.dp.toPx(),
+                center = dotCenter
+            )
+            drawCircle(
+                color = coreArcColor.copy(alpha = dotAlpha),
+                radius = 2.6.dp.toPx(),
+                center = dotCenter
+            )
+
+            val arcRadii = listOf(8.5.dp.toPx(), 14.5.dp.toPx(), 20.5.dp.toPx())
+            arcRadii.forEachIndexed { idx, r ->
+                val arcAlpha = when {
+                    isOffline -> if (idx == 0) 0.88f else 0.34f
+                    isRebooting -> {
+                        val dist = kotlin.math.abs(rebootScanPhase - (idx + 0.5f))
+                        (1f - (dist * 0.55f)).coerceIn(0.24f, 1f)
+                    }
+                    else -> 1f
+                }
+                val arcTopLeft = Offset(dotCenter.x - r, dotCenter.y - r)
+                val arcSize = Size(r * 2f, r * 2f)
+
+                // Soft glow under-stroke
+                drawArc(
+                    color = signalColor.copy(alpha = 0.32f * arcAlpha),
+                    startAngle = 228f,
+                    sweepAngle = 84f,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = 5.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+                // Crisp luminous signal arc
+                drawArc(
+                    color = coreArcColor.copy(alpha = arcAlpha),
+                    startAngle = 228f,
+                    sweepAngle = 84f,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // Crisp diagonal disconnect slash when OFFLINE (clear even without relying on color)
+            if (isOffline) {
+                val slashStart = Offset(dotCenter.x - 13.dp.toPx(), dotCenter.y - 21.dp.toPx())
+                val slashEnd = Offset(dotCenter.x + 13.dp.toPx(), dotCenter.y + 3.dp.toPx())
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.38f),
+                    start = slashStart,
+                    end = slashEnd,
+                    strokeWidth = 4.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f),
+                    start = slashStart,
+                    end = slashEnd,
+                    strokeWidth = 2.1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
         }
     }
 }
 
 /**
- * Integrated Connected Devices interactive frosted glass bar inside the Hero Command Card.
+ * Reusable tinted frosted-glass bento card for the modular Home hero deck.
+ * Automatically adapts between deep translucent tinted glass (Dark Mode) and soft frosted
+ * accent-tinted cards (Light Mode) across all 8 accent presets and custom wheel colors.
  */
 @Composable
-private fun HeroConnectedDevicesStrip(
-    onlineCount: Int,
-    trustedCount: Int,
-    newCount: Int,
-    isRtl: Boolean,
-    onClick: () -> Unit
+private fun HeroBentoGlassCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(13.dp),
+    content: @Composable ColumnScope.() -> Unit
 ) {
     val p = calm()
-    val shape = RoundedCornerShape(18.dp)
+    val isDark = p.bg.luminance() < 0.5f
+    val shape = RoundedCornerShape(24.dp)
     val interactionSource = remember { MutableInteractionSource() }
+
+    val bgBrush = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(p.card, p.heroStart, 0.42f),
+                lerp(p.card, p.heroEnd, 0.48f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                lerp(Color.White, p.sageSoft, 0.22f),
+                lerp(p.cardSoft, p.sageSoft, 0.40f)
+            )
+        )
+    }
+    val borderBrush = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.85f),
+                p.sageBorder
+            )
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .then(if (onClick != null) Modifier.calmPressScale(interactionSource, targetScale = 0.98f) else Modifier)
+            .shadow(
+                elevation = if (isDark) 6.dp else 2.dp,
+                shape = shape,
+                ambientColor = p.heroEnd.copy(alpha = if (isDark) 0.35f else 0.12f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.38f else 0.08f)
+            )
+            .clip(shape)
+            .background(bgBrush)
+            .border(1.dp, borderBrush, shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(
+                            color = if (isDark) Color.White else p.sageDeep
+                        ),
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(contentPadding),
+        content = content
+    )
+}
+
+/**
+ * Modular Bento Hero Card Row 2: Network Status headline (61%) + Health Score Ring (39%).
+ * Keeps the health label cleanly beneath the ring so neither English nor Arabic text truncates.
+ */
+@Composable
+private fun HeroStatusAndHealthRow(
+    signalState: RouterSignalVisualState,
+    title: String,
+    subtitle: String,
+    hasAudit: Boolean,
+    healthScore: Int,
+    isRtl: Boolean,
+    onOpenStatus: () -> Unit,
+    onOpenHealth: () -> Unit
+) {
+    val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
+    val primaryText = if (isDark) Color.White else p.text
+    val secondaryText = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
+    val chevronTint = if (isDark) Color.White.copy(alpha = 0.72f) else p.muted
+
+    val animatedSignal by animateColorAsState(
+        targetValue = routerSignalColor(signalState),
+        animationSpec = CalmMotion.colorTween,
+        label = "statusCardSignalColor"
+    )
+    val statusBadgeIcon = if (signalState == RouterSignalVisualState.OFFLINE) Lucide.WifiOff else Lucide.Wifi
+    val statusIconTint = if (isDark) {
+        lerp(animatedSignal, Color.White, 0.35f)
+    } else {
+        when (signalState) {
+            RouterSignalVisualState.OFFLINE -> p.danger.text
+            RouterSignalVisualState.ATTENTION -> p.orange.text
+            RouterSignalVisualState.CONNECTED_REMOTE,
+            RouterSignalVisualState.REBOOTING -> p.blue.text
+            RouterSignalVisualState.CONNECTED_LOCAL -> p.sageText
+        }
+    }
+    val statusIconBg = if (isDark) {
+        animatedSignal.copy(alpha = 0.20f)
+    } else {
+        when (signalState) {
+            RouterSignalVisualState.OFFLINE -> p.danger.soft
+            RouterSignalVisualState.ATTENTION -> p.orange.soft
+            RouterSignalVisualState.CONNECTED_REMOTE,
+            RouterSignalVisualState.REBOOTING -> p.blue.soft
+            RouterSignalVisualState.CONNECTED_LOCAL -> p.sageSoft
+        }
+    }
+
+    val ringTint = if (isDark) {
+        when {
+            !hasAudit -> Color.White.copy(alpha = 0.80f)
+            healthScore >= 80 -> p.heroRingSafe
+            healthScore >= 55 -> p.heroRingWarn
+            else -> p.heroRingDanger
+        }
+    } else {
+        when {
+            !hasAudit -> p.muted
+            healthScore >= 80 -> p.sageDeep
+            healthScore >= 55 -> p.orange.text
+            else -> p.danger.text
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .calmPressScale(interactionSource, targetScale = 0.98f)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.15f))
-            .border(
-                width = 1.dp,
-                color = if (newCount > 0) p.heroRingWarn.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.24f),
-                shape = shape
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Start Card (61%): Live network status headline & action cue
+        HeroBentoGlassCard(
+            modifier = Modifier
+                .weight(0.61f)
+                .fillMaxHeight(),
+            onClick = onOpenStatus,
+            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(statusIconBg)
+                        .border(
+                            1.dp,
+                            if (isDark) animatedSignal.copy(alpha = 0.36f) else statusIconTint.copy(alpha = 0.24f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = statusBadgeIcon,
+                        contentDescription = null,
+                        tint = statusIconTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        lineHeight = 14.5.sp,
+                        color = secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                    contentDescription = null,
+                    tint = chevronTint,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        // End Card (39%): Compact animated Health Score Ring + label beneath
+        HeroBentoGlassCard(
+            modifier = Modifier
+                .weight(0.39f)
+                .fillMaxHeight(),
+            onClick = onOpenHealth,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                CalmScoreRing(
+                    score = healthScore,
+                    displayText = if (hasAudit) null else "--",
+                    label = "",
+                    size = 60.dp,
+                    ringColor = ringTint,
+                    ringEndColor = if (isDark) Color.White.copy(alpha = 0.72f) else ringTint.copy(alpha = 0.72f),
+                    trackColor = if (isDark) Color.White.copy(alpha = 0.20f) else p.border,
+                    innerFillColor = if (isDark) Color.White.copy(alpha = 0.10f) else p.cardSoft,
+                    numberColor = primaryText,
+                    labelColor = secondaryText,
+                    strokeWidth = 5.5.dp,
+                    numberSize = 18,
+                    showDenominator = hasAudit
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (hasAudit) {
+                            stringResource(R.string.home_network_health)
+                        } else {
+                            stringResource(R.string.home_tap_to_scan)
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryText.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                        contentDescription = null,
+                        tint = chevronTint,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Modular Bento Hero Card Row 3: Unified horizontal glass speed bar (Download | Upload | Ping).
+ */
+@Composable
+private fun HeroSpeedMetricsBar(
+    downloadValue: String,
+    uploadValue: String,
+    pingValue: String
+) {
+    val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.15f) else p.border
+
+    HeroBentoGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeroBentoMetricItem(
+                icon = Lucide.Download,
+                label = stringResource(R.string.home_metric_download),
+                value = downloadValue,
+                unit = stringResource(R.string.unit_mbps),
+                modifier = Modifier.weight(1f)
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = Color.White),
-                onClick = onClick
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(44.dp)
+                    .background(dividerColor)
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            HeroBentoMetricItem(
+                icon = Lucide.Upload,
+                label = stringResource(R.string.home_metric_upload),
+                value = uploadValue,
+                unit = stringResource(R.string.unit_mbps),
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(44.dp)
+                    .background(dividerColor)
+            )
+            HeroBentoMetricItem(
+                icon = Lucide.Activity,
+                label = stringResource(R.string.home_metric_ping),
+                value = pingValue,
+                unit = stringResource(R.string.unit_ms),
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroBentoMetricItem(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    unit: String,
+    modifier: Modifier = Modifier
+) {
+    val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
+    val primaryText = if (isDark) Color.White else p.text
+    val secondaryText = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
+    val badgeBg = if (isDark) Color.White.copy(alpha = 0.14f) else p.sageSoft
+    val badgeBorder = if (isDark) Color.White.copy(alpha = 0.22f) else p.sageBorder
+    val iconTint = if (isDark) Color.White else p.sageText
+
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(Color.White.copy(alpha = 0.18f)),
+                .clip(CircleShape)
+                .background(badgeBg)
+                .border(1.dp, badgeBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Lucide.MonitorSmartphone,
+                imageVector = icon,
                 contentDescription = null,
-                tint = if (newCount > 0) p.heroRingWarn else Color.White,
-                modifier = Modifier.size(18.dp)
+                tint = iconTint,
+                modifier = Modifier.size(16.dp)
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.home_devices_connected, onlineCount),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (newCount > 0) {
-                    stringResource(R.string.home_devices_summary_new, trustedCount, newCount)
-                } else {
-                    stringResource(R.string.home_devices_summary_ok, trustedCount)
-                },
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (newCount > 0) {
-            Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = primaryText,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        CalmLtrText(
+            text = "$value $unit",
+            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+            color = secondaryText,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Modular Bento Hero Card Row 4: Split interactive bar with Connected Devices + Run Speed Test CTA.
+ */
+@Composable
+private fun HeroDevicesAndSpeedTestBar(
+    onlineCount: Int,
+    newCount: Int,
+    isSpeedTesting: Boolean,
+    isRtl: Boolean,
+    onOpenDevices: () -> Unit,
+    onRunSpeedTest: () -> Unit
+) {
+    val p = calm()
+    val isDark = p.bg.luminance() < 0.5f
+    val primaryText = if (isDark) Color.White else p.text
+    val secondaryText = if (isDark) Color.White.copy(alpha = 0.80f) else p.muted
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.16f) else p.border
+    val badgeBg = if (isDark) Color.White.copy(alpha = 0.14f) else p.sageSoft
+    val badgeBorder = if (isDark) Color.White.copy(alpha = 0.22f) else p.sageBorder
+    val iconTint = if (isDark) Color.White else p.sageText
+    val chevronTint = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
+
+    val devicesInteraction = remember { MutableInteractionSource() }
+    val speedInteraction = remember { MutableInteractionSource() }
+
+    HeroBentoGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Start half: Connected devices summary
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(p.heroRingWarn.copy(alpha = 0.25f))
-                    .border(1.dp, p.heroRingWarn.copy(alpha = 0.65f), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .weight(1.12f)
+                    .fillMaxHeight()
+                    .defaultMinSize(minHeight = 62.dp)
+                    .calmPressScale(devicesInteraction, targetScale = 0.97f)
+                    .clickable(
+                        interactionSource = devicesInteraction,
+                        indication = androidx.compose.material3.ripple(
+                            color = if (isDark) Color.White else p.sageDeep
+                        ),
+                        onClick = onOpenDevices
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CalmPulseDot(color = p.heroRingWarn, size = 5.5.dp, active = true)
-                Spacer(modifier = Modifier.width(3.dp))
-                CalmLtrText(
-                    text = "+$newCount",
-                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
-                    color = p.heroRingWarn
+                val warnColor = if (isDark) p.heroRingWarn else p.orange.text
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (newCount > 0) warnColor.copy(alpha = 0.20f) else badgeBg)
+                        .border(
+                            1.dp,
+                            if (newCount > 0) warnColor.copy(alpha = 0.55f) else badgeBorder,
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Lucide.MonitorSmartphone,
+                        contentDescription = null,
+                        tint = if (newCount > 0) warnColor else iconTint,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.home_devices_connected, onlineCount),
+                        fontSize = 12.sp,
+                        lineHeight = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (newCount > 0) {
+                            CalmPulseDot(color = warnColor, size = 6.dp, active = true)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.home_devices_new_short, newCount),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = warnColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399))
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.home_devices_all_reviewed),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Center hairline divider
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(36.dp)
+                    .background(dividerColor)
+            )
+
+            // End half: Run Speed Test CTA
+            Row(
+                modifier = Modifier
+                    .weight(0.88f)
+                    .fillMaxHeight()
+                    .defaultMinSize(minHeight = 62.dp)
+                    .calmPressScale(speedInteraction, enabled = !isSpeedTesting, targetScale = 0.96f)
+                    .clickable(
+                        enabled = !isSpeedTesting,
+                        interactionSource = speedInteraction,
+                        indication = androidx.compose.material3.ripple(
+                            color = if (isDark) Color.White else p.sageDeep
+                        ),
+                        onClick = onRunSpeedTest
+                    )
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .border(1.dp, badgeBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSpeedTesting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = iconTint
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Lucide.Gauge,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = if (isSpeedTesting) {
+                        stringResource(R.string.testing_speed)
+                    } else {
+                        stringResource(R.string.run_speed_test)
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (!isSpeedTesting) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                        contentDescription = null,
+                        tint = chevronTint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.78f),
-            modifier = Modifier.size(16.dp)
-        )
+
+        AnimatedVisibility(visible = isSpeedTesting) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp),
+                color = if (isDark) p.heroRingSafe else p.sageDeep,
+                trackColor = if (isDark) Color.White.copy(alpha = 0.16f) else p.sageSoft
+            )
+        }
     }
 }
 
@@ -1990,72 +2695,6 @@ private fun HomeSetLimitSpeedCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HeroMetric(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    unit: String,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
-            .padding(horizontal = 9.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.90f),
-                modifier = Modifier.size(13.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.90f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        LtrRow(
-            modifier = Modifier.padding(top = 3.dp)
-        ) {
-            Text(
-                text = value,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.alignByBaseline()
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-                text = unit,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.alignByBaseline()
-            )
         }
     }
 }

@@ -271,6 +271,10 @@
     <string name="home_devices_connected">%1$d جهاز متصل</string>
     <string name="home_devices_summary_new">%1$d موثوق • %2$d جهاز جديد محتاج مراجعة</string>
     <string name="home_devices_summary_ok">%1$d موثوق • كل الأجهزة تم مراجعتها</string>
+    <string name="home_devices_all_reviewed">كل الأجهزة مراجَعة</string>
+    <string name="home_devices_new_short">%1$d جديد للمراجعة</string>
+    <string name="status_rebooting">جاري إعادة التشغيل…</string>
+    <string name="home_router_visual_cd">حالة الراوتر المنزلي</string>
     <string name="home_access_points_note">%1$d نقاط وصول</string>
     <string name="home_auth_title">مطلوب تسجيل دخول الراوتر — %1$s</string>
     <string name="home_update_title">تحديث %1$s متاح</string>

@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.3.0` (Build `53` • Released `2026-12-30 — New Home Page Experience: Hero Quota & Devices, Inline Tactile Moods, Set Limit Speed & Global Haptics`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.4.0` (Build `54` • Released `2026-12-30 — Modular Glass Bento Home & Live 3D Router with Dynamic Signal`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.3.0`:**
-> - **Hero Command Card Redesign (`DashboardScreen`):**
-> - Moved the **Monthly Quota Tracker** inside the Hero card as the very first frosted-glass module, showing plan name, remaining GB, renewal countdown, percentage, and an animated semantic progress bar (mint → amber → coral).
-> - Integrated the **Connected Devices** counter into the Hero card as an interactive frosted-glass strip with online/trusted counts and a pulsing badge for newly detected devices, removing redundant standalone rows from the Home scroll.
-> - **Inline Tactile Moods Switcher (`DashboardScreen`, `MoodsScreen`):**
+> **What's New in `v2.4.0`:**
+> - **Modular 3D Hero Router Card (`DashboardScreen`, `img_hero_router_3d.webp`):**
+> - Replaced the monolithic Home hero card with a sleek 4-part glass Bento deck featuring a protruding **3D matte-white dual-antenna router** resting on a glowing neon ring.
+> - Added a **status-reactive Canvas signal, front LED, and neon base ring** that smoothly morph colors across all live states: **Emerald Mint** (Local Wi-Fi connected), **Sky Cyan** (Remote Cloud Bridge), **Warm Amber** (attention needed), **Animated Scanning Wave** (router rebooting), and **Coral-Red with disconnect slash** (Offline).
+> - Kept Monthly Quota (plan pill, percentage, animated progress bar, remaining GB, renewal countdown, and consumed/cap GB) plus the router model cleanly organized, with 1-tap router navigation and zero idle GPU drain.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -69,6 +69,7 @@ import com.routercontrol.app.domain.model.PlacePromptState
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.audit.AuditAndToolsScreen
 import androidx.compose.runtime.CompositionLocalProvider
+import com.routercontrol.app.ui.components.CalmAmbientAuraBackdrop
 import com.routercontrol.app.ui.components.CalmFloatingNavBar
 import com.routercontrol.app.ui.components.CalmTopBar
 import com.routercontrol.app.ui.components.LocalCalmHaptics
@@ -480,12 +481,14 @@ private fun RouterControlRootScaffold(
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            CalmAmbientAuraBackdrop()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+            ) {
             val activeWebView = webViewRequest
             if (rebootScreenVisible) {
                 RouterRebootScreen(
@@ -544,7 +547,8 @@ private fun RouterControlRootScaffold(
                         isOnline = status.connectionMode != "OFFLINE",
                         placeName = profile.name,
                         isAwayFromPlace = isAwayFromActivePlace,
-                        onOpenPlaces = { showPlacesSheet = true }
+                        onOpenPlaces = { showPlacesSheet = true },
+                        leadingTitleIcon = if (currentRoute == "dashboard") Lucide.House else null
                     )
 
                     val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1108,6 +1112,7 @@ private fun RouterControlRootScaffold(
 
                     PlacePromptState.None -> Unit
                 }
+            }
             }
         }
     }

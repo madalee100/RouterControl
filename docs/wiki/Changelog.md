@@ -7,6 +7,20 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-30 — Modular Glass Bento Home & Live 3D Router with Dynamic Signal
+
+### Added & Improved
+- **Modular 3D Hero Router Card (`DashboardScreen`, `img_hero_router_3d.webp`):**
+  - Replaced the monolithic Home hero card with a sleek 4-part glass Bento deck featuring a protruding **3D matte-white dual-antenna router** resting on a glowing neon ring.
+  - Added a **status-reactive Canvas signal, front LED, and neon base ring** that smoothly morph colors across all live states: **Emerald Mint** (Local Wi-Fi connected), **Sky Cyan** (Remote Cloud Bridge), **Warm Amber** (attention needed), **Animated Scanning Wave** (router rebooting), and **Coral-Red with disconnect slash** (Offline).
+  - Kept Monthly Quota (plan pill, percentage, animated progress bar, remaining GB, renewal countdown, and consumed/cap GB) plus the router model cleanly organized, with 1-tap router navigation and zero idle GPU drain.
+- **Refined Glass Bento Deck (`DashboardScreen`):**
+  - Split **Network Status** (61%) and **Network Health Score Ring** (39%) into side-by-side glass cards with the health label neatly beneath the ring to prevent English and Arabic RTL truncation.
+  - Upgraded **Download / Upload / Ping** into a unified 3-column frosted glass bar with circular icon badges and hairline dividers.
+  - Combined **Connected Devices** (with pulsing amber alert for unreviewed devices or emerald badge when all devices are reviewed) and **Run Speed Test** (with inline spinner and smooth progress bar) into a split glass action bar, keeping **Moods** visible above the bottom navigation bar.
+- **Full Theme, Light/Dark & Header Polish (`MainActivity`, `CalmComponents`):**
+  - Added a zero-animation-cost themed **Ambient Aura Backdrop** (`CalmAmbientAuraBackdrop`) and Home header icon (`Lucide.House`) while preserving full adaptation across all 8 accent presets, custom color wheel selections, Light/Dark modes, and Arabic RTL mirroring.
+
 ## [2.3.0] - 2026-12-30 — New Home Page Experience: Hero Quota & Devices, Inline Tactile Moods, Set Limit Speed & Global Haptics
 
 ### Added & Improved

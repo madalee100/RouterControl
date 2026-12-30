@@ -846,13 +846,14 @@ fun CalmTopBar(
     isOnline: Boolean = true,
     placeName: String? = null,
     isAwayFromPlace: Boolean = false,
-    onOpenPlaces: (() -> Unit)? = null
+    onOpenPlaces: (() -> Unit)? = null,
+    leadingTitleIcon: ImageVector? = null
 ) {
     val p = LocalCalmPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = if (showBack) 8.dp else 16.dp, end = 6.dp, top = 4.dp, bottom = 8.dp),
+            .padding(start = if (showBack) 8.dp else 16.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AnimatedVisibility(
@@ -874,12 +875,12 @@ fun CalmTopBar(
                 val pillTone = if (isAwayFromPlace) p.orange else p.green
                 Row(
                     modifier = Modifier
-                        .padding(bottom = 2.dp)
+                        .padding(bottom = 3.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(pillTone.soft)
                         .border(1.dp, pillTone.border, RoundedCornerShape(999.dp))
                         .clickable(onClick = onOpenPlaces)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -925,15 +926,28 @@ fun CalmTopBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = curTitle,
-                        fontSize = 21.sp,
-                        lineHeight = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        if (leadingTitleIcon != null && !showBack) {
+                            Icon(
+                                imageVector = leadingTitleIcon,
+                                contentDescription = null,
+                                tint = p.text,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Text(
+                            text = curTitle,
+                            fontSize = 21.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 1.dp)
@@ -1252,6 +1266,62 @@ fun CalmHeroContainer(
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             content = content
         )
+    }
+}
+
+/** Static themed ambient aura mesh for the upper viewport (zero continuous animation cost). */
+@Composable
+fun CalmAmbientAuraBackdrop(
+    modifier: Modifier = Modifier
+) {
+    val p = LocalCalmPalette.current
+    val isDark = p.bg.luminance() < 0.5f
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val primaryGlow = if (isDark) p.heroStart else p.sage
+        val secondaryGlow = if (isDark) p.sage else p.heroStart
+
+        // Upper-right sweeping radial bloom
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primaryGlow.copy(alpha = if (isDark) 0.34f else 0.14f),
+                    primaryGlow.copy(alpha = if (isDark) 0.11f else 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.82f, size.height * 0.08f),
+                radius = size.width * 0.88f
+            ),
+            radius = size.width * 0.88f,
+            center = Offset(size.width * 0.82f, size.height * 0.08f)
+        )
+        // Upper-left softer counter-glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    secondaryGlow.copy(alpha = if (isDark) 0.18f else 0.08f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.14f, size.height * 0.16f),
+                radius = size.width * 0.65f
+            ),
+            radius = size.width * 0.65f,
+            center = Offset(size.width * 0.14f, size.height * 0.16f)
+        )
+        // Subtle bottom-center ambient lift behind floating nav bar
+        if (isDark) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        p.heroEnd.copy(alpha = 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.50f, size.height * 0.96f),
+                    radius = size.width * 0.72f
+                ),
+                radius = size.width * 0.72f,
+                center = Offset(size.width * 0.50f, size.height * 0.96f)
+            )
+        }
     }
 }
 

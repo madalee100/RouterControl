@@ -274,6 +274,10 @@
     <string name="home_devices_connected">%1$d devices connected</string>
     <string name="home_devices_summary_new">%1$d trusted • %2$d new device needs review</string>
     <string name="home_devices_summary_ok">%1$d trusted • All devices reviewed</string>
+    <string name="home_devices_all_reviewed">All devices reviewed</string>
+    <string name="home_devices_new_short">%1$d new to review</string>
+    <string name="status_rebooting">Rebooting…</string>
+    <string name="home_router_visual_cd">Home router status</string>
     <string name="home_access_points_note">%1$d access points</string>
     <string name="home_auth_title">Router login needed — %1$s</string>
     <string name="home_update_title">Update %1$s available</string>
