@@ -27,6 +27,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -89,15 +90,12 @@ import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Download
-import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Power
 import com.composables.icons.lucide.ShieldCheck
-import com.composables.icons.lucide.Smartphone
-import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wifi
 import com.composables.icons.lucide.X
@@ -199,7 +197,7 @@ fun DashboardScreen(
         else -> RouterSignalVisualState.CONNECTED_LOCAL
     }
     val signalColor by animateColorAsState(
-        targetValue = routerSignalColor(signalState),
+        targetValue = routerSignalColor(signalState, p.sage),
         animationSpec = tween(420),
         label = "homeSignalColor"
     )
@@ -401,6 +399,7 @@ fun DashboardScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
                     .heightIn(min = 148.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -709,8 +708,8 @@ private enum class RouterSignalVisualState {
     OFFLINE
 }
 
-private fun routerSignalColor(state: RouterSignalVisualState): Color = when (state) {
-    RouterSignalVisualState.CONNECTED_LOCAL -> Color(0xFF9DF7C9)
+private fun routerSignalColor(state: RouterSignalVisualState, accent: Color): Color = when (state) {
+    RouterSignalVisualState.CONNECTED_LOCAL -> lerp(accent, Color.White, 0.60f)
     RouterSignalVisualState.CONNECTED_REMOTE -> Color(0xFF9DD7FF)
     RouterSignalVisualState.ATTENTION -> Color(0xFFFFCE8A)
     RouterSignalVisualState.REBOOTING -> Color(0xFF9DD7FF)
@@ -862,10 +861,16 @@ private fun HomeHeroCard(
                             fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = 0.76f)
                         )
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
+                            Text(
+                                text = stringResource(R.string.calm_home_quota_remaining),
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                color = Color.White.copy(alpha = 0.76f)
+                            )
                             Text(
                                 text = ltrIsolate(stringResource(R.string.calm_home_quota_gb, leftText)),
                                 fontSize = 15.sp,
@@ -873,13 +878,6 @@ private fun HomeHeroCard(
                                 fontWeight = FontWeight.Black,
                                 color = Color.White,
                                 style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                            Text(
-                                text = stringResource(R.string.calm_home_quota_remaining),
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                color = Color.White.copy(alpha = 0.76f),
-                                modifier = Modifier.padding(bottom = 1.dp)
                             )
                         }
                     }
@@ -1121,79 +1119,51 @@ private fun HomeDevicesCard(
                 color = p.text,
                 modifier = Modifier.weight(1f)
             )
-            if (newCount > 0) {
-                Text(
-                    text = stringResource(R.string.calm_home_devices_new_badge, newCount),
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.orange.text,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(p.orange.soft)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(p.blue.soft)
+                    .border(2.dp, p.blue.border, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                CalmLtrText(
+                    text = onlineCount.toString(),
+                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
+                    color = p.blue.text,
+                    textAlign = TextAlign.Center
                 )
             }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            CalmLtrText(
-                text = onlineCount.toString(),
-                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black),
-                color = p.text
-            )
-            Text(
-                text = stringResource(R.string.calm_home_devices_online_now),
-                fontSize = 10.5.sp,
-                lineHeight = 13.sp,
-                color = p.muted,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        val stackIcons: List<ImageVector> = listOf(
-            Lucide.Smartphone, Lucide.Tv, Lucide.Gamepad2, Lucide.Wifi
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            stackIcons.forEachIndexed { idx, icon ->
-                val tones = listOf(p.blue, p.purple, p.orange, p.sand)
-                Box(
-                    modifier = Modifier
-                        .padding(start = if (idx == 0) 0.dp else 2.dp)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(tones[idx].soft)
-                        .border(1.5.dp, p.card, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = tones[idx].text,
-                        modifier = Modifier.size(12.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.calm_home_devices_online_now),
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = p.text
+                )
+                if (newCount > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.calm_home_devices_new_badge, newCount),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.orange.text,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(p.orange.soft)
+                            .border(1.dp, p.orange.border, CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     )
                 }
-            }
-            val extra = (onlineCount - stackIcons.size).coerceAtLeast(0)
-            if (extra > 0) {
-                Text(
-                    text = stringResource(R.string.calm_home_devices_more, extra),
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.muted,
-                    modifier = Modifier
-                        .padding(start = 3.dp)
-                        .clip(CircleShape)
-                        .background(p.cardSoft)
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                )
             }
         }
     }

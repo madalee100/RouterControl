@@ -266,7 +266,7 @@ fun QuotaHubScreen(
             val quotaGlow = when {
                 remainingPct <= 10 -> Color(0xFFFF4D79)
                 remainingPct <= 25 -> Color(0xFFFFB84D)
-                else -> Color(0xFF34F5A5)
+                else -> p.sage
             }
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(

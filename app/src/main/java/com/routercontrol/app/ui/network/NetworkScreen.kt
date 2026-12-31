@@ -238,7 +238,7 @@ private fun NetworkSegmentTab(
             .background(
                 if (selected) {
                     if (isDark) {
-                        Brush.verticalGradient(listOf(Color(0xFF5E9A84), Color(0xFF3F7F6C)))
+                        Brush.verticalGradient(listOf(p.sage, androidx.compose.ui.graphics.lerp(p.sage, p.sageDeep, 0.30f)))
                     } else {
                         Brush.verticalGradient(listOf(p.sage, p.sageDeep))
                     }

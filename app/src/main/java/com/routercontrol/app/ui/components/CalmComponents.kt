@@ -1093,13 +1093,18 @@ fun CalmFloatingNavBar(
             )
         }
     )
-    // Light: sage gradient with white text. Dark: brighter sage with dark text.
+    val pillTop by animateColorAsState(
+        targetValue = if (isDark) p.sage else lerp(p.sage, Color.White, 0.08f),
+        animationSpec = CalmMotion.colorTween,
+        label = "navPillTop"
+    )
+    val pillBottom by animateColorAsState(
+        targetValue = if (isDark) lerp(p.sage, p.sageDeep, 0.30f) else p.sageDeep,
+        animationSpec = CalmMotion.colorTween,
+        label = "navPillBottom"
+    )
     val activePillBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color(0xFF62A18B), Color(0xFF3F7F6C))
-        } else {
-            listOf(lerp(p.sage, Color.White, 0.08f), p.sageDeep)
-        }
+        colors = listOf(pillTop, pillBottom)
     )
 
     Box(
@@ -1156,8 +1161,8 @@ fun CalmFloatingNavBar(
                     .shadow(
                         elevation = 6.dp,
                         shape = highlightShape,
-                        ambientColor = p.sageDeep.copy(alpha = 0.34f),
-                        spotColor = p.sageDeep.copy(alpha = 0.28f)
+                        ambientColor = pillBottom.copy(alpha = 0.34f),
+                        spotColor = pillBottom.copy(alpha = 0.28f)
                     )
                     .clip(highlightShape)
                     .background(activePillBrush)
@@ -1181,7 +1186,7 @@ fun CalmFloatingNavBar(
                     val selected = idx == selectedIndex
                     val tint by animateColorAsState(
                         targetValue = when {
-                            selected && isDark -> Color(0xFF0E1D17)
+                            selected && isDark -> Color(0xFF101518)
                             selected -> Color.White
                             isDark -> Color.White.copy(alpha = 0.82f)
                             else -> p.muted

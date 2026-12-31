@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,9 +82,9 @@ fun CalmStatusPill(
     val accent = when {
         danger -> Color(0xFFFFB4A6)
         glowColor != null -> glowColor
-        else -> Color(0xFF9DF7C9)
+        else -> lerp(calm().sage, Color.White, 0.65f)
     }
-    val contentColor = if (danger) Color(0xFFFFE3DC) else Color(0xFFD8FDE9)
+    val contentColor = if (danger) Color(0xFFFFE3DC) else lerp(accent, Color.White, 0.72f)
     Row(
         modifier = modifier
             .clip(CircleShape)
@@ -137,8 +138,8 @@ fun CalmTabHero(
     val p = calm()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val shape = RoundedCornerShape(30.dp)
-    val ringColor = if (isDown || danger) Color(0xFFFFA08C) else Color(0xFFD8FDE9)
-    val glowColor = if (isDown || danger) Color(0xFFFF8E76) else Color(0xFF9DF7C9)
+    val ringColor = if (isDown || danger) Color(0xFFFFA08C) else lerp(p.sage, Color.White, 0.80f)
+    val glowColor = if (isDown || danger) Color(0xFFFF8E76) else lerp(p.sage, Color.White, 0.55f)
 
     Box(
         modifier = modifier

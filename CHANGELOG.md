@@ -5,6 +5,18 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.5] - 2026-12-31 — Theme-Adaptive Accent Polish & Compact Home Layout
+
+### Changed & Improved
+- **Theme-Adaptive Hero & Status Colors (`Theme2027.kt`, `CalmRedesign.kt`, `DashboardScreen.kt`, `QuotaHubScreen.kt`, `SmartHomeScreen.kt`):**
+  - Added `heroRingSafe` and `heroStatusOnline` palette colors derived from the active accent color, so the Home hero ring/glow, status pills and smart home hub follow the selected theme color instead of a fixed mint green.
+  - Home router signal color now blends with the active accent, and the quota hub / smart home hub glows use palette colors.
+- **Animated Active Navigation Pill (`CalmComponents.kt`):** the floating bottom bar active pill gradient and shadow now animate with theme color changes, with a darker icon tint in dark mode for contrast.
+- **Compact Home Cards (`DashboardScreen.kt`):**
+  - Side-by-side Status and Health cards now share equal height (`IntrinsicSize.Min`).
+  - The remaining GB value and its label in the quota box are stacked and end-aligned for a cleaner fit in English and Arabic.
+  - Simplified the Connected Devices card layout and removed unused imports.
+
 ## [2.6.4] - 2026-12-31 — ZTE H188A V6.0 Fixes & Clear Failure Reasons
 
 ### Fixed

@@ -237,7 +237,7 @@ fun MoreScreen(
                                 .clip(CircleShape)
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color.White.copy(alpha = 0.94f), Color(0xFF9DF7C9))
+                                        listOf(Color.White.copy(alpha = 0.94f), androidx.compose.ui.graphics.lerp(p.sage, Color.White, 0.55f))
                                     )
                                 )
                         )

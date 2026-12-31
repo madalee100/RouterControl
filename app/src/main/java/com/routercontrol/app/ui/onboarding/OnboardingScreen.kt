@@ -220,7 +220,7 @@ fun OnboardingScreen(
                             Bento3DVisualStage(
                                 drawableRes = R.drawable.img_hero_router_3d,
                                 contentDescription = stringResource(R.string.app_name),
-                                glowColor = Color(0xFF34F5A5),
+                                glowColor = p.sage,
                                 stageWidth = 132.dp,
                                 stageHeight = 114.dp,
                                 imageWidth = 112.dp,

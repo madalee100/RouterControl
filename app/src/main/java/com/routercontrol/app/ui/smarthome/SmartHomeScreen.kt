@@ -200,9 +200,9 @@ fun SmartHomeScreen(
         // 0. 3D Smart Home Hub Hero + Quick 3-Step Visual Progress Tracker
         // =====================================================================
         val hubGlow = when {
-            state.isPaired && (state.googleLinked || state.alexaLinked) -> Color(0xFF34F5A5)
-            state.isPaired -> Color(0xFF38D9FF)
-            else -> Color(0xFFC084FC)
+            state.isPaired && (state.googleLinked || state.alexaLinked) -> p.sage
+            state.isPaired -> p.blue.text
+            else -> p.purple.text
         }
         BentoHero3DCard(
             drawableRes = R.drawable.img_hero_smarthome_3d,

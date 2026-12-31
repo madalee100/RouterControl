@@ -222,6 +222,8 @@ private fun buildCalmPaletteFromSeed(seedColor: Color, isDark: Boolean): CalmPal
             heroMid = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.95f, 0.26f))),
             heroEnd = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat, 0.20f))),
             heroInner = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.92f, 0.27f))),
+            heroRingSafe = lerp(baseMid, Color.White, 0.78f),
+            heroStatusOnline = lerp(baseMid, Color.White, 0.62f),
             bg = bg,
             card = card,
             cardSoft = cardSoft
@@ -241,6 +243,8 @@ private fun buildCalmPaletteFromSeed(seedColor: Color, isDark: Boolean): CalmPal
             heroMid = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.95f, 0.30f))),
             heroEnd = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat, 0.24f))),
             heroInner = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], clampedSat * 0.94f, 0.29f))),
+            heroRingSafe = lerp(baseMid, Color.White, 0.78f),
+            heroStatusOnline = lerp(baseMid, Color.White, 0.62f),
             bg = bg,
             cardSoft = cardSoft
         )

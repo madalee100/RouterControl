@@ -273,7 +273,6 @@ fun DevicesScreen(
                     contentDescription = stringResource(R.string.calm_dev_hero_title),
                     danger = isOffline,
                     isDown = isOffline,
-                    isLoading = isScanning && !isOffline,
                     mirrorInRtl = true,
                     minHeight = 142.dp,
                     stageWidth = 126.dp,
