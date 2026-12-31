@@ -5,6 +5,22 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.3] - 2026-12-31 — Calm Home UI Redesign (Jetpack Compose)
+
+### Added
+- **Shared Redesign Primitives (`CalmRedesign.kt`):** Added `CalmStatusPill`, `CalmTabHero` (3D matte-white hero with luminous ring/bloom, loading sweep, RTL-aware mirroring for left-facing assets, red failure/down state), `CalmHeroStage`, `CalmFailureBadge` and `CalmEmptyCard` plus `ltrIsolate` BiDi helper.
+- **Home (`DashboardScreen`):** Rebuilt per the Calm Home mockup — glass router hero with 320 GB / 68% quota box (derived from consumed ÷ cap), offline red ring/LED/arcs, side-by-side health + devices cards, unified speed bar with inline animated test button/counters/dual arrows/ping, 4 quick actions (Pause, Guest Wi-Fi, Moods bottom sheet, Reboot), and retained update/auth/reboot banners.
+- **Devices (`DevicesScreen`):** Hero with mirrored 3D devices asset + online/saved counts, offline red state with rescan empty card, single new-device review card, search with clear + horizontally scrollable filter chips, no-results (with query + clear search) and reset-filter empty cards, expanded device cards retaining trust/pause/edit/WoL/groups actions.
+- **Network (`NetworkScreen`, `GuestWifiScreen`, `AccessPointsScreen`, `RouterSettingsScreen`):** Glass 3-segment switcher with count badges; Guest tab hero/credentials/QR/connected guests plus expired (red ring + reactivate CTA) and off states; Access Points hero, 3-stat strip, signal-bar AP rows with placement tags + tip card; Router Settings Best DNS card, 13-bar 2.4/5 GHz spectrum card with suggested/ideal channel picks, main Wi-Fi credentials card + editor, and admin page button. All existing callbacks and dialogs preserved.
+- **Protection (`ProtectionScreen`):** Needs-attention hero with red ring + X badge, 3-check strip, single issue card with fix actions, Family Shield card (provider dialog, blocked-today count, history link), and activity card with timeline/synthetic scan fallback.
+- **More (`MoreScreen`):** Quota hero (remaining GB, progress bar, renewal/daily avg note, ISP sync action), 2×2 quick tools, 3 settings rows with version tag/footer, retaining quota/WE ISP sheets.
+- **Bilingual Strings (EN/AR):** Added all `calm_home_*`, `calm_dev_*`, `calm_net_*`, `calm_prot_*`, `calm_more_*` resources to both `values/strings.xml` and `values-ar/strings.xml`.
+
+### Fixed
+- Removed ellipsis/single-line clipping from shared `CalmPill`, `CalmSoftButton`, `CalmChip` and `CalmLtrText`, and from redesigned screens so Arabic/English text wraps and remains visible; wrapped Latin/IP/SSID/band tokens in BiDi isolates and added tabular numerals.
+- Kept floating glass navigation bar without black outlines (24dp radius, 16dp active highlight, 48dp touch targets, RTL-safe).
+- Restored consistent quota math (`round(consumed / cap * 100)`), device counts, and 48dp minimum touch targets across redesigned tabs.
+
 ## [2.6.2] - 2026-12-31 — Fix False UPnP Warning, Risky Port Check & Dual-Band (2.4 + 5 GHz) Protection
 
 ### Fixed

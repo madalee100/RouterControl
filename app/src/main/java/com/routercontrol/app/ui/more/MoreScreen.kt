@@ -75,6 +75,7 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Wrench
+import com.routercontrol.app.BuildConfig
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.IspAuthUiState
@@ -94,12 +95,14 @@ import com.routercontrol.app.ui.components.CalmProgressBar
 import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
+import com.routercontrol.app.ui.components.CalmTabHero
 import com.routercontrol.app.ui.components.calm
-import com.routercontrol.app.ui.components.calmPressScale
+import com.routercontrol.app.ui.components.ltrIsolate
 import com.routercontrol.app.ui.theme.CalmTone
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,6 +132,7 @@ fun MoreScreen(
     onOpenUpdatesSettings: () -> Unit = onOpenSettings
 ) {
     val p = calm()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var showQuotaSheet by remember { mutableStateOf(false) }
     var showWeSheet by remember { mutableStateOf(false) }
     var lastSyncedSeenInSheet by remember { mutableLongStateOf(quota.ispLastSyncedMillis) }
@@ -148,37 +152,31 @@ fun MoreScreen(
             showWeSheet = false
         }
     }
-
-    val consumedText = String.format(Locale.US, "%.1f", quota.consumedGb)
+    val remainingGb = quota.remainingGb.coerceAtLeast(0.0)
+    val leftText = String.format(Locale.US, "%.0f", remainingGb)
     val capText = String.format(Locale.US, "%.0f", quota.monthlyCapGb)
-    val leftGb = (quota.monthlyCapGb - quota.consumedGb).coerceAtLeast(0.0)
-    val leftText = String.format(Locale.US, "%.1f", leftGb)
-    val dailyAvgText = String.format(Locale.US, "%.1f", quota.dailyAverageGb)
-    val safeBudgetText = String.format(Locale.US, "%.1f", quota.dailySafeBudgetGb)
+    val usedPct = if (quota.monthlyCapGb > 0.0) {
+        ((quota.consumedGb / quota.monthlyCapGb) * 100.0).coerceIn(0.0, 100.0).roundToInt()
+    } else 0
+    val dailyAvgText = String.format(Locale.US, "%.0f", quota.dailyAverageGb)
     val isOffline = status.connectionMode == "OFFLINE"
-
+    val isSyncing = ispAuthState.isSyncing
     val sourceLabelRes = when (quota.usageSource) {
         QuotaUsageSource.ISP_ACCOUNT -> R.string.quota_source_isp
         QuotaUsageSource.ROUTER_WAN -> R.string.quota_source_router
         QuotaUsageSource.ROUTER_PLUS_BASELINE -> R.string.quota_source_hybrid
         QuotaUsageSource.MANUAL -> R.string.quota_source_manual
     }
-    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
-    val dateFmt = remember(currentLocale) { SimpleDateFormat("MMM d", currentLocale) }
-    val nextDateText = if (quota.nextRenewalMillis > 0L) {
-        dateFmt.format(Date(quota.nextRenewalMillis))
-    } else {
-        stringResource(R.string.quota_day_badge, quota.renewalDayOfMonth)
-    }
-    val cardTitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
+    val planTitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
         quota.ispPlanName
     } else {
         stringResource(R.string.more_plan_title)
     }
-    val sourceSubtitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispMaskedNumber.isNotBlank()) {
-        "${stringResource(sourceLabelRes)} • ${quota.ispMaskedNumber}"
-    } else {
-        stringResource(sourceLabelRes)
+    val heroPill = when {
+        isOffline -> stringResource(R.string.calm_more_offline)
+        quota.ispConnected && quota.ispPlanName.isNotBlank() ->
+            stringResource(R.string.calm_more_connected, quota.ispPlanName)
+        else -> stringResource(sourceLabelRes)
     }
 
     Column(
@@ -186,319 +184,260 @@ fun MoreScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. 3D Data Core Monthly Plan Hero Card (taps into dedicated QuotaHubScreen)
+        // 1. Monthly quota hero
         CalmStaggeredEntrance(index = 0) {
-            val clampedPct = quota.usagePercent.coerceIn(0f, 1f)
-            val quotaGlow = when {
-                clampedPct >= 0.90f -> Color(0xFFFF4D79)
-                clampedPct >= 0.75f -> Color(0xFFFFB84D)
-                else -> Color(0xFF34F5A5)
-            }
-            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            BentoHero3DCard(
+            CalmTabHero(
+                title = planTitle,
+                statusText = heroPill,
                 drawableRes = R.drawable.img_hero_quota_3d,
-                visualDescription = stringResource(R.string.more_plan_title),
-                glowColor = quotaGlow,
-                isScanning = ispAuthState.isSyncing,
-                onTapVisual = onOpenQuotaHub,
-                endCaption = {
-                    CalmLtrText(
-                        text = stringResource(R.string.more_quota_value, consumedText, capText),
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    CalmLtrText(
-                        text = "${(clampedPct * 100).toInt()}%",
-                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        color = quotaGlow,
-                        textAlign = TextAlign.Center
-                    )
-                },
-                bottomContent = {
-                    // Luminous frosted quota bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.20f))
-                    ) {
-                        if (clampedPct > 0.005f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(clampedPct)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color.White.copy(alpha = 0.92f), quotaGlow)
-                                        )
-                                    )
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(7.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (leftGb <= 0.0) stringResource(R.string.more_quota_over)
-                            else stringResource(R.string.more_quota_left, leftText),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (leftGb <= 0.0) p.heroRingWarn else Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.more_quota_renews_date, nextDateText, quota.daysUntilRenewal),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Text(
-                        text = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT) {
-                            stringResource(R.string.quota_we_daily_budget, safeBudgetText, dailyAvgText)
-                        } else {
-                            stringResource(R.string.more_quota_daily_avg, dailyAvgText, quota.renewalDayOfMonth)
-                        },
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        color = Color.White.copy(alpha = 0.76f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp)
-                    )
-
-                    if (quota.ispConnected || quotaSaverEnabled) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (quota.ispConnected) {
-                                CalmPill(
-                                    text = stringResource(
-                                        if (quota.ispSessionValid) R.string.quota_we_connected_pill
-                                        else R.string.quota_we_session_expired_pill
-                                    ),
-                                    tone = if (quota.ispSessionValid) p.purple else p.orange
-                                )
-                            }
-                            if (quotaSaverEnabled) {
-                                CalmPill(
-                                    text = stringResource(R.string.quota_hub_saver_title),
-                                    tone = p.green
-                                )
-                            }
-                            quota.ispBalanceEgp?.let { bal ->
-                                CalmPill(
-                                    text = stringResource(
-                                        R.string.quota_we_balance_pill,
-                                        String.format(Locale.US, "%.2f", bal)
-                                    ),
-                                    tone = p.blue
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.20f))
-                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                                .clickable(
-                                    enabled = !ispAuthState.isSyncing,
-                                    onClick = {
-                                        if (quota.ispConnected) {
-                                            onSyncQuotaFromIsp()
-                                        } else {
-                                            lastSyncedSeenInSheet = quota.ispLastSyncedMillis
-                                            showWeSheet = true
-                                        }
-                                    }
-                                )
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (quota.ispConnected) Lucide.RefreshCw else Lucide.Globe,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = stringResource(
-                                        when {
-                                            !quota.ispConnected -> R.string.quota_connect_we
-                                            ispAuthState.isSyncing -> R.string.quota_syncing_we
-                                            else -> R.string.quota_sync_we
-                                        }
-                                    ),
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
-                                .clickable(onClick = onOpenQuotaHub)
-                                .padding(horizontal = 11.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                                contentDescription = stringResource(R.string.quota_hub_open_details),
-                                tint = Color.White,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                }
+                contentDescription = stringResource(R.string.more_plan_title),
+                minHeight = 172.dp,
+                stageWidth = 120.dp,
+                assetWidth = 104.dp,
+                assetHeight = 106.dp,
+                onTapVisual = onOpenQuotaHub
             ) {
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(1.dp, quotaGlow.copy(alpha = 0.45f), CircleShape)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(onClick = onOpenQuotaHub)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    CalmPulseDot(color = quotaGlow, size = 6.dp, active = true)
+                    CalmLtrText(
+                        text = leftText,
+                        style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Black),
+                        color = Color.White
+                    )
                     Text(
-                        text = stringResource(sourceLabelRes),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(R.string.calm_more_quota_left_unit),
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.82f),
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    if (usedPct > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((usedPct / 100f).coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.White.copy(alpha = 0.94f), Color(0xFF9DF7C9))
+                                    )
+                                )
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.calm_home_quota_used, usedPct),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.84f)
+                    )
+                    Text(
+                        text = stringResource(R.string.calm_home_quota_of, capText),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.84f)
                     )
                 }
                 Text(
-                    text = cardTitle,
-                    fontSize = 15.5.sp,
-                    lineHeight = 19.5.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClick = onOpenQuotaHub)
+                    text = stringResource(
+                        R.string.calm_more_quota_note,
+                        quota.daysUntilRenewal,
+                        dailyAvgText
+                    ),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.78f)
                 )
-                Text(
-                    text = sourceSubtitle,
-                    fontSize = 11.sp,
-                    lineHeight = 14.5.sp,
-                    color = Color.White.copy(alpha = 0.82f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // 2. Quick tools card
-        CalmStaggeredEntrance(index = 1) {
-            CalmCard {
-                Text(
-                    text = stringResource(R.string.more_tools_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text
-                )
-                Spacer(modifier = Modifier.height(11.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ToolTile(
-                        icon = Lucide.Clock,
-                        tone = p.blue,
-                        label = stringResource(R.string.more_tool_schedules),
-                        onClick = onOpenSchedules,
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(14.dp))
+                            .clickable(enabled = !isSyncing) {
+                                if (quota.ispConnected) {
+                                    onSyncQuotaFromIsp()
+                                } else {
+                                    lastSyncedSeenInSheet = quota.ispLastSyncedMillis
+                                    showWeSheet = true
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (quota.ispConnected) Lucide.RefreshCw else Lucide.Globe,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(
+                                when {
+                                    !quota.ispConnected -> R.string.quota_connect_we
+                                    isSyncing -> R.string.quota_syncing_we
+                                    else -> R.string.quota_sync_we
+                                }
+                            ),
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenQuotaHub)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
+                            contentDescription = stringResource(R.string.calm_more_details),
+                            tint = Color.White,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Quick tools (2x2 grid)
+        CalmStaggeredEntrance(index = 1) {
+            CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.more_tools_title),
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
                         modifier = Modifier.weight(1f)
                     )
-                    ToolTile(
-                        icon = Lucide.Bot,
-                        tone = p.purple,
-                        label = stringResource(R.string.more_tool_smarthome),
-                        onClick = onOpenSmartHome,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ToolTile(
-                        icon = Lucide.Wrench,
-                        tone = p.orange,
-                        label = stringResource(R.string.more_tool_toolkit),
-                        onClick = onOpenToolkit,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ToolTile(
-                        icon = Lucide.History,
-                        tone = p.green,
-                        label = stringResource(R.string.more_tool_timeline),
-                        onClick = onOpenTimeline,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenToolkit),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calm_more_all_tools),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.sageText,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        ToolTile(
+                            icon = Lucide.Clock,
+                            tone = p.green,
+                            label = stringResource(R.string.more_tool_schedules),
+                            subtitle = stringResource(R.string.calm_more_tools_sub_schedules),
+                            onClick = onOpenSchedules,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ToolTile(
+                            icon = Lucide.Bot,
+                            tone = p.purple,
+                            label = stringResource(R.string.more_tool_smarthome),
+                            subtitle = stringResource(R.string.calm_more_tools_sub_smarthome),
+                            onClick = onOpenSmartHome,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        ToolTile(
+                            icon = Lucide.Wrench,
+                            tone = p.blue,
+                            label = stringResource(R.string.more_tool_toolkit),
+                            subtitle = stringResource(R.string.calm_more_tools_sub_toolkit),
+                            onClick = onOpenToolkit,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ToolTile(
+                            icon = Lucide.History,
+                            tone = p.sand,
+                            label = stringResource(R.string.more_tool_timeline),
+                            subtitle = stringResource(R.string.calm_more_tools_sub_timeline),
+                            onClick = onOpenTimeline,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
 
         // 3. Settings rows card
         CalmStaggeredEntrance(index = 2) {
-            CalmCard(contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)) {
-                Text(
-                    text = stringResource(R.string.more_settings_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                )
+            CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                 SettingsRow(
                     icon = Lucide.Router,
                     tone = p.green,
                     title = stringResource(R.string.more_row_router),
-                    subtitle = stringResource(
-                        if (isOffline) R.string.more_row_router_sub_off else R.string.more_row_router_sub,
-                        status.routerModel
-                    ),
+                    subtitle = if (isOffline) {
+                        stringResource(R.string.more_row_router_sub_off)
+                    } else {
+                        stringResource(
+                            R.string.calm_more_row_router_sub_short,
+                            ltrIsolate(
+                                status.routerModel.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.more_row_router)
+                            )
+                        )
+                    },
                     onClick = onOpenRouterSettings,
                     showDivider = false
                 )
@@ -507,10 +446,13 @@ fun MoreScreen(
                     tone = p.blue,
                     title = stringResource(R.string.more_row_updates),
                     subtitle = if (availableUpdate != null) {
-                        stringResource(R.string.more_row_updates_available, availableUpdate.tagName)
+                        stringResource(R.string.calm_more_row_updates_sub_new, availableUpdate.tagName)
                     } else {
-                        stringResource(R.string.more_row_updates_uptodate)
+                        stringResource(R.string.calm_more_row_updates_sub, BuildConfig.VERSION_NAME)
                     },
+                    tag = if (availableUpdate == null) {
+                        stringResource(R.string.calm_more_updated_tag)
+                    } else null,
                     onClick = onOpenUpdatesSettings,
                     showDivider = true
                 )
@@ -518,15 +460,25 @@ fun MoreScreen(
                     icon = Lucide.Settings,
                     tone = p.sand,
                     title = stringResource(R.string.more_row_general),
-                    subtitle = stringResource(R.string.more_row_general_sub),
+                    subtitle = stringResource(R.string.calm_more_row_general_sub),
                     onClick = onOpenSettings,
                     showDivider = true
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(92.dp))
+        Text(
+            text = stringResource(R.string.calm_more_version_footer, BuildConfig.VERSION_NAME),
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            color = p.faint,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 96.dp)
+        )
     }
+
 
     if (showQuotaSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -755,46 +707,46 @@ private fun ToolTile(
     icon: ImageVector,
     tone: CalmTone,
     label: String,
+    subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = calm()
-    val shape = RoundedCornerShape(18.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
+    val shape = RoundedCornerShape(16.dp)
+    Row(
         modifier = modifier
-            .calmPressScale(interactionSource, targetScale = 0.94f)
-            .defaultMinSize(minHeight = 86.dp)
-            .fillMaxHeight()
+            .defaultMinSize(minHeight = 62.dp)
             .clip(shape)
             .background(p.cardSoft)
             .border(1.dp, p.border, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         CalmIconBox(
             icon = icon,
             tone = tone,
-            size = 38.dp,
+            size = 36.dp,
             corner = 12.dp,
-            iconSize = 19.dp
+            iconSize = 17.dp
         )
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text
+            )
+            Text(
+                text = subtitle,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                color = p.muted,
+                modifier = Modifier.padding(top = 1.dp)
+            )
+        }
     }
 }
 
@@ -805,7 +757,8 @@ private fun SettingsRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    showDivider: Boolean
+    showDivider: Boolean,
+    tag: String? = null
 ) {
     val p = calm()
     if (showDivider) {
@@ -817,7 +770,7 @@ private fun SettingsRow(
             .defaultMinSize(minHeight = 58.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
+            .padding(vertical = 9.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CalmIconBox(
@@ -834,21 +787,32 @@ private fun SettingsRow(
                 fontSize = 13.sp,
                 lineHeight = 16.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = p.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = p.text
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
                 lineHeight = 14.5.sp,
                 color = p.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 1.dp)
             )
         }
-        Spacer(modifier = Modifier.width(6.dp))
+        if (tag != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = tag,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.green.text,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(p.green.soft)
+                    .border(1.dp, p.green.border, CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         Icon(
             imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,

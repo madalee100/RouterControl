@@ -80,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,11 +115,14 @@ import androidx.compose.foundation.shape.CircleShape
 import com.routercontrol.app.ui.components.BentoHero3DCard
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
+import com.routercontrol.app.ui.components.CalmEmptyCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.CalmTabHero
+import com.routercontrol.app.ui.components.ltrIsolate
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmSwitchColors
 import kotlinx.coroutines.delay
@@ -153,23 +157,31 @@ fun GuestWifiScreen(
     var isolation by remember(guestState.clientIsolation) { mutableStateOf(guestState.clientIsolation) }
     var showInputPassword by remember { mutableStateOf(false) }
     var showCardPassword by remember { mutableStateOf(false) }
-    var copiedRecently by remember { mutableStateOf(false) }
+    var copiedField by remember { mutableStateOf<String?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(copiedRecently) {
-        if (copiedRecently) {
-            delay(2000L)
-            copiedRecently = false
+    LaunchedEffect(guestState.isEnabled) {
+        while (guestState.isEnabled) {
+            nowMillis = System.currentTimeMillis()
+            delay(30_000L)
+        }
+        nowMillis = System.currentTimeMillis()
+    }
+
+    LaunchedEffect(copiedField) {
+        if (copiedField != null) {
+            delay(1600L)
+            copiedField = null
         }
     }
 
     val cleanSsid = ssid.trim()
     val cleanPassword = password.trim()
     val passwordTooShort = cleanPassword.length < 8
-
-    val heroBorder by animateColorAsState(
-        targetValue = if (guestState.isEnabled) p.green.border else p.border,
-        label = "guestHeroBorder"
-    )
+    val isExpired = !guestState.isEnabled &&
+        guestState.expiresAtMillis > 0L &&
+        guestState.expiresAtMillis <= nowMillis
+    val remainingMinutes = if (guestState.isEnabled) guestState.remainingMinutes(nowMillis) else 0
 
     val qrBitmap = remember(guestState.isEnabled, guestState.ssid, guestState.password) {
         if (guestState.isEnabled) guestManager.generateQrBitmap(guestState.wifiQrPayload(), 440) else null
@@ -183,301 +195,345 @@ fun GuestWifiScreen(
         uncheckedBorderColor = p.border
     )
 
+    val statusText = stringResource(
+        when {
+            isUpdating -> R.string.guest_applying
+            guestState.isEnabled -> R.string.calm_net_guest_active
+            isExpired -> R.string.calm_net_guest_expired
+            else -> R.string.calm_net_guest_off
+        }
+    )
+    val heroSub = when {
+        isExpired -> stringResource(R.string.calm_net_guest_expired_sub)
+        guestState.isEnabled && remainingMinutes > 0 ->
+            stringResource(R.string.calm_net_guest_on_sub, remainingMinutes)
+        guestState.isEnabled -> stringResource(R.string.calm_net_guest_on_notimer)
+        else -> stringResource(R.string.calm_net_guest_off_subtitle)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. 3D Guest Pass Hero Status & Quick Toggle Card
-        val guestGlow = when {
-            isUpdating -> Color(0xFF38D9FF)
-            guestState.isEnabled -> Color(0xFF34F5A5)
-            else -> Color(0xFF94A3B8)
-        }
-        BentoHero3DCard(
+        // 1. Hero
+        CalmTabHero(
+            title = stringResource(R.string.guest_wifi_title),
+            statusText = statusText,
             drawableRes = R.drawable.img_hero_guest_3d,
-            visualDescription = stringResource(R.string.guest_wifi_title),
-            glowColor = guestGlow,
-            isScanning = isUpdating,
-            endCaption = {
-                if (isUpdating) {
-                    Box(
-                        modifier = Modifier.size(44.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp,
-                            color = Color.White
-                        )
-                    }
-                } else {
-                    CalmSwitch(
-                        checked = guestState.isEnabled,
-                        onCheckedChange = { turnOn ->
-                            if (turnOn) {
-                                if (!passwordTooShort) {
-                                    onStartGuest(cleanSsid, cleanPassword, isolation)
-                                }
-                            } else {
-                                onDisableGuest()
-                            }
-                        },
-                        enabled = guestState.isEnabled || !passwordTooShort,
-                        colors = switchColors
-                    )
-                }
-            },
-            bottomContent = if (guestState.isEnabled) {
-                {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CalmPill(
-                            text = stringResource(R.string.home_card_active),
-                            tone = p.green
-                        )
-                        CalmPill(
-                            text = stringResource(R.string.guest_connected_count, guestDevices.size),
-                            tone = if (guestDevices.isNotEmpty()) p.blue else p.sand
-                        )
-                        CalmPill(
-                            text = stringResource(R.string.guest_badge_band),
-                            tone = p.blue
-                        )
-                        CalmPill(
-                            text = stringResource(R.string.guest_badge_security),
-                            tone = p.sand
-                        )
-                        if (guestState.clientIsolation) {
-                            CalmPill(
-                                text = stringResource(R.string.guest_badge_isolated),
-                                tone = p.green
-                            )
-                        }
-                    }
-                }
-            } else null
+            contentDescription = stringResource(R.string.guest_wifi_title),
+            subtitle = heroSub,
+            danger = isExpired,
+            isDown = isExpired,
+            isLoading = isUpdating,
+            mirrorInRtl = true,
+            minHeight = 142.dp,
+            stageWidth = 124.dp,
+            assetWidth = 110.dp,
+            assetHeight = 86.dp
         ) {
+            val actionLabel = when {
+                guestState.isEnabled -> stringResource(R.string.calm_net_guest_extend)
+                isExpired -> stringResource(R.string.calm_net_guest_reactivate)
+                else -> stringResource(R.string.calm_net_guest_off_action)
+            }
+            val actionEnabled = !isUpdating && (guestState.isEnabled || isExpired || !passwordTooShort)
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .border(1.dp, guestGlow.copy(alpha = 0.45f), CircleShape)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                CalmPulseDot(color = guestGlow, size = 6.dp, active = guestState.isEnabled || isUpdating)
-                Text(
-                    text = stringResource(
-                        when {
-                            isUpdating -> R.string.guest_applying
-                            guestState.isEnabled -> R.string.home_action_guest_on
-                            else -> R.string.home_action_guest_off
+                    .padding(top = 4.dp)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = if (actionEnabled) 0.18f else 0.08f))
+                    .border(
+                        1.dp,
+                        Color.White.copy(alpha = if (actionEnabled) 0.30f else 0.14f),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .clickable(enabled = actionEnabled) {
+                        if (guestState.isEnabled) {
+                            onStartGuest(guestState.ssid, guestState.password, guestState.clientIsolation)
+                        } else {
+                            onStartGuest(cleanSsid, cleanPassword, isolation)
                         }
-                    ),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (guestState.isEnabled) {
-                CalmLtrText(
-                    text = guestState.ssid,
-                    style = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black),
-                    color = Color.White,
-                    maxLines = 2
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.guest_wifi_title),
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = stringResource(
-                    when {
-                        isUpdating -> R.string.guest_applying
-                        guestState.isEnabled && guestState.clientIsolation -> R.string.network_guest_active_sub
-                        guestState.isEnabled -> R.string.network_guest_active_sub_noiso
-                        else -> R.string.guest_hero_off_sub
                     }
-                ),
-                fontSize = 11.sp,
-                lineHeight = 14.5.sp,
-                color = Color.White.copy(alpha = 0.86f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = if (actionEnabled) 1f else 0.5f)
+                )
+            }
         }
 
-        // 2. Active QR Code, Instant Share & Turn Off Card (ONLY visible when Guest Wi-Fi is ON)
-        AnimatedVisibility(
-            visible = guestState.isEnabled,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            CalmCard(borderColor = p.green.border) {
-                qrBitmap?.let { bmp ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+        if (guestState.isEnabled) {
+            // 2. Credentials card
+            CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.calm_net_guest_ssid_label),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = p.muted
+                        )
+                        CalmLtrText(
+                            text = guestState.ssid,
+                            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold),
+                            color = p.text,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(guestState.ssid))
+                            copiedField = "ssid"
+                        },
+                        modifier = Modifier.size(48.dp)
                     ) {
+                        Icon(
+                            imageVector = if (copiedField == "ssid") Lucide.Check else Lucide.Copy,
+                            contentDescription = stringResource(R.string.settings_copy),
+                            tint = if (copiedField == "ssid") p.sageText else p.muted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = p.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.calm_net_guest_pass_label),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = p.muted
+                        )
+                        CalmLtrText(
+                            text = if (showCardPassword) guestState.password
+                            else "•".repeat(guestState.password.length.coerceIn(8, 14)),
+                            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold),
+                            color = p.text,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showCardPassword = !showCardPassword },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showCardPassword) Lucide.EyeOff else Lucide.Eye,
+                            contentDescription = stringResource(R.string.guest_toggle_password_visibility),
+                            tint = p.muted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(guestState.password))
+                            copiedField = "pass"
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (copiedField == "pass") Lucide.Check else Lucide.Copy,
+                            contentDescription = stringResource(R.string.settings_copy),
+                            tint = if (copiedField == "pass") p.sageText else p.muted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3. QR card
+            CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    qrBitmap?.let { bmp ->
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(Color.White)
-                                .border(1.dp, p.border, RoundedCornerShape(22.dp))
-                                .padding(14.dp)
+                                .border(1.dp, p.border, RoundedCornerShape(18.dp))
+                                .padding(6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = stringResource(R.string.guest_qr_cd),
-                                modifier = Modifier.size(196.dp)
+                                modifier = Modifier.size(86.dp)
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                Text(
-                    text = stringResource(R.string.guest_qr_hint),
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = p.muted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Compact Credentials Strip
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(p.cardSoft)
-                        .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.guest_network_label),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.muted
-                        )
                         Spacer(modifier = Modifier.width(12.dp))
-                        CalmLtrText(
-                            text = guestState.ssid,
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
-                            color = p.text,
-                            maxLines = 1
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.calm_net_guest_qr_title),
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                        Text(
+                            text = stringResource(R.string.calm_net_guest_qr_sub),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = p.muted,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CalmSoftButton(
+                            text = stringResource(R.string.guest_share),
+                            tone = p.blue,
+                            icon = Lucide.Share2,
+                            onClick = {
+                                val shareText = context.getString(
+                                    R.string.guest_share_body,
+                                    guestState.ssid,
+                                    guestState.password
+                                )
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, null))
+                            }
                         )
                     }
-                    HorizontalDivider(color = p.border, thickness = 1.dp)
+                }
+            }
+
+            // 4. Connected guests
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.calm_net_connected_guests, guestDevices.size),
+                    fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.text,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !isUpdating, onClick = onDisableGuest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.calm_net_disconnect_all),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.danger.text,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+            CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                if (guestDevices.isEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = stringResource(R.string.password),
+                            text = stringResource(R.string.guest_devices_empty),
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.muted
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CalmLtrText(
-                                text = if (showCardPassword) {
-                                    guestState.password
-                                } else {
-                                    "•".repeat(guestState.password.length.coerceIn(8, 14))
-                                },
-                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
-                                color = p.text,
-                                maxLines = 1
+                    }
+                } else {
+                    guestDevices.forEachIndexed { idx, dev ->
+                        if (idx > 0) HorizontalDivider(color = p.border)
+                        val devIcon = com.routercontrol.app.ui.devices.resolveDeviceIcon(dev)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CalmIconBox(
+                                icon = devIcon,
+                                tone = p.blue,
+                                size = 34.dp,
+                                corner = 12.dp,
+                                iconSize = 16.dp
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dev.displayLabel,
+                                    fontSize = 13.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text
+                                )
+                                CalmLtrText(
+                                    text = "${ltrIsolate(dev.band)} • ${stringResource(R.string.calm_net_guest_connected_now)}",
+                                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                    color = p.muted,
+                                    modifier = Modifier.padding(top = 1.dp)
+                                )
+                            }
                             IconButton(
-                                onClick = { showCardPassword = !showCardPassword },
-                                modifier = Modifier.size(32.dp)
+                                onClick = { onBlockDevice(dev.mac) },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (showCardPassword) Lucide.EyeOff else Lucide.Eye,
-                                    contentDescription = stringResource(R.string.guest_toggle_password_visibility),
-                                    tint = p.muted,
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Lucide.Ban,
+                                    contentDescription = stringResource(R.string.guest_block_btn),
+                                    tint = p.danger.text,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Quick Copy & Share Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CalmSoftButton(
-                        text = stringResource(if (copiedRecently) R.string.guest_copied else R.string.guest_copy_password),
-                        tone = if (copiedRecently) p.green else p.blue,
-                        icon = if (copiedRecently) Lucide.Check else Lucide.Copy,
-                        onClick = {
-                            clipboard.setText(AnnotatedString(guestState.password))
-                            copiedRecently = true
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    CalmSoftButton(
-                        text = stringResource(R.string.guest_share),
-                        tone = p.blue,
-                        icon = Lucide.Share2,
-                        onClick = {
-                            val shareText = context.getString(
-                                R.string.guest_share_body,
-                                guestState.ssid,
-                                guestState.password
-                            )
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, null))
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
-        }
 
-        // 3. Network Settings Card (ONLY visible when Guest Wi-Fi is OFF — hidden while active to avoid clutter)
-        AnimatedVisibility(
-            visible = !guestState.isEnabled,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
+            CalmSoftButton(
+                text = stringResource(R.string.calm_net_guest_stop),
+                tone = p.danger,
+                icon = Lucide.WifiOff,
+                enabled = !isUpdating,
+                onClick = onDisableGuest,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else if (isExpired) {
+            // Expired state: red ring hero already shown, plus session ended empty card
+            CalmEmptyCard(
+                icon = Lucide.WifiOff,
+                title = stringResource(R.string.calm_net_guest_session_ended),
+                subtitle = stringResource(R.string.calm_net_guest_session_ended_sub),
+                actionLabel = stringResource(R.string.calm_net_guest_start),
+                onAction = { onStartGuest(cleanSsid, cleanPassword, isolation) },
+                tone = p.orange
+            )
+        } else {
+            // Off state: settings + primary turn-on CTA
             CalmCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -494,12 +550,13 @@ fun GuestWifiScreen(
                     Text(
                         text = stringResource(R.string.guest_settings_title),
                         fontSize = 14.sp,
+                        lineHeight = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = p.text
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedTextField(
                     value = ssid,
@@ -519,7 +576,7 @@ fun GuestWifiScreen(
                     enabled = !isUpdating
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
                     value = password,
@@ -536,7 +593,8 @@ fun GuestWifiScreen(
                     trailingIcon = {
                         IconButton(
                             onClick = { showInputPassword = !showInputPassword },
-                            enabled = !isUpdating
+                            enabled = !isUpdating,
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = if (showInputPassword) Lucide.EyeOff else Lucide.Eye,
@@ -561,9 +619,8 @@ fun GuestWifiScreen(
                     enabled = !isUpdating
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // 1-Tap Password Generator (clean full-width button, no redundant "Strong" badge)
                 CalmSoftButton(
                     text = stringResource(R.string.guest_generate_password),
                     tone = p.green,
@@ -576,9 +633,8 @@ fun GuestWifiScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Client Isolation Toggle Tile
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -601,6 +657,7 @@ fun GuestWifiScreen(
                         Text(
                             text = stringResource(R.string.guest_isolation_title),
                             fontSize = 13.sp,
+                            lineHeight = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.text
                         )
@@ -619,141 +676,24 @@ fun GuestWifiScreen(
                         colors = switchColors
                     )
                 }
-            }
-        }
 
-        // 4. Connected Guest Devices Card
-        CalmCard(borderColor = if (guestDevices.isNotEmpty()) p.blue.border else p.border) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    CalmIconBox(
-                        icon = Lucide.Users,
-                        tone = if (guestDevices.isNotEmpty()) p.blue else p.sand,
-                        size = 36.dp,
-                        corner = 12.dp,
-                        iconSize = 18.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.guest_devices_title),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(
-                                if (guestState.isEnabled) R.string.guest_devices_live_sub
-                                else R.string.guest_devices_off_sub
-                            ),
-                            fontSize = 11.sp,
-                            color = p.muted
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CalmPill(
-                        text = "${guestDevices.size}",
-                        tone = if (guestDevices.isNotEmpty()) p.blue else p.sand
-                    )
-                    IconButton(
-                        onClick = onRefreshGuest,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Lucide.RefreshCw,
-                            contentDescription = null,
-                            tint = p.muted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (!guestState.isEnabled) {
-                Text(
-                    text = stringResource(R.string.guest_devices_enable_hint),
-                    fontSize = 11.5.sp,
-                    color = p.muted
+                CalmSoftButton(
+                    text = stringResource(R.string.calm_net_guest_start),
+                    tone = p.green,
+                    icon = Lucide.Wifi,
+                    enabled = !isUpdating && !passwordTooShort,
+                    onClick = { onStartGuest(cleanSsid, cleanPassword, isolation) },
+                    modifier = Modifier.fillMaxWidth()
                 )
-            } else if (guestDevices.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.cardSoft)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.guest_devices_empty),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    guestDevices.forEachIndexed { idx, dev ->
-                        val devIcon = com.routercontrol.app.ui.devices.resolveDeviceIcon(dev)
-                        if (idx > 0) HorizontalDivider(color = p.border)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CalmIconBox(
-                                icon = devIcon,
-                                tone = p.blue,
-                                size = 36.dp,
-                                corner = 12.dp,
-                                iconSize = 18.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = dev.displayLabel,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                CalmLtrText(
-                                    text = buildString {
-                                        append(dev.ip)
-                                        dev.signalDbm?.let { append(" • ${it} dBm") }
-                                    },
-                                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    color = p.muted
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            CalmSoftButton(
-                                text = stringResource(R.string.guest_block_btn),
-                                tone = p.danger,
-                                icon = Lucide.Ban,
-                                onClick = { onBlockDevice(dev.mac) }
-                            )
-                        }
-                    }
-                }
             }
         }
 
         Spacer(modifier = Modifier.height(bottomSpacerDp.dp))
     }
 }
+
 
 @Composable
 fun SchedulesScreen(
@@ -805,8 +745,6 @@ fun SchedulesScreen(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
@@ -815,16 +753,12 @@ fun SchedulesScreen(
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Black,
                     color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = stringResource(R.string.schedule_add_title),
                     fontSize = 11.sp,
                     lineHeight = 14.5.sp,
                     color = Color.White.copy(alpha = 0.84f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1012,8 +946,6 @@ private fun ScheduleHourStepper(
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = p.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

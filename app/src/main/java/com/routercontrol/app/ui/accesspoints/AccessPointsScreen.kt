@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -51,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -73,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -115,6 +118,8 @@ import com.routercontrol.app.ui.components.CalmMotion
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.CalmTabHero
+import com.routercontrol.app.ui.components.ltrIsolate
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.theme.CalmTone
 import kotlinx.coroutines.delay
@@ -206,243 +211,155 @@ fun AccessPointsScreen(
     val liveTone = signalTierTone(liveTier, p)
     val onlineCount = accessPoints.count { it.isOnline }
 
+    val isArabic = LocalConfiguration.current.locales[0]?.language?.startsWith("ar") == true
+    var showMap by remember { mutableStateOf(false) }
+    val mainRouterLabel = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) }
+
+    val coveragePct = if (accessPoints.isEmpty()) 98 else {
+        val avgRssi = accessPoints.map { it.rssiDbm }.average()
+        ((avgRssi + 95.0) * 2.2).roundToInt().coerceIn(35, 100)
+    }
+    val coverageRes = when {
+        coveragePct >= 80 -> R.string.calm_net_coverage_good
+        coveragePct >= 60 -> R.string.calm_net_coverage_ok
+        else -> R.string.calm_net_coverage_bad
+    }
+    val channel5 = accessPoints.firstOrNull { it.band.contains("5") }?.channel?.toString() ?: "--"
+    val interferenceRes = when {
+        accessPoints.isEmpty() -> R.string.calm_net_interference_low
+        accessPoints.any {
+            !it.isOnline || it.placementVerdict == PlacementVerdict.VERY_WEAK_USE_ETHERNET
+        } -> R.string.calm_net_interference_high
+        accessPoints.any {
+            it.placementVerdict == PlacementVerdict.TOO_CLOSE_CAN_EXPAND || it.rssiDbm > -45
+        } -> R.string.calm_net_interference_med
+        else -> R.string.calm_net_interference_low
+    }
+    val interferenceTone = when (interferenceRes) {
+        R.string.calm_net_interference_high -> p.danger
+        R.string.calm_net_interference_med -> p.orange
+        else -> p.green
+    }
+
+    val tipAp = accessPoints.firstOrNull { it.placementVerdict != PlacementVerdict.OPTIMAL_SWEET_SPOT }
+        ?: accessPoints.firstOrNull()
+    val tipText = run {
+        if (tipAp == null) {
+            stringResource(R.string.calm_net_ap_tip_generic)
+        } else {
+            val advice = if (isArabic) tipAp.placementAdviceAr else tipAp.placementAdviceEn
+            if (advice.isNotBlank()) {
+                advice
+            } else {
+                when (tipAp.placementVerdict) {
+                    PlacementVerdict.TOO_FAR_MOVE_CLOSER, PlacementVerdict.VERY_WEAK_USE_ETHERNET ->
+                        stringResource(R.string.calm_net_ap_tip_far, tipAp.displayLabel)
+                    PlacementVerdict.TOO_CLOSE_CAN_EXPAND ->
+                        stringResource(R.string.calm_net_ap_tip_close, tipAp.displayLabel)
+                    PlacementVerdict.OPTIMAL_SWEET_SPOT ->
+                        stringResource(R.string.calm_net_ap_tip_ok, tipAp.displayLabel)
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 0. 3D Mesh / Access Points Hero Stage Card
-        val meshGlow = when {
-            isDiscovering -> Color(0xFF38D9FF)
-            accessPoints.isEmpty() -> Color(0xFF38D9FF)
-            onlineCount == accessPoints.size -> Color(0xFF34F5A5)
-            onlineCount > 0 -> Color(0xFFFFB84D)
-            else -> Color(0xFFFF4D79)
-        }
-        BentoHero3DCard(
-            drawableRes = R.drawable.img_hero_mesh_3d,
-            visualDescription = stringResource(R.string.network_aps_title),
-            glowColor = meshGlow,
-            isScanning = isDiscovering,
-            onTapVisual = if (!isDiscovering) onDiscoverAps else null,
-            visualOverlay = { breathe, _ ->
-                // Live glowing front LED slit on the matte-white mesh pod
-                val cx = size.width * 0.50f
-                val ledCy = 6.dp.toPx() + 84.dp.toPx() * 0.855f
-                val ledW = 6.dp.toPx()
-                val ledH = 1.8.dp.toPx()
-                drawOval(
-                    color = meshGlow.copy(alpha = 0.34f + breathe * 0.24f),
-                    topLeft = Offset(cx - ledW * 0.85f, ledCy - ledH * 1.4f),
-                    size = Size(ledW * 1.70f, ledH * 2.8f)
-                )
-                drawRoundRect(
-                    color = lerp(meshGlow, Color.White, 0.35f + breathe * 0.15f),
-                    topLeft = Offset(cx - ledW / 2f, ledCy - ledH / 2f),
-                    size = Size(ledW, ledH),
-                    cornerRadius = CornerRadius(ledH / 2f, ledH / 2f)
-                )
+        // 1. Mesh / Access points hero
+        CalmTabHero(
+            title = stringResource(R.string.calm_net_aps_hero_title, accessPoints.size + 1),
+            statusText = stringResource(coverageRes),
+            subtitle = if (accessPoints.isEmpty()) {
+                stringResource(R.string.calm_net_aps_hero_sub_zero)
+            } else {
+                stringResource(R.string.calm_net_aps_hero_sub, accessPoints.size)
             },
-            endCaption = {
-                CalmLtrText(
-                    text = "${onlineCount + 1} / ${accessPoints.size + 1}",
-                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold),
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = stringResource(R.string.network_aps_title),
-                    fontSize = 9.5.sp,
-                    color = Color.White.copy(alpha = 0.78f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .border(1.dp, meshGlow.copy(alpha = 0.42f), CircleShape)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                CalmPulseDot(color = meshGlow, size = 6.dp, active = true)
-                Text(
-                    text = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) },
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = stringResource(R.string.ap_coverage_map_title),
-                fontSize = 15.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = stringResource(
-                    if (checkingSpot) R.string.ap_coverage_map_live_sub
-                    else R.string.ap_coverage_map_sub
-                ),
-                fontSize = 11.sp,
-                lineHeight = 14.5.sp,
-                color = Color.White.copy(alpha = 0.84f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = !isDiscovering, onClick = onDiscoverAps)
-                    .padding(horizontal = 11.dp, vertical = 7.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Lucide.RefreshCw,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = stringResource(
-                            if (isDiscovering) R.string.ap_scanning_btn else R.string.ap_scan_btn
-                        ),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+            drawableRes = R.drawable.img_hero_mesh_3d,
+            contentDescription = stringResource(R.string.network_aps_title),
+            danger = accessPoints.isNotEmpty() && onlineCount == 0,
+            isDown = accessPoints.isNotEmpty() && onlineCount == 0,
+            isLoading = isDiscovering,
+            mirrorInRtl = true,
+            minHeight = 138.dp,
+            stageWidth = 124.dp,
+            assetWidth = 112.dp,
+            assetHeight = 86.dp,
+            onTapVisual = if (!isDiscovering) onDiscoverAps else null
+        )
 
-        // 1. Visual TP-Link-style Wi-Fi Coverage Map (Router in center, APs positioned by signal quality)
-        CalmCard(
-            borderColor = if (checkingSpot) liveTone.border else p.green.border
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.ap_coverage_map_title),
-                    fontSize = 14.5.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(
-                        if (checkingSpot) R.string.ap_coverage_map_live_sub
-                        else R.string.ap_coverage_map_sub
-                    ),
-                    fontSize = 11.5.sp,
-                    color = p.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Visual Concentric Signal Map
-            CoveragePlacementMap(
-                mainRouterName = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) },
-                accessPoints = accessPoints,
-                checkingSpot = checkingSpot,
-                liveTier = liveTier,
-                onApClick = { ap -> apForEditDialog = ap }
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Simple Legend: Excellent / Good / Poor
+        // 2. Three-stat strip
+        CalmCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SignalLegendItem(label = stringResource(R.string.ap_signal_excellent), color = p.sage)
-                SignalLegendItem(label = stringResource(R.string.ap_signal_good), color = p.orange.text)
-                SignalLegendItem(label = stringResource(R.string.ap_signal_poor), color = p.danger.text)
+                StatCell(
+                    value = ltrIsolate("$coveragePct%"),
+                    label = stringResource(R.string.calm_net_stat_coverage),
+                    valueColor = if (coveragePct >= 60) p.sageText else p.orange.text,
+                    modifier = Modifier.weight(1f)
+                )
+                StatCell(
+                    value = ltrIsolate(channel5),
+                    label = stringResource(R.string.calm_net_stat_channel),
+                    valueColor = p.text,
+                    modifier = Modifier.weight(1f)
+                )
+                StatCell(
+                    value = stringResource(interferenceRes),
+                    label = stringResource(R.string.calm_net_stat_interference),
+                    valueColor = interferenceTone.text,
+                    modifier = Modifier.weight(1f)
+                )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Simple Live Status Banner (only when user taps "Check spot")
-            AnimatedVisibility(
-                visible = checkingSpot,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(liveTone.soft)
-                        .border(1.dp, liveTone.border, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CalmIconBox(
-                        icon = Lucide.Smartphone,
-                        tone = liveTone,
-                        size = 38.dp,
-                        corner = 12.dp,
-                        iconSize = 18.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(liveTier.labelRes),
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Black,
-                            color = liveTone.text
-                        )
-                        Text(
-                            text = stringResource(liveTier.tipRes),
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = p.text
-                        )
-                    }
-                }
-            }
-
-            // Friendly Primary Action Button ("Check spot" instead of "Start Radar")
-            CalmSoftButton(
-                text = stringResource(
-                    if (checkingSpot) R.string.ap_check_spot_stop else R.string.ap_check_spot_start
-                ),
-                tone = if (checkingSpot) p.danger else p.green,
-                icon = Lucide.MapPin,
-                onClick = { checkingSpot = !checkingSpot },
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
-        // 2. Summary Row (Main Router + AP count)
-        CalmCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 11.dp)) {
+        // 3. Section header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.calm_net_aps_list, accessPoints.size + 1),
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !isDiscovering, onClick = onDiscoverAps),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isDiscovering) R.string.ap_scanning_btn else R.string.calm_net_scan_network
+                    ),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.sageText,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+
+        // 4. Access points list card
+        CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            // Main router row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CalmIconBox(
@@ -450,71 +367,75 @@ fun AccessPointsScreen(
                     tone = p.green,
                     size = 40.dp,
                     corner = 13.dp,
-                    iconSize = 20.dp
+                    iconSize = 19.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = mainRouterName.ifBlank { stringResource(R.string.ap_home_router_default) },
-                        fontSize = 13.5.sp,
+                        text = "${ltrIsolate(mainRouterLabel)} ${stringResource(R.string.calm_net_main_ap)}",
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
                         fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = p.text
                     )
-                    CalmLtrText(
-                        text = mainRouterIp,
-                        style = TextStyle(fontSize = 11.sp),
-                        color = p.muted
-                    )
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CalmLtrText(
+                            text = mainRouterIp,
+                            style = TextStyle(fontSize = 10.5.sp),
+                            color = p.muted
+                        )
+                        MiniTag(
+                            text = stringResource(R.string.calm_net_ap_primary_tag),
+                            tone = p.green
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                CalmPill(
-                    text = stringResource(R.string.ap_online_count, onlineCount),
-                    tone = if (onlineCount > 0) p.green else p.sand
-                )
-            }
-        }
-
-        // 3. Discovered Access Point Cards (Clean Status: Excellent / Good / Poor)
-        if (accessPoints.isEmpty()) {
-            CalmCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CalmIconBox(icon = Lucide.Wifi, tone = p.sand, size = 48.dp, corner = 16.dp, iconSize = 24.dp)
-                    Text(
-                        text = stringResource(R.string.ap_empty_title),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = stringResource(R.string.ap_empty_sub),
-                        fontSize = 11.5.sp,
+                Column(horizontalAlignment = Alignment.End) {
+                    SignalBars(onCount = 4, color = p.sage)
+                    CalmLtrText(
+                        text = "100%",
+                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                         color = p.muted,
-                        textAlign = TextAlign.Center
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
             }
-        } else {
-            Text(
-                text = stringResource(R.string.ap_icon_tap_hint),
-                fontSize = 11.sp,
-                color = p.muted,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+
             accessPoints.forEach { ap ->
+                HorizontalDivider(color = p.border)
                 val tier = signalTierFromVerdict(ap.placementVerdict)
                 val tone = if (ap.isOnline) signalTierTone(tier, p) else p.danger
                 val showTech = ap.bssid in expandedTechMacs
-
-                CalmCard(borderColor = tone.border) {
+                val pct = if (!ap.isOnline) 0
+                else ((ap.rssiDbm + 95.0) * 2.2).roundToInt().coerceIn(15, 100)
+                val bars = when {
+                    !ap.isOnline -> 0
+                    pct >= 85 -> 4
+                    pct >= 65 -> 3
+                    pct >= 45 -> 2
+                    else -> 1
+                }
+                val tagText = when {
+                    !ap.isOnline -> stringResource(R.string.calm_net_ap_offline_tag)
+                    ap.placementVerdict == PlacementVerdict.TOO_FAR_MOVE_CLOSER ||
+                        ap.placementVerdict == PlacementVerdict.VERY_WEAK_USE_ETHERNET ->
+                        stringResource(R.string.calm_net_ap_move_closer)
+                    else -> stringResource(tier.labelRes)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            expandedTechMacs = if (showTech) expandedTechMacs - ap.bssid
+                            else expandedTechMacs + ap.bssid
+                        }
+                        .padding(vertical = 8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -522,121 +443,51 @@ fun AccessPointsScreen(
                         CalmIconBox(
                             icon = resolveAccessPointIcon(ap),
                             tone = tone,
-                            size = 44.dp,
-                            corner = 14.dp,
-                            iconSize = 20.dp,
+                            size = 40.dp,
+                            corner = 13.dp,
+                            iconSize = 19.dp,
                             onClick = { apForIconPicker = ap }
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = ap.displayLabel,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = p.text,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
                             )
-                            Text(
-                                text = if (ap.isOnline) {
-                                    if (ap.backhaulType.equals("Ethernet", ignoreCase = true)) {
-                                        stringResource(R.string.ap_connected_wired)
-                                    } else {
-                                        stringResource(tier.tipRes)
-                                    }
+                            Row(
+                                modifier = Modifier.padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (ap.isOnline) {
+                                    Text(
+                                        text = "${ltrIsolate(ap.backhaulType)} • ${ltrIsolate(ap.band)}",
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        color = p.muted
+                                    )
                                 } else {
-                                    stringResource(R.string.ap_status_offline)
-                                },
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp,
-                                color = p.muted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                    Text(
+                                        text = stringResource(R.string.ap_status_offline),
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        color = p.danger.text
+                                    )
+                                }
+                                MiniTag(text = tagText, tone = tone)
+                            }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        CalmPill(
-                            text = if (ap.isOnline) stringResource(tier.labelRes)
-                            else stringResource(R.string.ap_status_offline),
-                            tone = tone
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val centerAlign = Modifier.align(Alignment.CenterVertically)
-                        CalmPill(
-                            text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
-                            else stringResource(R.string.ap_needs_login),
-                            tone = if (ap.isAuthenticated) p.green else p.orange,
-                            modifier = centerAlign
-                        )
-                        if (ap.connectedClientsCount > 0) {
-                            CalmPill(
-                                text = stringResource(R.string.ap_clients_count, ap.connectedClientsCount),
-                                tone = p.blue,
-                                modifier = centerAlign
-                            )
-                        }
-                        Row(
-                            modifier = centerAlign
-                                .defaultMinSize(minHeight = 26.dp)
-                                .clip(CircleShape)
-                                .background(p.blue.soft)
-                                .border(1.dp, p.blue.border, CircleShape)
-                                .clickable { apForEditDialog = ap }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Lucide.Pencil,
-                                contentDescription = stringResource(R.string.ap_edit_action),
-                                tint = p.blue.text,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.ap_edit_action),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.blue.text,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Row(
-                            modifier = centerAlign
-                                .defaultMinSize(minHeight = 26.dp)
-                                .clip(CircleShape)
-                                .background(p.cardSoft)
-                                .border(1.dp, p.border, CircleShape)
-                                .clickable {
-                                    expandedTechMacs = if (showTech) expandedTechMacs - ap.bssid else expandedTechMacs + ap.bssid
-                                }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ap_tech_details_toggle),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                        Column(horizontalAlignment = Alignment.End) {
+                            SignalBars(onCount = bars, color = tone.text)
+                            CalmLtrText(
+                                text = "$pct%",
+                                style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                 color = p.muted,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Icon(
-                                imageVector = if (showTech) Lucide.ChevronUp else Lucide.ChevronDown,
-                                contentDescription = null,
-                                tint = p.muted,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.padding(top = 2.dp)
                             )
                         }
                     }
@@ -646,61 +497,232 @@ fun AccessPointsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(p.cardSoft)
-                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                .border(1.dp, p.border, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (ap.customName.isNotBlank() && ap.name.isNotBlank() && !ap.customName.equals(ap.name, ignoreCase = true)) {
-                                CalmLtrText(
-                                    text = "Model: ${ap.name}",
-                                    style = TextStyle(fontSize = 11.sp),
-                                    color = p.muted
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CalmSoftButton(
+                                    text = stringResource(R.string.ap_login_btn),
+                                    tone = p.purple,
+                                    icon = Lucide.KeyRound,
+                                    onClick = { apForLoginDialog = ap },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CalmSoftButton(
+                                    text = stringResource(R.string.ap_reboot),
+                                    tone = p.blue,
+                                    icon = Lucide.RotateCw,
+                                    onClick = {
+                                        if (ap.needsCredentials) apForLoginDialog = ap
+                                        else onRebootAp(ap)
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            CalmLtrText(
-                                text = "IP: ${ap.ipAddress} • ${ap.band} • Ch ${ap.channel}",
-                                style = TextStyle(fontSize = 11.sp),
-                                color = p.muted
+                            CalmSoftButton(
+                                text = stringResource(R.string.ap_edit_action),
+                                tone = p.orange,
+                                icon = Lucide.Pencil,
+                                onClick = { apForEditDialog = ap },
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            CalmLtrText(
-                                text = "Signal: ${ap.rssiDbm} dBm • BSSID: ${ap.bssid}",
-                                style = TextStyle(fontSize = 11.sp),
-                                color = p.muted
+                            CalmPill(
+                                text = if (ap.isAuthenticated) stringResource(R.string.ap_authenticated)
+                                else stringResource(R.string.ap_needs_login),
+                                tone = if (ap.isAuthenticated) p.green else p.orange
                             )
-                            if (ap.vendor.isNotBlank() && ap.vendor != "Unknown") {
-                                CalmLtrText(
-                                    text = "Vendor: ${ap.vendor}",
-                                    style = TextStyle(fontSize = 11.sp),
-                                    color = p.sageText
+                            if (ap.connectedClientsCount > 0) {
+                                CalmPill(
+                                    text = stringResource(R.string.ap_clients_count, ap.connectedClientsCount),
+                                    tone = p.blue
                                 )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                CalmLtrText(
+                                    text = "IP: ${ap.ipAddress} • ${ap.band} • Ch ${ap.channel}",
+                                    style = TextStyle(fontSize = 10.5.sp),
+                                    color = p.muted
+                                )
+                                CalmLtrText(
+                                    text = "Signal: ${ap.rssiDbm} dBm • BSSID: ${ap.bssid}",
+                                    style = TextStyle(fontSize = 10.5.sp),
+                                    color = p.muted
+                                )
+                                if (ap.vendor.isNotBlank() && ap.vendor != "Unknown") {
+                                    CalmLtrText(
+                                        text = "Vendor: ${ap.vendor}",
+                                        style = TextStyle(fontSize = 10.5.sp),
+                                        color = p.sageText
+                                    )
+                                }
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+            if (accessPoints.isEmpty()) {
+                HorizontalDivider(color = p.border)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.ap_empty_title),
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = stringResource(R.string.ap_empty_sub),
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        color = p.muted,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        // 5. Placement tip
+        CalmCard(
+            background = p.cardSoft,
+            borderColor = p.border,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                CalmIconBox(
+                    icon = Lucide.MapPin,
+                    tone = p.sand,
+                    size = 34.dp,
+                    corner = 12.dp,
+                    iconSize = 16.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.calm_net_ap_tip_title),
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
+                    Text(
+                        text = tipText,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        color = p.muted,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+        }
+
+        // 6. Coverage map (collapsed by default)
+        CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.ap_coverage_map_title),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.text
+                    )
+                    Text(
+                        text = stringResource(
+                            if (checkingSpot) R.string.ap_coverage_map_live_sub
+                            else R.string.ap_coverage_map_sub
+                        ),
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        color = p.muted
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                CalmSoftButton(
+                    text = stringResource(
+                        if (checkingSpot) R.string.ap_check_spot_stop else R.string.ap_check_spot_start
+                    ),
+                    tone = if (checkingSpot) p.danger else p.green,
+                    icon = Lucide.MapPin,
+                    onClick = {
+                        showMap = true
+                        checkingSpot = !checkingSpot
+                    }
+                )
+            }
+            AnimatedVisibility(visible = showMap) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                ) {
+                    CoveragePlacementMap(
+                        mainRouterName = mainRouterLabel,
+                        accessPoints = accessPoints,
+                        checkingSpot = checkingSpot,
+                        liveTier = liveTier,
+                        onApClick = { ap -> apForEditDialog = ap }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CalmSoftButton(
-                            text = stringResource(R.string.ap_login_btn),
-                            tone = p.purple,
-                            icon = Lucide.KeyRound,
-                            onClick = { apForLoginDialog = ap },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CalmSoftButton(
-                            text = stringResource(R.string.ap_reboot),
-                            tone = p.blue,
-                            icon = Lucide.RotateCw,
-                            onClick = {
-                                if (ap.needsCredentials) apForLoginDialog = ap
-                                else onRebootAp(ap)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                        SignalLegendItem(label = stringResource(R.string.ap_signal_excellent), color = p.sage)
+                        SignalLegendItem(label = stringResource(R.string.ap_signal_good), color = p.orange.text)
+                        SignalLegendItem(label = stringResource(R.string.ap_signal_poor), color = p.danger.text)
+                    }
+                    if (checkingSpot) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(liveTone.soft)
+                                .border(1.dp, liveTone.border, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CalmIconBox(
+                                icon = Lucide.Smartphone,
+                                tone = liveTone,
+                                size = 34.dp,
+                                corner = 11.dp,
+                                iconSize = 16.dp
+                            )
+                            Spacer(modifier = Modifier.width(9.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(liveTier.labelRes),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = liveTone.text
+                                )
+                                Text(
+                                    text = stringResource(liveTier.tipRes),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = p.text
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -708,6 +730,7 @@ fun AccessPointsScreen(
 
         Spacer(modifier = Modifier.height(bottomSpacerDp.dp))
     }
+
 
     // Quick 1-Tap Access Point Icon Picker Dialog
     apForIconPicker?.let { ap ->
@@ -757,8 +780,6 @@ fun AccessPointsScreen(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1143,7 +1164,6 @@ private fun CoveragePlacementMap(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.sageText,
-                maxLines = 1
             )
         }
 
@@ -1205,8 +1225,6 @@ private fun CoveragePlacementMap(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = nodeTone.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1250,7 +1268,6 @@ private fun CoveragePlacementMap(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     color = liveTone.text,
-                    maxLines = 1
                 )
             }
         }
@@ -1275,7 +1292,72 @@ private fun SignalLegendItem(label: String, color: Color) {
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = p.muted,
-            maxLines = 1
         )
+    }
+}
+@Composable
+private fun StatCell(
+    value: String,
+    label: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val p = calm()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Black,
+            color = valueColor,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = p.muted,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun MiniTag(text: String, tone: CalmTone) {
+    Text(
+        text = text,
+        fontSize = 9.5.sp,
+        lineHeight = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = tone.text,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(tone.soft)
+            .border(1.dp, tone.border, CircleShape)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun SignalBars(onCount: Int, color: Color) {
+    val p = calm()
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(4.dp, 7.dp, 10.dp, 13.dp).forEachIndexed { idx, h ->
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(h)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(if (idx < onCount) color else p.border)
+            )
+        }
     }
 }

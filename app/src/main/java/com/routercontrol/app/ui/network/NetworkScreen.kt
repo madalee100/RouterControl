@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -41,7 +39,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
@@ -60,6 +57,7 @@ import com.routercontrol.app.domain.model.RouterWifiSettings
 import com.routercontrol.app.domain.model.WifiChannelScanReport
 import com.routercontrol.app.ui.accesspoints.AccessPointsScreen
 import com.routercontrol.app.ui.components.calm
+import com.routercontrol.app.ui.components.ltrIsolate
 import com.routercontrol.app.ui.guest.GuestWifiScreen
 
 enum class NetworkTab {
@@ -68,12 +66,6 @@ enum class NetworkTab {
     ROUTER_SETTINGS
 }
 
-/**
- * Unified 3-Tab Network Screen:
- *  - Tab 1: Guest Wi-Fi (master toggle, live connected guest devices, QR share, credentials)
- *  - Tab 2: Access Points (main router root node, live Placement Radar, AP management)
- *  - Tab 3: Router Settings (Global DNS + Best DNS finder, 2.4/5 GHz Channels, Main Wi-Fi SSID & Password)
- */
 @Composable
 fun NetworkScreen(
     selectedTab: NetworkTab,
@@ -115,59 +107,43 @@ fun NetworkScreen(
     val p = calm()
     val isDark = p.bg.luminance() < 0.5f
     val capsuleBg = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                lerp(p.card, p.heroStart, 0.36f),
-                lerp(p.card, p.heroEnd, 0.44f)
-            )
-        )
+        Brush.verticalGradient(listOf(lerp(p.cardSoft, p.card, 0.4f), p.card))
     } else {
-        Brush.verticalGradient(listOf(Color.White, p.cardSoft))
-    }
-    val capsuleBorder = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White, p.sageBorder))
+        Brush.verticalGradient(listOf(p.card, p.card))
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Frosted-glass Segmented 3-Tab Pill Switcher
+        // Glass 3-segment switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(capsuleBg)
-                .border(1.dp, capsuleBorder, RoundedCornerShape(20.dp))
+                .border(1.dp, p.border, RoundedCornerShape(20.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             NetworkSegmentTab(
-                title = stringResource(R.string.guest_wifi_title),
+                title = stringResource(R.string.calm_net_guest_tab),
                 icon = Lucide.Wifi,
-                badge = if (guestWifi.isEnabled) "${guestDevices.size}" else null,
-                badgeColor = if (guestDevices.isNotEmpty()) p.blue.soft else p.green.soft,
-                badgeTextColor = if (guestDevices.isNotEmpty()) p.blue.text else p.green.text,
+                badge = if (guestWifi.isEnabled) guestDevices.size.toString() else null,
                 selected = selectedTab == NetworkTab.GUEST_WIFI,
                 onClick = { onSelectTab(NetworkTab.GUEST_WIFI) },
                 modifier = Modifier.weight(1f)
             )
             NetworkSegmentTab(
-                title = stringResource(R.string.network_aps_title),
+                title = stringResource(R.string.calm_net_aps_tab),
                 icon = Lucide.Router,
-                badge = "${accessPoints.size + 1}",
-                badgeColor = p.sageSoft,
-                badgeTextColor = p.sageText,
+                badge = (accessPoints.size + 1).toString(),
                 selected = selectedTab == NetworkTab.ACCESS_POINTS,
                 onClick = { onSelectTab(NetworkTab.ACCESS_POINTS) },
                 modifier = Modifier.weight(1f)
             )
             NetworkSegmentTab(
-                title = stringResource(R.string.network_router_settings_title),
+                title = stringResource(R.string.calm_net_settings_tab),
                 icon = Lucide.Settings,
                 badge = null,
-                badgeColor = p.blue.soft,
-                badgeTextColor = p.blue.text,
                 selected = selectedTab == NetworkTab.ROUTER_SETTINGS,
                 onClick = { onSelectTab(NetworkTab.ROUTER_SETTINGS) },
                 modifier = Modifier.weight(1f)
@@ -239,56 +215,44 @@ private fun NetworkSegmentTab(
     title: String,
     icon: ImageVector,
     badge: String?,
-    badgeColor: Color,
-    badgeTextColor: Color,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = calm()
-    val bg by animateColorAsState(
-        targetValue = if (selected) p.sageDeep else Color.Transparent,
-        label = "networkTabBg"
-    )
+    val isDark = p.bg.luminance() < 0.5f
     val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else p.muted,
+        targetValue = when {
+            selected && isDark -> Color(0xFF0D1C16)
+            selected -> Color.White
+            else -> p.muted
+        },
         label = "networkTabFg"
     )
     val shape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 52.dp)
-            .then(
-                if (selected) {
-                    Modifier.shadow(
-                        elevation = 5.dp,
-                        shape = shape,
-                        ambientColor = p.sageDeep.copy(alpha = 0.32f),
-                        spotColor = p.sageDeep.copy(alpha = 0.28f)
-                    )
-                } else {
-                    Modifier
-                }
-            )
+            .defaultMinSize(minHeight = 54.dp)
             .clip(shape)
             .background(
-                if (selected) Brush.verticalGradient(listOf(p.sage, p.sageDeep))
-                else Brush.verticalGradient(listOf(bg, bg))
-            )
-            .then(
                 if (selected) {
-                    Modifier.border(
-                        1.dp,
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f))),
-                        shape
-                    )
+                    if (isDark) {
+                        Brush.verticalGradient(listOf(Color(0xFF5E9A84), Color(0xFF3F7F6C)))
+                    } else {
+                        Brush.verticalGradient(listOf(p.sage, p.sageDeep))
+                    }
                 } else {
-                    Modifier
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
                 }
             )
+            .border(
+                1.dp,
+                if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                shape
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -306,16 +270,27 @@ private fun NetworkSegmentTab(
                 Spacer(modifier = Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White.copy(alpha = 0.22f) else badgeColor)
-                        .padding(horizontal = 5.dp, vertical = 0.5.dp),
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            when {
+                                selected && isDark -> Color(0x2E0D1C16)
+                                selected -> Color.White.copy(alpha = 0.24f)
+                                else -> p.green.soft
+                            }
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = badge,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (selected) Color.White else badgeTextColor
+                        text = ltrIsolate(badge),
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            selected && isDark -> Color(0xFF0D1C16)
+                            selected -> Color.White
+                            else -> p.green.text
+                        }
                     )
                 }
             }
@@ -323,13 +298,11 @@ private fun NetworkSegmentTab(
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = title,
-            fontSize = 10.5.sp,
-            lineHeight = 13.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
             color = fg,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.Center
         )
     }
 }

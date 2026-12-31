@@ -32,13 +32,12 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.6.2` (Build `59` • Released `2026-12-31 — Fix False UPnP Warning, Risky Port Check & Dual-Band (2.4 + 5 GHz) Protection`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.6.3` (Build `60` • Released `2026-12-31 — Calm Home UI Redesign (Jetpack Compose)`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.6.2`:**
-> - **False "UPnP Is Active" Recommendation (`DomainModels`, `RouterAuditorEngine`, `WeZteDriver`):**
-> - Changed `RouterConfigSnapshot.upnpEnabled` from defaulting to `true` to nullable `Boolean? = null` (unknown) so routers whose UPnP state isn't reported are never falsely flagged with `UPnP Is Active` / `-5` score penalty.
-> - Added affirmative unicast SSDP IGD (`InternetGatewayDevice:1`) probing in `RouterAuditorEngine.runFullAudit()` only when UPnP status is unknown, and emit a `PASS` check (`UPnP Is Disabled`) when a router reports UPnP off.
-> - Added strict ZTE Lua XML UPnP read/write helpers (`parseZteUpnpEnabled`, `ZTE_UPNP_ENDPOINTS`, `setUpnpEnabled`) in `WeZteDriver` requiring explicit `<IF_ERRORSTR>SUCC</IF_ERRORSTR>` and read-back verification before confirming writes.
+> **What's New in `v2.6.3`:**
+> - **Calm Home UI Redesign (`CalmRedesign.kt`, `DashboardScreen`, `DevicesScreen`, `NetworkScreen`, `ProtectionScreen`, `MoreScreen`):** Rebuilt all five tabs with glass 3D hero cards, animated green/red rings, unified speed bar with inline test, Moods bottom sheet, 3-segment Network switcher (Guest Wi-Fi / Access Points / Router Settings), Best DNS + channel spectrum cards, Protection checks/family/activity cards, and quota hero + quick tools.
+> - **States & RTL:** Added Home offline, Devices offline/empty/no-results, Guest Wi-Fi expired/off, and Protection failure/all-clear states in light/dark AR/EN; mirrored left-facing 3D assets in Arabic with BiDi-isolated Latin tokens and tabular numerals.
+> - **No Text Clipping:** Removed ellipsis/single-line truncation across shared Calm components and redesigned screens, added complete EN/AR string resources, and kept 48dp touch targets.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -3,10 +3,8 @@
  */
 package com.routercontrol.app.ui.dashboard
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -19,24 +17,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,15 +44,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +66,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,36 +82,26 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Ban
-import com.composables.icons.lucide.ChartPie
 import com.composables.icons.lucide.Check
-import com.composables.icons.lucide.ChevronDown
-import com.composables.icons.lucide.ChevronLeft
-import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Gauge
-import com.composables.icons.lucide.Lightbulb
+import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
 import com.composables.icons.lucide.Power
-import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Router
-import com.composables.icons.lucide.Server
-import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.ShieldCheck
-import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Smartphone
+import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Wifi
-import com.composables.icons.lucide.WifiOff
 import com.composables.icons.lucide.X
 import com.routercontrol.app.R
-import com.routercontrol.app.core.network.DeviceDeduplicator
 import com.routercontrol.app.core.notifications.NotificationHelper
 import com.routercontrol.app.domain.model.AuditReport
 import com.routercontrol.app.domain.model.AuditSeverity
@@ -130,7 +111,6 @@ import com.routercontrol.app.domain.model.GitHubReleaseInfo
 import com.routercontrol.app.domain.model.GuestWifiState
 import com.routercontrol.app.domain.model.NetworkStatusSummary
 import com.routercontrol.app.domain.model.QuotaState
-import com.routercontrol.app.domain.model.QuotaUsageSource
 import com.routercontrol.app.domain.model.SmartModePreferences
 import com.routercontrol.app.domain.model.SmartModeState
 import com.routercontrol.app.domain.model.SmartModeType
@@ -138,30 +118,23 @@ import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.ui.components.CalmAnimatedUpdateBar
 import com.routercontrol.app.ui.components.CalmCard
-import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
-import com.routercontrol.app.ui.components.CalmMotion
-import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmProgressBar
-import com.routercontrol.app.ui.components.CalmPulseDot
-import com.routercontrol.app.ui.components.CalmScoreRing
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
-import com.routercontrol.app.ui.components.CalmSwitch
+import com.routercontrol.app.ui.components.CalmStatusPill
 import com.routercontrol.app.ui.components.LocalCalmHaptics
-import com.routercontrol.app.ui.components.LtrRow
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmPressScale
-import com.routercontrol.app.ui.moods.MoodSpec
-import com.routercontrol.app.ui.moods.consoleNameFor
-import com.routercontrol.app.ui.moods.moodPingMs
 import com.routercontrol.app.ui.moods.moodSpecFor
 import com.routercontrol.app.ui.moods.moodSpecs
 import com.routercontrol.app.ui.moods.toneFor
 import com.routercontrol.app.ui.theme.CalmTone
 import java.util.Locale
+import kotlin.math.roundToInt
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     status: NetworkStatusSummary,
@@ -203,21 +176,18 @@ fun DashboardScreen(
 ) {
     val p = calm()
     val haptics = LocalCalmHaptics.current
-    val isArabic = LocalConfiguration.current.locales[0]?.language?.startsWith("ar") == true
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     var showRebootConfirm by remember { mutableStateOf(false) }
-    var moodsExpanded by remember { mutableStateOf(false) }
-    var limitSpeedExpanded by remember { mutableStateOf(false) }
+    var showMoodSheet by remember { mutableStateOf(false) }
     var showConsolePicker by remember { mutableStateOf(false) }
-    var showExcludedPicker by remember { mutableStateOf(false) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
     val newCount = devices.count { !it.isTrusted && !it.isBlocked }
     val hasAudit = auditReport != null
     val healthScore = auditReport?.healthScore ?: 0
     val issuesCount = auditReport?.recommendations?.count {
-        it.severity == AuditSeverity.CRITICAL || it.severity == AuditSeverity.WARNING
+        !it.isResolved && (it.severity == AuditSeverity.CRITICAL || it.severity == AuditSeverity.WARNING)
     } ?: 0
     val isOffline = status.connectionMode == "OFFLINE"
     val needsAttention = !isOffline && (newCount > 0 || (hasAudit && healthScore < 70))
@@ -228,23 +198,34 @@ fun DashboardScreen(
         status.connectionMode.startsWith("REMOTE") -> RouterSignalVisualState.CONNECTED_REMOTE
         else -> RouterSignalVisualState.CONNECTED_LOCAL
     }
+    val signalColor by animateColorAsState(
+        targetValue = routerSignalColor(signalState),
+        animationSpec = tween(420),
+        label = "homeSignalColor"
+    )
 
-    val heroTitleRes = when {
-        isOffline -> R.string.home_hero_title_offline
-        needsAttention -> R.string.home_hero_title_warn
-        else -> R.string.home_hero_title_online
+    val statusLabel = when {
+        status.isReconnectingAfterReboot -> stringResource(R.string.status_rebooting)
+        isOffline -> stringResource(R.string.calm_home_status_offline)
+        needsAttention -> stringResource(R.string.calm_home_status_attention)
+        else -> stringResource(R.string.calm_home_status_online)
     }
-    val heroSubRes = when {
-        isOffline -> R.string.home_hero_sub_offline
-        needsAttention -> R.string.home_hero_sub_warn
-        else -> R.string.home_hero_sub_online
+    val heroTitle = if (isOffline) stringResource(R.string.calm_home_title_offline)
+    else stringResource(R.string.calm_home_title_router)
+    val heroSub = when {
+        isOffline -> stringResource(R.string.calm_home_sub_offline)
+        needsAttention -> stringResource(R.string.calm_home_sub_attention)
+        else -> stringResource(R.string.calm_home_sub_online)
     }
 
-    val downloadValue = if (bandwidth.downloadMbps > 0.0) String.format(Locale.US, "%.1f", bandwidth.downloadMbps) else "--"
-    val uploadValue = if (bandwidth.uploadMbps > 0.0) String.format(Locale.US, "%.1f", bandwidth.uploadMbps) else "--"
-    val pingValue = if (bandwidth.pingMs > 0) bandwidth.pingMs.toString() else "--"
+    val leftGb = quota.remainingGb
+    val usedPct = if (quota.monthlyCapGb > 0.0) {
+        ((quota.consumedGb / quota.monthlyCapGb) * 100.0).coerceIn(0.0, 100.0).roundToInt()
+    } else 0
+    val leftText = String.format(Locale.US, "%.0f", leftGb)
+    val capText = String.format(Locale.US, "%.0f", quota.monthlyCapGb)
 
-    val leftGb = (quota.monthlyCapGb - quota.consumedGb).coerceAtLeast(0.0)
+    val activeMood = moodSpecFor(smartMode.activeMode)
 
     Column(
         modifier = Modifier
@@ -263,12 +244,14 @@ fun DashboardScreen(
                 Text(
                     text = stringResource(R.string.home_auth_title, status.activeDriverName),
                     fontSize = 13.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.orange.text
                 )
                 Text(
                     text = status.routerAuthMessage,
                     fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
                     color = p.muted,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -288,17 +271,15 @@ fun DashboardScreen(
                             Text(
                                 text = stringResource(R.string.home_update_title, release.tagName),
                                 fontSize = 13.sp,
+                                lineHeight = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = p.sageText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = p.sageText
                             )
                             Text(
                                 text = stringResource(R.string.home_update_sub),
                                 fontSize = 11.5.sp,
-                                color = p.muted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                lineHeight = 16.sp,
+                                color = p.muted
                             )
                         }
                         IconButton(onClick = {
@@ -355,16 +336,19 @@ fun DashboardScreen(
                     Text(
                         text = stringResource(R.string.home_reboot_progress_title),
                         fontSize = 13.sp,
+                        lineHeight = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.orange.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
                             .padding(end = 8.dp)
                     )
                     CalmLtrText(
-                        text = "${status.rebootElapsedSeconds}s / ${status.rebootExpectedSeconds}s",
+                        text = stringResource(
+                            R.string.calm_home_reboot_progress,
+                            status.rebootElapsedSeconds,
+                            status.rebootExpectedSeconds
+                        ),
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
                         color = p.orange.text
                     )
@@ -379,335 +363,110 @@ fun DashboardScreen(
                 Text(
                     text = stringResource(R.string.home_reboot_progress_hint),
                     fontSize = 11.sp,
+                    lineHeight = 15.sp,
                     color = p.muted,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }
 
-        // =====================================================================
-        // 1. Modular Bento Hero Dashboard (3D Router + Live Signal + Glass Cards)
-        // =====================================================================
+        // 1. Hero: router 3D + status + quota
         CalmStaggeredEntrance(index = 0) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // 1A. Hero Card: Monthly Quota + Protruding 3D Router with Dynamic Signal
-                HeroRouterQuotaCard(
-                    status = status,
-                    signalState = signalState,
-                    quota = quota,
-                    leftGb = leftGb,
-                    isRtl = isRtl,
-                    onOpenQuota = {
-                        haptics.tap()
-                        onOpenQuotaHub()
-                    },
-                    onTapRouter = {
-                        haptics.tap()
-                        if (status.isReconnectingAfterReboot) {
-                            onOpenRebootScreen()
-                        } else {
-                            onOpenNetwork()
-                        }
-                    }
-                )
+            HomeHeroCard(
+                status = status,
+                statusLabel = statusLabel,
+                title = heroTitle,
+                subtitle = heroSub,
+                signalState = signalState,
+                signalColor = signalColor,
+                isOffline = isOffline,
+                isRtl = isRtl,
+                quota = quota,
+                leftText = leftText,
+                capText = capText,
+                usedPct = usedPct,
+                onOpenQuota = {
+                    haptics.tap()
+                    onOpenQuotaHub()
+                },
+                onTapRouter = {
+                    haptics.tap()
+                    if (status.isReconnectingAfterReboot) onOpenRebootScreen() else onOpenNetwork()
+                }
+            )
+        }
 
-                // 1B. Status Summary (61%) + Network Health Score Ring (39%)
-                HeroStatusAndHealthRow(
-                    signalState = signalState,
-                    title = stringResource(heroTitleRes),
-                    subtitle = stringResource(heroSubRes),
+        // 2. Health + Devices bento row
+        CalmStaggeredEntrance(index = 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 148.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeHealthCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     hasAudit = hasAudit,
-                    healthScore = healthScore,
-                    isRtl = isRtl,
-                    onOpenStatus = {
-                        haptics.tap()
-                        onOpenNetwork()
-                    },
-                    onOpenHealth = {
+                    score = healthScore,
+                    issuesCount = issuesCount,
+                    onClick = {
                         haptics.tap()
                         onOpenProtection()
                     }
                 )
-
-                // 1C. Unified Speed Metrics Glass Bar (Download | Upload | Ping)
-                HeroSpeedMetricsBar(
-                    downloadValue = downloadValue,
-                    uploadValue = uploadValue,
-                    pingValue = pingValue
-                )
-
-                // 1D. Split Devices + Speed Test Glass Action Bar
-                HeroDevicesAndSpeedTestBar(
+                HomeDevicesCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     onlineCount = onlineCount,
                     newCount = newCount,
-                    isSpeedTesting = isSpeedTesting,
-                    isRtl = isRtl,
-                    onOpenDevices = {
+                    devices = devices,
+                    onClick = {
                         haptics.tap()
                         onOpenDevices()
-                    },
-                    onRunSpeedTest = {
-                        haptics.confirm()
-                        onRunSpeedTest()
                     }
                 )
             }
         }
 
-        // =====================================================================
-        // 2. Inline Interactive Moods Card (Change mood right on Home!)
-        // =====================================================================
-        CalmStaggeredEntrance(index = 1) {
-            HomeInlineMoodsCard(
-                smartMode = smartMode,
-                devices = devices,
-                expanded = moodsExpanded,
-                isArabic = isArabic,
-                onToggleExpand = {
-                    haptics.select()
-                    moodsExpanded = !moodsExpanded
-                },
-                onSelectMode = { mode ->
-                    if (mode == SmartModeType.NORMAL) {
-                        haptics.toggle(false)
-                    } else {
-                        haptics.confirm()
-                    }
-                    onSelectSmartMode(mode)
-                },
-                onPickConsole = {
-                    haptics.tap()
-                    showConsolePicker = true
-                },
-                onOpenMoodDetails = {
-                    haptics.tap()
-                    onOpenMoods()
-                }
-            )
-        }
-
-        // =====================================================================
-        // 3. Inline Set Limit Speed Card (Extracted softly from Moods + Cached Probe)
-        // =====================================================================
+        // 3. Unified speed bar with inline speed test
         CalmStaggeredEntrance(index = 2) {
-            HomeSetLimitSpeedCard(
-                smartMode = smartMode,
-                smartModePrefs = smartModePrefs,
-                devicesCount = devices.size,
-                expanded = limitSpeedExpanded,
-                isArabic = isArabic,
-                onToggleExpand = {
-                    val probe = smartMode.qosProbe
-                    if (probe != null && !probe.supported && !limitSpeedExpanded) {
-                        haptics.reject()
-                    } else {
-                        haptics.select()
-                    }
-                    limitSpeedExpanded = !limitSpeedExpanded
-                },
-                onToggleEnabled = onToggleLimitSpeed,
-                onSelectCapMbps = onSelectCapMbps,
-                onSelectDurationMinutes = onSelectDurationMinutes,
-                onToggleAutoRollback = onToggleAutoRollback,
-                onOpenExcludedPicker = {
-                    haptics.tap()
-                    showExcludedPicker = true
-                },
-                onRecheckSupport = {
-                    haptics.tap()
-                    onProbeQosSupport()
+            HomeSpeedBar(
+                bandwidth = bandwidth,
+                isSpeedTesting = isSpeedTesting,
+                onRunSpeedTest = {
+                    haptics.confirm()
+                    onRunSpeedTest()
                 }
             )
         }
 
-        // =====================================================================
-        // 4. Compact 3-up Quick Actions Row (Pause • Guest Wi-Fi • Restart)
-        // =====================================================================
+        // 4. Quick actions
         CalmStaggeredEntrance(index = 3) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CompactQuickActionTile(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    icon = Lucide.Ban,
-                    tone = p.green,
-                    title = stringResource(R.string.home_action_pause_device),
-                    subtitle = stringResource(R.string.home_action_pause_sub),
-                    onClick = {
-                        haptics.tap()
-                        onOpenDevices()
-                    }
-                )
-                CompactQuickActionTile(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    icon = Lucide.Wifi,
-                    tone = p.blue,
-                    title = stringResource(R.string.home_action_guest),
-                    subtitle = if (guestWifi.isEnabled) stringResource(R.string.home_action_guest_on)
-                    else stringResource(R.string.home_action_guest_off),
-                    highlighted = guestWifi.isEnabled,
-                    onClick = {
-                        haptics.tap()
-                        onOpenGuestWifi()
-                    }
-                )
-                CompactQuickActionTile(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    icon = Lucide.Power,
-                    tone = p.sand,
-                    title = stringResource(R.string.home_action_restart),
-                    subtitle = stringResource(R.string.home_action_restart_sub),
-                    onClick = {
-                        haptics.tap()
-                        showRebootConfirm = true
-                    }
-                )
-            }
-        }
-
-        // =====================================================================
-        // 5. Family Shield Quick Control (with tactile CalmSwitch)
-        // =====================================================================
-        CalmStaggeredEntrance(index = 4) {
-            CalmCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
+            HomeQuickActionsCard(
+                activeMoodName = stringResource(activeMood.nameRes),
+                onPause = {
                     haptics.tap()
-                    onOpenProtection()
+                    onOpenDevices()
                 },
-                borderColor = if (adultShield.isEnabled) p.green.border else p.border,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CalmIconBox(
-                        icon = Lucide.Shield,
-                        tone = p.green,
-                        size = 42.dp,
-                        corner = 14.dp,
-                        iconSize = 20.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.home_card_family_shield),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(
-                                if (adultShield.isEnabled) R.string.home_card_active else R.string.home_card_off
-                            ),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (adultShield.isEnabled) p.sageText else p.muted
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    CalmSwitch(
-                        checked = adultShield.isEnabled,
-                        onCheckedChange = onToggleFamilyShield
-                    )
-                }
-            }
-        }
-
-        // =====================================================================
-        // 6. Contextual Smart Tip Card
-        // =====================================================================
-        CalmStaggeredEntrance(index = 5) {
-            val tipIcon: ImageVector
-            val tipTone: CalmTone
-            val tipTitle: String
-            val tipBody: String
-            val tipAction: () -> Unit
-            when {
-                issuesCount > 0 -> {
-                    tipIcon = Lucide.Lightbulb
-                    tipTone = p.orange
-                    tipTitle = stringResource(R.string.home_tip_issues_title, issuesCount)
-                    tipBody = stringResource(R.string.home_tip_issues_body)
-                    tipAction = onOpenProtection
-                }
-                accessPointCount == 0 -> {
-                    tipIcon = Lucide.Router
-                    tipTone = p.blue
-                    tipTitle = stringResource(R.string.home_tip_ap_title)
-                    tipBody = stringResource(R.string.home_tip_ap_body)
-                    tipAction = onOpenNetwork
-                }
-                else -> {
-                    tipIcon = Lucide.Lightbulb
-                    tipTone = p.green
-                    tipTitle = stringResource(R.string.home_tip_all_good_title)
-                    tipBody = stringResource(R.string.home_tip_all_good_body, accessPointCount)
-                    tipAction = onOpenProtection
-                }
-            }
-            CalmCard(
-                onClick = {
+                onGuest = {
                     haptics.tap()
-                    tipAction()
+                    onOpenGuestWifi()
                 },
-                borderColor = tipTone.border,
-                contentPadding = PaddingValues(13.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CalmIconBox(
-                        icon = tipIcon,
-                        tone = tipTone,
-                        size = 38.dp,
-                        corner = 12.dp,
-                        iconSize = 19.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tipTitle,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = tipBody,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = p.muted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                        contentDescription = null,
-                        tint = p.faint,
-                        modifier = Modifier.size(18.dp)
-                    )
+                onMoods = {
+                    haptics.tap()
+                    showMoodSheet = true
+                },
+                onReboot = {
+                    haptics.tap()
+                    showRebootConfirm = true
                 }
-            }
+            )
         }
 
-        Spacer(modifier = Modifier.height(96.dp))
+        Spacer(modifier = Modifier.height(100.dp))
     }
 
     // Reboot confirmation dialog
@@ -738,10 +497,122 @@ fun DashboardScreen(
         )
     }
 
-    // Console picker dialog (for inline Game Mode activation when no console auto-detected)
+    // Moods bottom sheet
+    if (showMoodSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMoodSheet = false },
+            sheetState = sheetState,
+            containerColor = p.card,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.calm_home_moods_sheet_title),
+                    fontSize = 18.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Black,
+                    color = p.text
+                )
+                Text(
+                    text = stringResource(R.string.calm_home_moods_sheet_sub),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = p.muted
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                moodSpecs.forEach { spec ->
+                    val tone = p.toneFor(spec.colorKind)
+                    val selected = smartMode.activeMode == spec.type
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) tone.soft else p.cardSoft)
+                            .border(
+                                1.dp,
+                                if (selected) tone.border else p.border,
+                                RoundedCornerShape(18.dp)
+                            )
+                            .clickable {
+                                haptics.confirm()
+                                onSelectSmartMode(spec.type)
+                                showMoodSheet = false
+                                if (spec.type == SmartModeType.GAME &&
+                                    devices.none { it.isGamingConsole && it.isOnline && !it.isBlocked }
+                                ) {
+                                    showConsolePicker = true
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CalmIconBox(
+                            icon = spec.icon,
+                            tone = tone,
+                            size = 42.dp,
+                            corner = 14.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(modifier = Modifier.width(11.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(spec.nameRes),
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.text
+                            )
+                            Text(
+                                text = stringResource(spec.descRes),
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = p.muted
+                            )
+                        }
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Lucide.Check,
+                                contentDescription = null,
+                                tint = tone.text,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        haptics.tap()
+                        showMoodSheet = false
+                        onOpenMoods()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.mood_done),
+                        fontWeight = FontWeight.Bold,
+                        color = p.sageText
+                    )
+                }
+            }
+        }
+    }
+
+    // Console picker dialog for Game mood
     if (showConsolePicker) {
         val sortedDevices = remember(devices) {
-            devices.sortedWith(compareByDescending<ClientDevice> { it.isOnline }.thenBy { it.displayLabel.lowercase() })
+            devices.sortedWith(
+                compareByDescending<ClientDevice> { it.isOnline }
+                    .thenBy { it.displayLabel.lowercase() }
+            )
         }
         AlertDialog(
             onDismissRequest = { showConsolePicker = false },
@@ -763,7 +634,14 @@ fun DashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     sortedDevices.forEachIndexed { idx, dev ->
-                        if (idx > 0) HorizontalDivider(color = p.border)
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(p.border)
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -779,12 +657,11 @@ fun DashboardScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = NotificationHelper.stripDuplicateIpSuffix(dev.displayLabel, dev.ip),
+                                    text = NotificationHelper.stripDuplicateIpSuffix(dev.displayIpLabel(), dev.ip),
                                     fontSize = 13.sp,
+                                    lineHeight = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = p.text
                                 )
                                 CalmLtrText(
                                     text = "${dev.ip} • ${dev.band}",
@@ -794,11 +671,18 @@ fun DashboardScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            when {
-                                dev.isBlocked -> CalmPill(stringResource(R.string.mood_device_paused), p.orange)
-                                dev.isOnline -> CalmPill(stringResource(R.string.mood_device_online), p.green)
-                                else -> CalmPill(stringResource(R.string.mood_device_offline), p.sand)
-                            }
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        dev.isBlocked -> R.string.mood_device_paused
+                                        dev.isOnline -> R.string.mood_device_online
+                                        else -> R.string.mood_device_offline
+                                    }
+                                ),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dev.isBlocked) p.orange.text else if (dev.isOnline) p.sageText else p.muted
+                            )
                         }
                     }
                 }
@@ -813,85 +697,10 @@ fun DashboardScreen(
             }
         )
     }
-
-    // Excluded devices picker dialog (for inline Set Limit Speed card)
-    if (showExcludedPicker) {
-        val sortedDevices = remember(devices) {
-            devices.sortedWith(compareByDescending<ClientDevice> { it.isOnline }.thenBy { it.displayLabel.lowercase() })
-        }
-        AlertDialog(
-            onDismissRequest = { showExcludedPicker = false },
-            containerColor = p.card,
-            title = { Text(stringResource(R.string.mood_excluded_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.mood_excluded_hint),
-                        fontSize = 12.sp,
-                        color = p.muted,
-                        lineHeight = 18.sp
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    sortedDevices.forEachIndexed { idx, dev ->
-                        if (idx > 0) HorizontalDivider(color = p.border)
-                        val normMac = DeviceDeduplicator.normalizeMac(dev.mac).uppercase()
-                        val checked = normMac in smartModePrefs.excludedMacs
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable {
-                                    haptics.toggle(!checked)
-                                    onToggleExcludedMac(normMac)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { next ->
-                                    haptics.toggle(next)
-                                    onToggleExcludedMac(normMac)
-                                }
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = NotificationHelper.stripDuplicateIpSuffix(dev.displayLabel, dev.ip),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                CalmLtrText(
-                                    text = "${dev.ip} • $normMac",
-                                    style = TextStyle(fontSize = 11.sp),
-                                    color = p.muted
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                OutlinedButton(
-                    onClick = { showExcludedPicker = false },
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(stringResource(R.string.mood_done))
-                }
-            }
-        )
-    }
 }
 
-/** Live connection/health state driving the 3D hero router's signal arcs, front LED, and glowing neon pad. */
+private fun ClientDevice.displayIpLabel(): String = displayLabel
+
 private enum class RouterSignalVisualState {
     CONNECTED_LOCAL,
     CONNECTED_REMOTE,
@@ -901,334 +710,232 @@ private enum class RouterSignalVisualState {
 }
 
 private fun routerSignalColor(state: RouterSignalVisualState): Color = when (state) {
-    RouterSignalVisualState.CONNECTED_LOCAL -> Color(0xFF34F5A5)
-    RouterSignalVisualState.CONNECTED_REMOTE -> Color(0xFF38D9FF)
-    RouterSignalVisualState.ATTENTION -> Color(0xFFFFB84D)
-    RouterSignalVisualState.REBOOTING -> Color(0xFF38BDF8)
-    RouterSignalVisualState.OFFLINE -> Color(0xFFFF4D79)
+    RouterSignalVisualState.CONNECTED_LOCAL -> Color(0xFF9DF7C9)
+    RouterSignalVisualState.CONNECTED_REMOTE -> Color(0xFF9DD7FF)
+    RouterSignalVisualState.ATTENTION -> Color(0xFFFFCE8A)
+    RouterSignalVisualState.REBOOTING -> Color(0xFF9DD7FF)
+    RouterSignalVisualState.OFFLINE -> Color(0xFFFFA08C)
 }
 
-/**
- * Modular Bento Hero Card 1: Monthly Quota summary on the start half + protruding 3D matte-white
- * router on the end half with live status-reactive Wi-Fi signal arcs, front LED, and neon base ring.
- */
 @Composable
-private fun HeroRouterQuotaCard(
+private fun HomeHeroCard(
     status: NetworkStatusSummary,
+    statusLabel: String,
+    title: String,
+    subtitle: String,
     signalState: RouterSignalVisualState,
-    quota: QuotaState,
-    leftGb: Double,
+    signalColor: Color,
+    isOffline: Boolean,
     isRtl: Boolean,
+    quota: QuotaState,
+    leftText: String,
+    capText: String,
+    usedPct: Int,
     onOpenQuota: () -> Unit,
     onTapRouter: () -> Unit
 ) {
     val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val cardShape = RoundedCornerShape(26.dp)
-    val animatedSignalColor by animateColorAsState(
-        targetValue = routerSignalColor(signalState),
-        animationSpec = tween(durationMillis = 420),
-        label = "heroRouterSignalColor"
-    )
-
-    val clampedProgress = quota.usagePercent.coerceIn(0f, 1f)
-    val animatedFill by animateFloatAsState(
-        targetValue = clampedProgress,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
-        label = "heroQuotaFill"
-    )
-    val barColor = when {
-        clampedProgress >= 0.90f -> p.heroRingDanger
-        clampedProgress >= 0.75f -> p.heroRingWarn
-        else -> p.heroRingSafe
-    }
-    val planTitle = if (quota.usageSource == QuotaUsageSource.ISP_ACCOUNT && quota.ispPlanName.isNotBlank()) {
-        quota.ispPlanName
-    } else {
-        stringResource(R.string.more_plan_title)
-    }
-    val statusLabel = when (signalState) {
-        RouterSignalVisualState.REBOOTING -> stringResource(R.string.status_rebooting)
-        RouterSignalVisualState.OFFLINE -> stringResource(R.string.status_offline)
-        RouterSignalVisualState.CONNECTED_REMOTE -> stringResource(R.string.status_remote)
-        RouterSignalVisualState.CONNECTED_LOCAL,
-        RouterSignalVisualState.ATTENTION -> stringResource(R.string.status_connected)
-    }
-
+    val shape = RoundedCornerShape(30.dp)
     val quotaInteraction = remember { MutableInteractionSource() }
     val routerInteraction = remember { MutableInteractionSource() }
+    val availability = remember(status, isOffline) { (if (isOffline) 0 else 1).toFloat() }
+    val availabilityValue by animateFloatAsState(availability, tween(300), label = "offlineFade")
 
-    // Outer Box reserves 34dp at top so the 3D router antennas & glowing Wi-Fi waves
-    // protrude cleanly above the card top rim without colliding with banners above.
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(232.dp)
+            .shadow(
+                elevation = 14.dp,
+                shape = shape,
+                ambientColor = p.heroEnd.copy(alpha = 0.36f),
+                spotColor = Color.Black.copy(alpha = 0.22f)
+            )
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(p.heroStart, p.heroMid, p.heroEnd)))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))
+                ),
+                shape = shape
+            )
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val stageX = if (isRtl) size.width * 0.20f else size.width * 0.82f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        signalColor.copy(alpha = if (isOffline) 0.22f else 0.20f),
+                        Color.Transparent
+                    ),
+                    center = Offset(stageX, size.height * 0.46f),
+                    radius = size.width * 0.42f
+                ),
+                radius = size.width * 0.42f,
+                center = Offset(stageX, size.height * 0.46f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.07f),
+                radius = size.width * 0.26f,
+                center = Offset(size.width * 0.05f, size.height * 0.02f)
+            )
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 34.dp)
-                .shadow(
-                    elevation = if (isDark) 12.dp else 6.dp,
-                    shape = cardShape,
-                    ambientColor = p.heroEnd.copy(alpha = 0.45f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.20f)
-                )
-                .clip(cardShape)
-                .background(Brush.linearGradient(listOf(p.heroStart, p.heroMid, p.heroEnd)))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.30f),
-                            Color.White.copy(alpha = 0.08f)
-                        )
-                    ),
-                    shape = cardShape
-                )
+                .fillMaxHeight()
+                .padding(start = 16.dp, end = 132.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Subtle themed ambient highlight + live signal-colored glow behind the router zone
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val routerSideX = if (isRtl) size.width * 0.20f else size.width * 0.80f
-                val oppositeSideX = if (isRtl) size.width * 0.86f else size.width * 0.14f
-
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            animatedSignalColor.copy(alpha = 0.26f),
-                            animatedSignalColor.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(routerSideX, size.height * 0.32f),
-                        radius = size.width * 0.42f
-                    ),
-                    radius = size.width * 0.42f,
-                    center = Offset(routerSideX, size.height * 0.32f)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.06f),
-                    radius = size.width * 0.30f,
-                    center = Offset(oppositeSideX, -size.height * 0.05f)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .padding(horizontal = 12.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Start half: Status badge + Monthly Quota strip
+            CalmStatusPill(
+                text = statusLabel,
+                danger = isOffline,
+                glowColor = if (isOffline) null else signalColor
+            )
+            Text(
+                text = title,
+                fontSize = 20.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White
+            )
+            Text(
+                text = if (status.routerModel.isNotBlank()) "${ltrIsolate(status.routerModel)} • $subtitle" else subtitle,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.78f)
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (isOffline) {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 11.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // Top row: Live connection status pill + quota percentage badge (frees space on plan row)
+                    Text(
+                        text = stringResource(R.string.calm_home_last_connected),
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.76f)
+                    )
+                    Text(
+                        text = stringResource(R.string.calm_home_last_connected_ago),
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .calmPressScale(quotaInteraction, targetScale = 0.98f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.13f))
+                        .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(16.dp))
+                        .clickable(
+                            interactionSource = quotaInteraction,
+                            indication = androidx.compose.material3.ripple(color = Color.White),
+                            onClick = onOpenQuota
+                        )
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .border(1.dp, animatedSignalColor.copy(alpha = 0.42f), CircleShape)
-                                .padding(start = 7.dp, end = 9.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CalmPulseDot(
-                                color = animatedSignalColor,
-                                size = 6.dp,
-                                active = signalState != RouterSignalVisualState.OFFLINE
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = statusLabel,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (quota.monthlyCapGb > 0.0) {
-                            CalmLtrText(
-                                text = "${(clampedProgress * 100).toInt()}%",
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold),
-                                color = barColor,
-                                modifier = Modifier.padding(start = 6.dp)
-                            )
-                        }
-                    }
-
-                    // Interactive plan pill (opens Quota Hub) — full width for plan name so nothing clips
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .calmPressScale(quotaInteraction, targetScale = 0.97f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                            .clickable(
-                                interactionSource = quotaInteraction,
-                                indication = androidx.compose.material3.ripple(color = Color.White),
-                                onClick = onOpenQuota
-                            )
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Lucide.ChartPie,
-                            contentDescription = null,
-                            tint = barColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = planTitle,
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.5.sp,
+                            text = stringResource(R.string.calm_home_quota_label),
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            color = Color.White.copy(alpha = 0.76f)
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(14.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = ltrIsolate(stringResource(R.string.calm_home_quota_gb, leftText)),
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color.White,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Text(
+                                text = stringResource(R.string.calm_home_quota_remaining),
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                color = Color.White.copy(alpha = 0.76f),
+                                modifier = Modifier.padding(bottom = 1.dp)
+                            )
+                        }
                     }
-
-                    // Luminous rounded quota bar
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(7.dp)
+                            .height(5.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.20f))
+                            .background(Color.White.copy(alpha = 0.22f))
                     ) {
-                        if (animatedFill > 0.005f) {
+                        if (quota.usagePercent > 0.005f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(animatedFill)
+                                    .fillMaxWidth(quota.usagePercent.coerceIn(0f, 1f))
                                     .fillMaxHeight()
                                     .clip(CircleShape)
                                     .background(
                                         Brush.horizontalGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = 0.94f),
-                                                barColor
-                                            )
+                                            listOf(Color.White.copy(alpha = 0.94f), p.heroRingSafe)
                                         )
                                     )
                             )
                         }
                     }
-
-                    // Remaining GB & renewal countdown
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Lucide.Server,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(11.5.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = stringResource(
-                                R.string.home_quota_sub,
-                                String.format(Locale.US, "%.0f", leftGb),
-                                quota.daysUntilRenewal
-                            ),
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.5.sp,
+                            text = stringResource(R.string.calm_home_quota_used, usedPct),
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.90f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            color = Color.White.copy(alpha = 0.84f)
                         )
-                    }
-                }
-
-                // Vertical hairline divider
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp)
-                        .width(1.dp)
-                        .background(Color.White.copy(alpha = 0.16f))
-                )
-
-                // End half: Landing zone under the 3D router + consumed/cap GB + router model
-                Column(
-                    modifier = Modifier
-                        .width(110.dp)
-                        .fillMaxHeight()
-                        .padding(start = 6.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(
-                            interactionSource = routerInteraction,
-                            indication = androidx.compose.material3.ripple(color = Color.White),
-                            onClick = onTapRouter
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    Spacer(modifier = Modifier.height(74.dp))
-                    if (quota.monthlyCapGb > 0.0) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Lucide.Server,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            CalmLtrText(
-                                text = "${String.format(Locale.US, "%.0f", quota.consumedGb)} / ${String.format(Locale.US, "%.0f", quota.monthlyCapGb)} GB",
-                                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                        }
-                        if (status.routerModel.isNotBlank()) {
-                            CalmLtrText(
-                                text = status.routerModel,
-                                style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
-                                color = Color.White.copy(alpha = 0.72f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                    } else {
-                        CalmLtrText(
-                            text = status.routerModel.ifBlank { stringResource(R.string.nav_network) },
-                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                            textAlign = TextAlign.Center
+                        Text(
+                            text = stringResource(R.string.calm_home_quota_of, capText),
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.84f)
                         )
                     }
                 }
             }
         }
 
-        // Protruding 3D Router with live animated pulsing rings, color-reactive signal & LED
+        // Router 3D visual with ring, LED and Wi-Fi arcs (red when offline)
         HeroRouter3DVisual(
             signalState = signalState,
-            signalColor = animatedSignalColor,
+            signalColor = signalColor,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 6.dp)
+                .align(Alignment.CenterEnd)
+                .padding(end = 4.dp)
+                .graphicsLayer { alpha = availabilityValue }
                 .clickable(
                     interactionSource = routerInteraction,
                     indication = null,
@@ -1238,9 +945,520 @@ private fun HeroRouterQuotaCard(
     }
 }
 
+@Composable
+private fun HomeHealthCard(
+    modifier: Modifier = Modifier,
+    hasAudit: Boolean,
+    score: Int,
+    issuesCount: Int,
+    onClick: () -> Unit
+) {
+    val p = calm()
+    val statusText = when {
+        !hasAudit -> stringResource(R.string.calm_home_health_unscanned)
+        score >= 85 -> stringResource(R.string.calm_home_health_excellent)
+        score >= 60 -> stringResource(R.string.calm_home_health_good)
+        else -> stringResource(R.string.calm_home_health_weak)
+    }
+    val subText = when {
+        !hasAudit -> stringResource(R.string.calm_home_health_unscanned)
+        issuesCount == 0 -> stringResource(R.string.calm_home_health_all_good)
+        else -> stringResource(R.string.calm_home_health_issues, issuesCount)
+    }
+    CalmCard(
+        modifier = modifier,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.green.soft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Lucide.ShieldCheck,
+                    contentDescription = null,
+                    tint = p.green.text,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = stringResource(R.string.calm_home_health_title),
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            HomeScoreRing(score = if (hasAudit) score else 0, showDash = !hasAudit)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = statusText,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    color = p.text
+                )
+                Text(
+                    text = subText,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = p.muted,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.calm_home_full_scan),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.sageText,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.green.soft)
+                        .border(1.dp, p.green.border, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScoreRing(score: Int, showDash: Boolean) {
+    val p = calm()
+    val sweep by animateFloatAsState(
+        targetValue = if (showDash) 0f else (score.coerceIn(0, 100) / 100f) * 360f,
+        animationSpec = spring(stiffness = 140f, dampingRatio = 0.8f),
+        label = "homeScoreSweep"
+    )
+    Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 5.dp.toPx()
+            val inset = stroke / 2f + 1.5.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            drawArc(
+                color = p.sageSoft,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(stroke, cap = StrokeCap.Round)
+            )
+            if (!showDash) {
+                drawArc(
+                    color = p.sageDeep,
+                    startAngle = -90f,
+                    sweepAngle = sweep.coerceAtLeast(4f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        CalmLtrText(
+            text = if (showDash) "--" else score.toString(),
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
+            color = p.text,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun HomeDevicesCard(
+    modifier: Modifier = Modifier,
+    onlineCount: Int,
+    newCount: Int,
+    devices: List<ClientDevice>,
+    onClick: () -> Unit
+) {
+    val p = calm()
+    CalmCard(
+        modifier = modifier,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.blue.soft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Lucide.MonitorSmartphone,
+                    contentDescription = null,
+                    tint = p.blue.text,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = stringResource(R.string.calm_home_devices_title),
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                modifier = Modifier.weight(1f)
+            )
+            if (newCount > 0) {
+                Text(
+                    text = stringResource(R.string.calm_home_devices_new_badge, newCount),
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.orange.text,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.orange.soft)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CalmLtrText(
+                text = onlineCount.toString(),
+                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black),
+                color = p.text
+            )
+            Text(
+                text = stringResource(R.string.calm_home_devices_online_now),
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                color = p.muted,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        val stackIcons: List<ImageVector> = listOf(
+            Lucide.Smartphone, Lucide.Tv, Lucide.Gamepad2, Lucide.Wifi
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            stackIcons.forEachIndexed { idx, icon ->
+                val tones = listOf(p.blue, p.purple, p.orange, p.sand)
+                Box(
+                    modifier = Modifier
+                        .padding(start = if (idx == 0) 0.dp else 2.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(tones[idx].soft)
+                        .border(1.5.dp, p.card, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tones[idx].text,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+            val extra = (onlineCount - stackIcons.size).coerceAtLeast(0)
+            if (extra > 0) {
+                Text(
+                    text = stringResource(R.string.calm_home_devices_more, extra),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.muted,
+                    modifier = Modifier
+                        .padding(start = 3.dp)
+                        .clip(CircleShape)
+                        .background(p.cardSoft)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSpeedBar(
+    bandwidth: BandwidthSnapshot,
+    isSpeedTesting: Boolean,
+    onRunSpeedTest: () -> Unit
+) {
+    val p = calm()
+    val dlAnim by animateFloatAsState(
+        targetValue = bandwidth.downloadMbps.toFloat(),
+        animationSpec = tween(700, easing = FastOutSlowInEasing),
+        label = "homeDlAnim"
+    )
+    val ulAnim by animateFloatAsState(
+        targetValue = bandwidth.uploadMbps.toFloat(),
+        animationSpec = tween(700, easing = FastOutSlowInEasing),
+        label = "homeUlAnim"
+    )
+    val pingAnim by animateFloatAsState(
+        targetValue = bandwidth.pingMs.toFloat(),
+        animationSpec = tween(500, easing = FastOutSlowInEasing),
+        label = "homePingAnim"
+    )
+    val pulse by rememberInfiniteTransition(label = "speedTestPulse").animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "speedTestPulseAlpha"
+    )
+    val dlText = if (bandwidth.downloadMbps > 0.0) String.format(Locale.US, "%.0f", dlAnim) else "--"
+    val ulText = if (bandwidth.uploadMbps > 0.0) String.format(Locale.US, "%.0f", ulAnim) else "--"
+    val pgText = if (bandwidth.pingMs > 0) pingAnim.roundToInt().toString() else "--"
+
+    CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SpeedMetric(
+                icon = Lucide.Download,
+                tone = p.green,
+                value = dlText,
+                unit = "Mbps",
+                label = stringResource(R.string.home_metric_download),
+                modifier = Modifier.weight(1f)
+            )
+            SpeedMetric(
+                icon = Lucide.Upload,
+                tone = p.blue,
+                value = ulText,
+                unit = "Mbps",
+                label = stringResource(R.string.home_metric_upload),
+                modifier = Modifier.weight(1f)
+            )
+            SpeedMetric(
+                icon = Lucide.Activity,
+                tone = p.purple,
+                value = pgText,
+                unit = "ms",
+                label = stringResource(R.string.home_metric_ping),
+                modifier = Modifier.weight(1f)
+            )
+            val interaction = remember { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 62.dp, minHeight = 48.dp)
+                    .calmPressScale(interaction, enabled = !isSpeedTesting, targetScale = 0.94f)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(p.sageDeep)
+                    .clickable(
+                        enabled = !isSpeedTesting,
+                        interactionSource = interaction,
+                        indication = androidx.compose.material3.ripple(color = Color.White),
+                        onClick = onRunSpeedTest
+                    )
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (isSpeedTesting) Lucide.Activity else Lucide.Gauge,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = if (isSpeedTesting) pulse else 1f),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(
+                        if (isSpeedTesting) R.string.calm_home_testing else R.string.calm_home_speed_test
+                    ),
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedMetric(
+    icon: ImageVector,
+    tone: CalmTone,
+    value: String,
+    unit: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val p = calm()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(tone.soft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tone.text,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            CalmLtrText(
+                text = value,
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
+                color = p.text
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = unit,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.muted,
+                modifier = Modifier.padding(bottom = 2.dp)
+            )
+        }
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            color = p.muted
+        )
+    }
+}
+
+@Composable
+private fun HomeQuickActionsCard(
+    activeMoodName: String,
+    onPause: () -> Unit,
+    onGuest: () -> Unit,
+    onMoods: () -> Unit,
+    onReboot: () -> Unit
+) {
+    val p = calm()
+    CalmCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            QuickActionTile(
+                icon = Lucide.Ban,
+                tone = p.danger,
+                label = stringResource(R.string.calm_home_pause),
+                onClick = onPause,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionTile(
+                icon = Lucide.Wifi,
+                tone = p.blue,
+                label = stringResource(R.string.calm_home_guest),
+                onClick = onGuest,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionTile(
+                icon = moodSpecFor(SmartModeType.NORMAL).icon,
+                tone = p.purple,
+                label = stringResource(R.string.calm_home_moods),
+                sublabel = activeMoodName,
+                onClick = onMoods,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionTile(
+                icon = Lucide.Power,
+                tone = p.sand,
+                label = stringResource(R.string.calm_home_reboot),
+                onClick = onReboot,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: ImageVector,
+    tone: CalmTone,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    sublabel: String? = null
+) {
+    val p = calm()
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 78.dp)
+            .calmPressScale(interaction, targetScale = 0.94f)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        CalmIconBox(
+            icon = icon,
+            tone = tone,
+            size = 42.dp,
+            corner = 14.dp,
+            iconSize = 20.dp
+        )
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            lineHeight = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            textAlign = TextAlign.Center
+        )
+        if (!sublabel.isNullOrBlank()) {
+            Text(
+                text = sublabel,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                color = p.muted,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
 /**
- * 3D matte-white router illustration layered with animated breathing & expanding neon rings,
- * status-matched pulsing front LED indicator, and live Wi-Fi signal arcs centered between antennas.
+ * 3D matte-white router illustration layered with breathing rings, status-matched LED
+ * and live Wi-Fi signal arcs. Offline turns the ring, LED and arcs soft red.
  */
 @Composable
 private fun HeroRouter3DVisual(
@@ -1249,7 +1467,6 @@ private fun HeroRouter3DVisual(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "routerLiveAura")
-    // Smooth breathing scale for the primary glowing base ring & LED
     val breathe by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -1259,7 +1476,6 @@ private fun HeroRouter3DVisual(
         ),
         label = "routerRingBreathe"
     )
-    // Continuous staggered expanding/shrinking ripple waves under the router
     val ripplePhase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -1269,61 +1485,52 @@ private fun HeroRouter3DVisual(
         ),
         label = "routerRingRipple"
     )
-    val rebootScanPhase = if (signalState == RouterSignalVisualState.REBOOTING) {
-        (ripplePhase * 3f)
-    } else {
-        3f
-    }
+    val rebootScanPhase = if (signalState == RouterSignalVisualState.REBOOTING) ripplePhase * 3f else 3f
 
     Box(
         modifier = modifier
-            .width(120.dp)
-            .height(112.dp),
+            .width(128.dp)
+            .height(160.dp),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Back layer: Ambient signal bloom + animated breathing & expanding elliptical neon rings
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width * 0.50f
-            val baseCy = size.height * 0.87f
-            val baseRingW = size.width * 0.78f
-            val baseRingH = size.height * 0.19f
+            val baseCy = size.height * 0.78f
+            val baseRingW = size.width * 0.74f
+            val baseRingH = size.height * 0.15f
+            val isOffline = signalState == RouterSignalVisualState.OFFLINE
 
-            // Upper ambient glow behind Wi-Fi arcs (gently breathes with base ring)
-            val glowAlpha = (if (signalState == RouterSignalVisualState.OFFLINE) 0.22f else 0.34f) + breathe * 0.08f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        signalColor.copy(alpha = glowAlpha),
+                        signalColor.copy(alpha = (if (isOffline) 0.24f else 0.36f) + breathe * 0.08f),
                         signalColor.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(cx, size.height * 0.28f),
-                    radius = size.width * 0.44f
+                    center = Offset(cx, size.height * 0.34f),
+                    radius = size.width * 0.50f
                 ),
-                radius = size.width * 0.44f,
-                center = Offset(cx, size.height * 0.28f)
+                radius = size.width * 0.50f,
+                center = Offset(cx, size.height * 0.34f)
             )
 
-            // Two staggered expanding pulse rings under the router for lively visual depth
             val rippleOffsets = listOf(ripplePhase, (ripplePhase + 0.5f) % 1f)
             rippleOffsets.forEach { phase ->
-                val scale = 0.78f + phase * 0.46f // expands smoothly from 78% -> 124%
+                val scale = 0.78f + phase * 0.46f
                 val fadeIn = (phase / 0.18f).coerceIn(0f, 1f)
                 val fadeOut = (1f - phase).coerceIn(0f, 1f)
-                val alpha = fadeIn * fadeOut * fadeOut * 0.78f
+                val alpha = fadeIn * fadeOut * fadeOut * 0.74f
                 if (alpha > 0.01f) {
                     val rw = baseRingW * scale
                     val rh = baseRingH * scale
                     val tl = Offset(cx - rw / 2f, baseCy - rh / 2f)
                     val sz = Size(rw, rh)
-                    // Soft glow halo
                     drawOval(
                         color = signalColor.copy(alpha = alpha * 0.40f),
                         topLeft = tl,
                         size = sz,
                         style = Stroke(width = 4.5.dp.toPx())
                     )
-                    // Crisp expanding ring
                     drawOval(
                         color = lerp(signalColor, Color.White, 0.25f).copy(alpha = alpha),
                         topLeft = tl,
@@ -1333,97 +1540,91 @@ private fun HeroRouter3DVisual(
                 }
             }
 
-            // Primary breathing core neon ring right under router base (grows & shrinks smoothly)
             val coreScale = 0.94f + breathe * 0.10f
             val coreW = baseRingW * coreScale
             val coreH = baseRingH * coreScale
             val coreTopLeft = Offset(cx - coreW / 2f, baseCy - coreH / 2f)
             val coreSize = Size(coreW, coreH)
-
-            // Soft pad fill
             drawOval(
-                color = signalColor.copy(alpha = 0.14f + breathe * 0.08f),
+                color = signalColor.copy(alpha = 0.16f + breathe * 0.08f),
                 topLeft = coreTopLeft,
                 size = coreSize
             )
-            // Outer bloom stroke
             drawOval(
-                color = signalColor.copy(alpha = 0.22f + breathe * 0.14f),
+                color = signalColor.copy(alpha = 0.24f + breathe * 0.14f),
                 topLeft = Offset(coreTopLeft.x - 1.5.dp.toPx(), coreTopLeft.y - 0.8.dp.toPx()),
                 size = Size(coreSize.width + 3.dp.toPx(), coreSize.height + 1.6.dp.toPx()),
                 style = Stroke(width = 5.5.dp.toPx())
             )
-            // Primary neon ring
             drawOval(
-                color = signalColor.copy(alpha = 0.78f + breathe * 0.20f),
+                color = signalColor.copy(alpha = 0.82f + breathe * 0.16f),
                 topLeft = coreTopLeft,
                 size = coreSize,
                 style = Stroke(width = 2.dp.toPx())
             )
-            // Crisp specular highlight line
             drawOval(
-                color = Color.White.copy(alpha = 0.38f + breathe * 0.22f),
+                color = Color.White.copy(alpha = 0.38f + breathe * 0.20f),
                 topLeft = coreTopLeft,
                 size = coreSize,
                 style = Stroke(width = 0.8.dp.toPx())
             )
         }
 
-        // Middle layer: Transparent 3D matte-white dual-antenna router asset
         Image(
             painter = painterResource(id = R.drawable.img_hero_router_3d),
             contentDescription = stringResource(R.string.home_router_visual_cd),
             contentScale = ContentScale.Fit,
+            colorFilter = if (signalState == RouterSignalVisualState.OFFLINE) {
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.45f) })
+            } else null,
             modifier = Modifier
-                .padding(top = 7.dp)
-                .width(102.dp)
-                .height(86.dp)
+                .padding(top = 20.dp)
+                .width(110.dp)
+                .height(92.dp)
         )
 
-        // Front layer: Live pulsing front LED slit + Wi-Fi signal waves centered between antennas
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width * 0.50f
-            val imgTopPx = 7.dp.toPx()
-            val imgHeightPx = 86.dp.toPx()
+            val imgTopPx = 20.dp.toPx()
+            val imgHeightPx = 92.dp.toPx()
+            val isOffline = signalState == RouterSignalVisualState.OFFLINE
+            val isRebooting = signalState == RouterSignalVisualState.REBOOTING
 
-            // 1. Sleek pulsing front LED indicator aligned over the router's recessed LED slit
+            // Front LED — red when offline
             val ledCy = imgTopPx + imgHeightPx * 0.898f
-            val ledW = 7.dp.toPx()
-            val ledH = 1.9.dp.toPx()
+            val ledW = 7.5.dp.toPx()
+            val ledH = 2.1.dp.toPx()
             drawOval(
-                color = signalColor.copy(alpha = 0.30f + breathe * 0.24f),
-                topLeft = Offset(cx - ledW * 0.80f, ledCy - ledH * 1.25f),
-                size = Size(ledW * 1.60f, ledH * 2.50f)
+                color = signalColor.copy(alpha = 0.34f + breathe * 0.26f),
+                topLeft = Offset(cx - ledW * 0.85f, ledCy - ledH * 1.3f),
+                size = Size(ledW * 1.70f, ledH * 2.6f)
             )
             drawRoundRect(
-                color = lerp(signalColor, Color.White, 0.35f + breathe * 0.15f),
+                color = lerp(signalColor, Color.White, 0.28f + breathe * 0.15f),
                 topLeft = Offset(cx - ledW / 2f, ledCy - ledH / 2f),
                 size = Size(ledW, ledH),
                 cornerRadius = CornerRadius(ledH / 2f, ledH / 2f)
             )
 
-            // 2. Live Wi-Fi signal icon centered cleanly between both white antennas
+            // Wi-Fi arcs — dim red when offline
             val dotCenter = Offset(cx, imgTopPx + imgHeightPx * 0.42f)
-            val isOffline = signalState == RouterSignalVisualState.OFFLINE
-            val isRebooting = signalState == RouterSignalVisualState.REBOOTING
-            val coreArcColor = lerp(signalColor, Color.White, 0.28f)
-
+            val arcBase = if (isOffline) Color(0xFFFFC7BA) else signalColor
+            val arcCore = if (isOffline) Color(0xFFFFC7BA) else lerp(signalColor, Color.White, 0.28f)
             val dotAlpha = if (isRebooting) 0.95f else (0.88f + breathe * 0.12f)
             drawCircle(
-                color = signalColor.copy(alpha = 0.36f * dotAlpha),
+                color = arcBase.copy(alpha = 0.36f * dotAlpha),
                 radius = 5.dp.toPx(),
                 center = dotCenter
             )
             drawCircle(
-                color = coreArcColor.copy(alpha = dotAlpha),
+                color = arcCore.copy(alpha = dotAlpha),
                 radius = 2.5.dp.toPx(),
                 center = dotCenter
             )
-
             val arcRadii = listOf(8.2.dp.toPx(), 14.dp.toPx(), 19.8.dp.toPx())
             arcRadii.forEachIndexed { idx, r ->
                 val arcAlpha = when {
-                    isOffline -> if (idx == 0) 0.85f else 0.34f
+                    isOffline -> if (idx == 0) 0.42f else 0.26f
                     isRebooting -> {
                         val dist = kotlin.math.abs(rebootScanPhase - (idx + 0.5f))
                         (1f - (dist * 0.55f)).coerceIn(0.24f, 1f)
@@ -1432,10 +1633,8 @@ private fun HeroRouter3DVisual(
                 }
                 val arcTopLeft = Offset(dotCenter.x - r, dotCenter.y - r)
                 val arcSize = Size(r * 2f, r * 2f)
-
-                // Soft glow under-stroke
                 drawArc(
-                    color = signalColor.copy(alpha = 0.30f * arcAlpha),
+                    color = arcBase.copy(alpha = 0.30f * arcAlpha),
                     startAngle = 228f,
                     sweepAngle = 84f,
                     useCenter = false,
@@ -1443,9 +1642,8 @@ private fun HeroRouter3DVisual(
                     size = arcSize,
                     style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
                 )
-                // Crisp luminous signal arc
                 drawArc(
-                    color = coreArcColor.copy(alpha = arcAlpha),
+                    color = arcCore.copy(alpha = arcAlpha),
                     startAngle = 228f,
                     sweepAngle = 84f,
                     useCenter = false,
@@ -1454,1394 +1652,9 @@ private fun HeroRouter3DVisual(
                     style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
-
-            // Sleek diagonal disconnect slash when OFFLINE
-            if (isOffline) {
-                val slashStart = Offset(dotCenter.x - 11.dp.toPx(), dotCenter.y - 19.dp.toPx())
-                val slashEnd = Offset(dotCenter.x + 11.dp.toPx(), dotCenter.y + 2.dp.toPx())
-                drawLine(
-                    color = Color.Black.copy(alpha = 0.36f),
-                    start = slashStart,
-                    end = slashEnd,
-                    strokeWidth = 3.4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.90f),
-                    start = slashStart,
-                    end = slashEnd,
-                    strokeWidth = 1.8.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
         }
     }
 }
 
-/**
- * Reusable tinted frosted-glass bento card for the modular Home hero deck.
- * Automatically adapts between deep translucent tinted glass (Dark Mode) and soft frosted
- * accent-tinted cards (Light Mode) across all 8 accent presets and custom wheel colors.
- */
-@Composable
-private fun HeroBentoGlassCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(13.dp),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val shape = RoundedCornerShape(24.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val bgBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                lerp(p.card, p.heroStart, 0.42f),
-                lerp(p.card, p.heroEnd, 0.48f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                lerp(Color.White, p.sageSoft, 0.22f),
-                lerp(p.cardSoft, p.sageSoft, 0.40f)
-            )
-        )
-    }
-    val borderBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.85f),
-                p.sageBorder
-            )
-        )
-    }
-
-    Column(
-        modifier = modifier
-            .then(if (onClick != null) Modifier.calmPressScale(interactionSource, targetScale = 0.98f) else Modifier)
-            .shadow(
-                elevation = if (isDark) 6.dp else 2.dp,
-                shape = shape,
-                ambientColor = p.heroEnd.copy(alpha = if (isDark) 0.35f else 0.12f),
-                spotColor = Color.Black.copy(alpha = if (isDark) 0.38f else 0.08f)
-            )
-            .clip(shape)
-            .background(bgBrush)
-            .border(1.dp, borderBrush, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(
-                            color = if (isDark) Color.White else p.sageDeep
-                        ),
-                        onClick = onClick
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .padding(contentPadding),
-        content = content
-    )
-}
-
-/**
- * Modular Bento Hero Card Row 2: Network Status headline (61%) + Health Score Ring (39%).
- * Keeps the health label cleanly beneath the ring so neither English nor Arabic text truncates.
- */
-@Composable
-private fun HeroStatusAndHealthRow(
-    signalState: RouterSignalVisualState,
-    title: String,
-    subtitle: String,
-    hasAudit: Boolean,
-    healthScore: Int,
-    isRtl: Boolean,
-    onOpenStatus: () -> Unit,
-    onOpenHealth: () -> Unit
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val primaryText = if (isDark) Color.White else p.text
-    val secondaryText = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
-    val chevronTint = if (isDark) Color.White.copy(alpha = 0.72f) else p.muted
-
-    val animatedSignal by animateColorAsState(
-        targetValue = routerSignalColor(signalState),
-        animationSpec = CalmMotion.colorTween,
-        label = "statusCardSignalColor"
-    )
-    val statusBadgeIcon = if (signalState == RouterSignalVisualState.OFFLINE) Lucide.WifiOff else Lucide.Wifi
-    val statusIconTint = if (isDark) {
-        lerp(animatedSignal, Color.White, 0.35f)
-    } else {
-        when (signalState) {
-            RouterSignalVisualState.OFFLINE -> p.danger.text
-            RouterSignalVisualState.ATTENTION -> p.orange.text
-            RouterSignalVisualState.CONNECTED_REMOTE,
-            RouterSignalVisualState.REBOOTING -> p.blue.text
-            RouterSignalVisualState.CONNECTED_LOCAL -> p.sageText
-        }
-    }
-    val statusIconBg = if (isDark) {
-        animatedSignal.copy(alpha = 0.20f)
-    } else {
-        when (signalState) {
-            RouterSignalVisualState.OFFLINE -> p.danger.soft
-            RouterSignalVisualState.ATTENTION -> p.orange.soft
-            RouterSignalVisualState.CONNECTED_REMOTE,
-            RouterSignalVisualState.REBOOTING -> p.blue.soft
-            RouterSignalVisualState.CONNECTED_LOCAL -> p.sageSoft
-        }
-    }
-
-    val ringTint = if (isDark) {
-        when {
-            !hasAudit -> Color.White.copy(alpha = 0.80f)
-            healthScore >= 80 -> p.heroRingSafe
-            healthScore >= 55 -> p.heroRingWarn
-            else -> p.heroRingDanger
-        }
-    } else {
-        when {
-            !hasAudit -> p.muted
-            healthScore >= 80 -> p.sageDeep
-            healthScore >= 55 -> p.orange.text
-            else -> p.danger.text
-        }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Start Card (65%): Live network status headline & action cue — generous width so nothing truncates
-        HeroBentoGlassCard(
-            modifier = Modifier
-                .weight(0.65f)
-                .fillMaxHeight(),
-            onClick = onOpenStatus,
-            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(statusIconBg)
-                        .border(
-                            1.dp,
-                            if (isDark) animatedSignal.copy(alpha = 0.36f) else statusIconTint.copy(alpha = 0.24f),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = statusBadgeIcon,
-                        contentDescription = null,
-                        tint = statusIconTint,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = primaryText,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        color = secondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                    contentDescription = null,
-                    tint = chevronTint,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-
-        // End Card (35%): Compact animated Health Score Ring + label beneath
-        HeroBentoGlassCard(
-            modifier = Modifier
-                .weight(0.35f)
-                .fillMaxHeight(),
-            onClick = onOpenHealth,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CalmScoreRing(
-                    score = healthScore,
-                    displayText = if (hasAudit) null else "--",
-                    label = "",
-                    size = 56.dp,
-                    ringColor = ringTint,
-                    ringEndColor = if (isDark) Color.White.copy(alpha = 0.72f) else ringTint.copy(alpha = 0.72f),
-                    trackColor = if (isDark) Color.White.copy(alpha = 0.20f) else p.border,
-                    innerFillColor = if (isDark) Color.White.copy(alpha = 0.10f) else p.cardSoft,
-                    numberColor = primaryText,
-                    labelColor = secondaryText,
-                    strokeWidth = 5.dp,
-                    numberSize = 17,
-                    showDenominator = hasAudit
-                )
-                Spacer(modifier = Modifier.height(5.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (hasAudit) {
-                            stringResource(R.string.home_network_health)
-                        } else {
-                            stringResource(R.string.home_tap_to_scan)
-                        },
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryText.copy(alpha = 0.92f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(
-                        imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                        contentDescription = null,
-                        tint = chevronTint,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Modular Bento Hero Card Row 3: Unified horizontal glass speed bar (Download | Upload | Ping).
- */
-@Composable
-private fun HeroSpeedMetricsBar(
-    downloadValue: String,
-    uploadValue: String,
-    pingValue: String
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.15f) else p.border
-
-    HeroBentoGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HeroBentoMetricItem(
-                icon = Lucide.Download,
-                label = stringResource(R.string.home_metric_download),
-                value = downloadValue,
-                unit = stringResource(R.string.unit_mbps),
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(44.dp)
-                    .background(dividerColor)
-            )
-            HeroBentoMetricItem(
-                icon = Lucide.Upload,
-                label = stringResource(R.string.home_metric_upload),
-                value = uploadValue,
-                unit = stringResource(R.string.unit_mbps),
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(44.dp)
-                    .background(dividerColor)
-            )
-            HeroBentoMetricItem(
-                icon = Lucide.Activity,
-                label = stringResource(R.string.home_metric_ping),
-                value = pingValue,
-                unit = stringResource(R.string.unit_ms),
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun HeroBentoMetricItem(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    unit: String,
-    modifier: Modifier = Modifier
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val primaryText = if (isDark) Color.White else p.text
-    val secondaryText = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
-    val badgeBg = if (isDark) Color.White.copy(alpha = 0.14f) else p.sageSoft
-    val badgeBorder = if (isDark) Color.White.copy(alpha = 0.22f) else p.sageBorder
-    val iconTint = if (isDark) Color.White else p.sageText
-
-    Column(
-        modifier = modifier.padding(horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(badgeBg)
-                .border(1.dp, badgeBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = primaryText,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(1.dp))
-        CalmLtrText(
-            text = "$value $unit",
-            style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-            color = secondaryText,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-/**
- * Modular Bento Hero Card Row 4: Split interactive bar with Connected Devices + Run Speed Test CTA.
- */
-@Composable
-private fun HeroDevicesAndSpeedTestBar(
-    onlineCount: Int,
-    newCount: Int,
-    isSpeedTesting: Boolean,
-    isRtl: Boolean,
-    onOpenDevices: () -> Unit,
-    onRunSpeedTest: () -> Unit
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val primaryText = if (isDark) Color.White else p.text
-    val secondaryText = if (isDark) Color.White.copy(alpha = 0.80f) else p.muted
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.16f) else p.border
-    val badgeBg = if (isDark) Color.White.copy(alpha = 0.14f) else p.sageSoft
-    val badgeBorder = if (isDark) Color.White.copy(alpha = 0.22f) else p.sageBorder
-    val iconTint = if (isDark) Color.White else p.sageText
-    val chevronTint = if (isDark) Color.White.copy(alpha = 0.78f) else p.muted
-
-    val devicesInteraction = remember { MutableInteractionSource() }
-    val speedInteraction = remember { MutableInteractionSource() }
-
-    HeroBentoGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Start half: Connected devices summary
-            Row(
-                modifier = Modifier
-                    .weight(1.08f)
-                    .fillMaxHeight()
-                    .defaultMinSize(minHeight = 60.dp)
-                    .calmPressScale(devicesInteraction, targetScale = 0.97f)
-                    .clickable(
-                        interactionSource = devicesInteraction,
-                        indication = androidx.compose.material3.ripple(
-                            color = if (isDark) Color.White else p.sageDeep
-                        ),
-                        onClick = onOpenDevices
-                    )
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val warnColor = if (isDark) p.heroRingWarn else p.orange.text
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (newCount > 0) warnColor.copy(alpha = 0.20f) else badgeBg)
-                        .border(
-                            1.dp,
-                            if (newCount > 0) warnColor.copy(alpha = 0.55f) else badgeBorder,
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Lucide.MonitorSmartphone,
-                        contentDescription = null,
-                        tint = if (newCount > 0) warnColor else iconTint,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(7.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.home_devices_connected, onlineCount),
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = primaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (newCount > 0) {
-                            CalmPulseDot(color = warnColor, size = 5.5.dp, active = true)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.home_devices_new_short, newCount),
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = warnColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF34D399))
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.home_devices_all_reviewed),
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = secondaryText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Center hairline divider
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(36.dp)
-                    .background(dividerColor)
-            )
-
-            // End half: Run Speed Test CTA
-            Row(
-                modifier = Modifier
-                    .weight(0.92f)
-                    .fillMaxHeight()
-                    .defaultMinSize(minHeight = 60.dp)
-                    .calmPressScale(speedInteraction, enabled = !isSpeedTesting, targetScale = 0.96f)
-                    .clickable(
-                        enabled = !isSpeedTesting,
-                        interactionSource = speedInteraction,
-                        indication = androidx.compose.material3.ripple(
-                            color = if (isDark) Color.White else p.sageDeep
-                        ),
-                        onClick = onRunSpeedTest
-                    )
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(badgeBg)
-                        .border(1.dp, badgeBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSpeedTesting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            strokeWidth = 2.dp,
-                            color = iconTint
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Lucide.Gauge,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isSpeedTesting) {
-                        stringResource(R.string.testing_speed)
-                    } else {
-                        stringResource(R.string.run_speed_test)
-                    },
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = primaryText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (!isSpeedTesting) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = if (isRtl) Lucide.ChevronLeft else Lucide.ChevronRight,
-                        contentDescription = null,
-                        tint = chevronTint,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = isSpeedTesting) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = if (isDark) p.heroRingSafe else p.sageDeep,
-                trackColor = if (isDark) Color.White.copy(alpha = 0.16f) else p.sageSoft
-            )
-        }
-    }
-}
-
-/**
- * Tactile inline-expandable Moods control card right on the Home Page.
- * Tap header to unfold 5 mood pills in place with spring motion & haptic feedback.
- */
-@Composable
-private fun HomeInlineMoodsCard(
-    smartMode: SmartModeState,
-    devices: List<ClientDevice>,
-    expanded: Boolean,
-    isArabic: Boolean,
-    onToggleExpand: () -> Unit,
-    onSelectMode: (SmartModeType) -> Unit,
-    onPickConsole: () -> Unit,
-    onOpenMoodDetails: () -> Unit
-) {
-    val p = calm()
-    val activeSpec = moodSpecFor(smartMode.activeMode)
-    val activeTone = p.toneFor(activeSpec.colorKind)
-    val isActive = smartMode.activeMode != SmartModeType.NORMAL
-    val activePing = moodPingMs(smartMode)
-    val consoleName = consoleNameFor(smartMode, devices)
-    val noteText = if (isArabic) smartMode.statusNoteAr else smartMode.statusNoteEn
-    val remainingMinutes = smartMode.expiresAtMillis?.let { exp ->
-        val diff = exp - System.currentTimeMillis()
-        if (diff > 0L) ((diff + 59_999L) / 60_000L).toInt() else 0
-    }
-
-    val shape = RoundedCornerShape(24.dp)
-    val borderColor by animateColorAsState(
-        targetValue = if (isActive || expanded) activeTone.border else p.border,
-        animationSpec = CalmMotion.colorTween,
-        label = "homeMoodCardBorder"
-    )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = CalmMotion.snappySpring,
-        label = "homeMoodChevron"
-    )
-    val headerInteraction = remember { MutableInteractionSource() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f))
-            .clip(shape)
-            .background(
-                if (isActive) Brush.verticalGradient(listOf(p.card, activeTone.soft.copy(alpha = 0.65f)))
-                else Brush.verticalGradient(listOf(p.card, p.card))
-            )
-            .border(if (isActive || expanded) 1.25.dp else 1.dp, borderColor, shape)
-    ) {
-        // Tactile header row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .calmPressScale(headerInteraction, targetScale = 0.98f)
-                .defaultMinSize(minHeight = 68.dp)
-                .clickable(
-                    interactionSource = headerInteraction,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onToggleExpand
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AnimatedContent(
-                targetState = activeSpec,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.85f)) togetherWith
-                        (fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.85f))
-                },
-                label = "homeMoodIconAnim"
-            ) { spec ->
-                CalmIconBox(
-                    icon = spec.icon,
-                    tone = p.toneFor(spec.colorKind),
-                    size = 44.dp,
-                    corner = 14.dp,
-                    iconSize = 21.dp
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.home_action_moods),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                AnimatedContent(
-                    targetState = Triple(activeSpec.nameRes, remainingMinutes, consoleName),
-                    transitionSpec = {
-                        (fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
-                            (fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it / 3 })
-                    },
-                    label = "homeMoodSubAnim"
-                ) { (nameRes, remMins, console) ->
-                    val nameText = stringResource(nameRes)
-                    val subtitle = buildString {
-                        append(nameText)
-                        if (smartMode.activeMode == SmartModeType.GAME && !console.isNullOrBlank()) {
-                            append(" • ")
-                            append(console)
-                        } else if (isActive && remMins != null && remMins > 0) {
-                            append(" • ")
-                            append("${remMins}m")
-                        } else if (!isActive) {
-                            append(" • ")
-                            append(stringResource(R.string.home_mood_tap_to_switch))
-                        }
-                    }
-                    Text(
-                        text = subtitle,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isActive) activeTone.text else p.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            if (smartMode.isBusy && !smartMode.isCheckingQosSupport) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = activeTone.text
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            } else if (activePing != null) {
-                CalmPill(
-                    text = stringResource(R.string.mood_ping_pill, activePing),
-                    tone = activeTone,
-                    ltrText = true
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (expanded) activeTone.soft else p.cardSoft)
-                    .border(1.dp, if (expanded) activeTone.border else p.border, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Lucide.ChevronDown,
-                    contentDescription = null,
-                    tint = if (expanded) activeTone.text else p.muted,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .graphicsLayer { rotationZ = chevronRotation }
-                )
-            }
-        }
-
-        // Inline expandable tactile mood selector
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HorizontalDivider(color = p.border)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.home_mood_inline_hint),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isActive) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(p.orange.soft)
-                                    .border(1.dp, p.orange.border, CircleShape)
-                                    .clickable(enabled = !smartMode.isBusy) { onSelectMode(SmartModeType.NORMAL) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.moods_turn_off),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.orange.text
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(p.cardSoft)
-                                .border(1.dp, p.border, CircleShape)
-                                .clickable(onClick = onOpenMoodDetails)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.home_mood_diagnostics),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.muted
-                            )
-                        }
-                    }
-                }
-
-                // Tactile 2-column grid of all 5 moods
-                val rows = remember { moodSpecs.chunked(2) }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rows.forEach { rowSpecs ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowSpecs.forEach { spec ->
-                                val selected = smartMode.activeMode == spec.type && !smartMode.activationError
-                                InlineMoodPill(
-                                    spec = spec,
-                                    tone = p.toneFor(spec.colorKind),
-                                    selected = selected,
-                                    enabled = !smartMode.isBusy,
-                                    onClick = { onSelectMode(spec.type) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                            }
-                            if (rowSpecs.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                // Inline Game Mode console attention banner (no need to open MoodsScreen!)
-                AnimatedVisibility(visible = smartMode.activationError && noteText.isNotBlank()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(p.orange.soft)
-                            .border(1.dp, p.orange.border, RoundedCornerShape(16.dp))
-                            .padding(11.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = noteText,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = p.orange.text
-                        )
-                        if (smartMode.targetDeviceName.isNullOrBlank() && devices.isNotEmpty()) {
-                            CalmSoftButton(
-                                text = stringResource(R.string.mood_select_console),
-                                tone = p.orange,
-                                icon = Lucide.Gamepad2,
-                                onClick = onPickConsole,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineMoodPill(
-    spec: MoodSpec,
-    tone: CalmTone,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val p = calm()
-    val shape = RoundedCornerShape(16.dp)
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) tone.soft else p.cardSoft,
-        animationSpec = CalmMotion.colorTween,
-        label = "inlineMoodBg_${spec.type}"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) tone.text.copy(alpha = 0.72f) else p.border,
-        animationSpec = CalmMotion.colorTween,
-        label = "inlineMoodBorder_${spec.type}"
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        animationSpec = CalmMotion.snappySpring,
-        label = "inlineMoodScale_${spec.type}"
-    )
-    val interactionSource = remember { MutableInteractionSource() }
-
-    Row(
-        modifier = modifier
-            .calmPressScale(interactionSource, enabled = enabled, targetScale = 0.94f)
-            .defaultMinSize(minHeight = 52.dp)
-            .clip(shape)
-            .background(bgColor)
-            .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                }
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (selected) tone.text else tone.soft),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = spec.icon,
-                contentDescription = null,
-                tint = if (selected) Color.White else tone.text,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = stringResource(spec.nameRes),
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-            color = if (selected) tone.text else p.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        AnimatedVisibility(
-            visible = selected,
-            enter = scaleIn(CalmMotion.snappySpring) + fadeIn(),
-            exit = scaleOut() + fadeOut()
-        ) {
-            Icon(
-                imageVector = Lucide.Check,
-                contentDescription = null,
-                tint = tone.text,
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(15.dp)
-            )
-        }
-    }
-}
-
-/**
- * Set Limit Speed card extracted softly from Moods onto the Home Page.
- * - Auto-checks router QoS capability once by default and remembers definitive results.
- * - When unsupported, clearly displays "Unsupported via router" without re-checking every launch.
- * - When supported, provides the same inline tactile Home Page experience as Moods.
- */
-@Composable
-private fun HomeSetLimitSpeedCard(
-    smartMode: SmartModeState,
-    smartModePrefs: SmartModePreferences,
-    devicesCount: Int,
-    expanded: Boolean,
-    isArabic: Boolean,
-    onToggleExpand: () -> Unit,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectCapMbps: (Int) -> Unit,
-    onSelectDurationMinutes: (Int) -> Unit,
-    onToggleAutoRollback: (Boolean) -> Unit,
-    onOpenExcludedPicker: () -> Unit,
-    onRecheckSupport: () -> Unit
-) {
-    val p = calm()
-    val probe = smartMode.qosProbe
-    val isChecking = smartMode.isCheckingQosSupport
-    val isSupported = probe?.supported == true
-    val isUnsupported = probe != null && !probe.supported
-    val isEnabled = isSupported && smartModePrefs.allowRouterQosWrites
-
-    val accentTone = when {
-        isEnabled -> p.green
-        isSupported -> p.blue
-        isUnsupported -> p.sand
-        else -> p.blue
-    }
-    val shape = RoundedCornerShape(24.dp)
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isEnabled -> p.green.border
-            expanded -> accentTone.border
-            else -> p.border
-        },
-        animationSpec = CalmMotion.colorTween,
-        label = "limitSpeedBorder"
-    )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = CalmMotion.snappySpring,
-        label = "limitSpeedChevron"
-    )
-    val headerInteraction = remember { MutableInteractionSource() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f))
-            .clip(shape)
-            .background(
-                if (isEnabled) Brush.verticalGradient(listOf(p.card, p.green.soft.copy(alpha = 0.65f)))
-                else Brush.verticalGradient(listOf(p.card, p.card))
-            )
-            .border(if (isEnabled || expanded) 1.25.dp else 1.dp, borderColor, shape)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .calmPressScale(headerInteraction, targetScale = 0.98f)
-                .defaultMinSize(minHeight = 68.dp)
-                .clickable(
-                    interactionSource = headerInteraction,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onToggleExpand
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CalmIconBox(
-                icon = Lucide.SlidersHorizontal,
-                tone = accentTone,
-                size = 44.dp,
-                corner = 14.dp,
-                iconSize = 20.dp
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.home_limit_speed_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isUnsupported) p.muted else p.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val statusText = when {
-                    isChecking -> stringResource(R.string.home_limit_speed_checking)
-                    isUnsupported -> stringResource(R.string.home_limit_speed_unsupported)
-                    isEnabled -> stringResource(R.string.home_limit_speed_active, smartModePrefs.otherDevicesCapMbps)
-                    isSupported -> stringResource(R.string.home_limit_speed_ready, smartModePrefs.otherDevicesCapMbps)
-                    else -> stringResource(R.string.home_limit_speed_tap_check)
-                }
-                Text(
-                    text = statusText,
-                    fontSize = 11.5.sp,
-                    fontWeight = if (isEnabled || isUnsupported) FontWeight.Bold else FontWeight.Medium,
-                    color = when {
-                        isEnabled -> p.green.text
-                        isUnsupported -> p.sand.text
-                        else -> p.muted
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-
-            when {
-                isChecking -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = p.blue.text
-                    )
-                }
-                isSupported -> {
-                    CalmSwitch(
-                        checked = isEnabled,
-                        onCheckedChange = onToggleEnabled
-                    )
-                }
-                isUnsupported -> {
-                    CalmPill(
-                        text = stringResource(R.string.home_limit_speed_unsupported_pill),
-                        tone = p.sand
-                    )
-                }
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(if (expanded) accentTone.soft else p.cardSoft)
-                            .border(1.dp, if (expanded) accentTone.border else p.border, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Lucide.ChevronDown,
-                            contentDescription = null,
-                            tint = if (expanded) accentTone.text else p.muted,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Inline expanded drawer for Set Limit Speed
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HorizontalDivider(color = p.border)
-
-                when {
-                    isUnsupported -> {
-                        val reason = if (isArabic) probe!!.messageAr else probe!!.messageEn
-                        Text(
-                            text = reason.ifBlank { stringResource(R.string.home_limit_speed_unsupported_desc) },
-                            fontSize = 11.5.sp,
-                            lineHeight = 17.sp,
-                            color = p.muted
-                        )
-                        CalmSoftButton(
-                            text = stringResource(R.string.home_limit_speed_recheck),
-                            tone = p.sand,
-                            icon = Lucide.RefreshCw,
-                            enabled = !isChecking && !smartMode.isBusy,
-                            onClick = onRecheckSupport,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    probe == null -> {
-                        Text(
-                            text = stringResource(R.string.home_limit_speed_desc),
-                            fontSize = 11.5.sp,
-                            lineHeight = 17.sp,
-                            color = p.muted
-                        )
-                        CalmSoftButton(
-                            text = if (isChecking) stringResource(R.string.home_limit_speed_checking)
-                            else stringResource(R.string.home_limit_speed_check_now),
-                            tone = p.blue,
-                            icon = Lucide.ShieldCheck,
-                            enabled = !isChecking && !smartMode.isBusy,
-                            onClick = onRecheckSupport,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    else -> {
-                        // Supported: full inline speed cap & safety controls
-                        Text(
-                            text = stringResource(R.string.mood_cap_label),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.muted
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(2, 5, 8, 12).forEach { mbps ->
-                                CalmChip(
-                                    text = stringResource(R.string.mood_cap_mbps, mbps),
-                                    selected = smartModePrefs.otherDevicesCapMbps == mbps,
-                                    onClick = { onSelectCapMbps(mbps) }
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = stringResource(R.string.mood_duration_label),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.muted
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                30 to "30m",
-                                60 to "1h",
-                                120 to "2h",
-                                240 to "4h",
-                                0 to stringResource(R.string.mood_no_timer)
-                            ).forEach { (mins, label) ->
-                                CalmChip(
-                                    text = label,
-                                    selected = smartModePrefs.durationMinutes == mins,
-                                    onClick = { onSelectDurationMinutes(mins) }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(p.cardSoft)
-                                .border(1.dp, p.border, RoundedCornerShape(16.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.mood_autorollback_title),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.text
-                                )
-                                Text(
-                                    text = stringResource(R.string.mood_autorollback_desc),
-                                    fontSize = 10.5.sp,
-                                    color = p.muted,
-                                    lineHeight = 14.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            CalmSwitch(
-                                checked = smartModePrefs.autoRollbackOnHighPing,
-                                onCheckedChange = onToggleAutoRollback
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (devicesCount > 0) {
-                                CalmSoftButton(
-                                    text = stringResource(R.string.mood_excluded_label, smartModePrefs.excludedMacs.size),
-                                    tone = p.sand,
-                                    icon = Lucide.ShieldCheck,
-                                    onClick = onOpenExcludedPicker,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            CalmSoftButton(
-                                text = stringResource(R.string.home_limit_speed_recheck),
-                                tone = p.blue,
-                                icon = Lucide.RefreshCw,
-                                enabled = !isChecking && !smartMode.isBusy,
-                                onClick = onRecheckSupport,
-                                modifier = if (devicesCount > 0) Modifier else Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactQuickActionTile(
-    icon: ImageVector,
-    tone: CalmTone,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    highlighted: Boolean = false
-) {
-    val p = calm()
-    val isDark = p.bg.luminance() < 0.5f
-    val shape = RoundedCornerShape(22.dp)
-    val borderColor by animateColorAsState(
-        targetValue = if (highlighted) tone.border else if (isDark) Color.White.copy(alpha = 0.16f) else p.sageBorder,
-        animationSpec = CalmMotion.colorTween,
-        label = "compactQuickActionBorder"
-    )
-    val bg = when {
-        highlighted -> Brush.verticalGradient(listOf(if (isDark) lerp(p.card, p.heroStart, 0.30f) else p.card, tone.soft))
-        isDark -> Brush.verticalGradient(
-            listOf(
-                lerp(p.card, p.heroStart, 0.34f),
-                lerp(p.card, p.heroEnd, 0.42f)
-            )
-        )
-        else -> Brush.verticalGradient(
-            listOf(
-                lerp(Color.White, p.sageSoft, 0.16f),
-                lerp(p.cardSoft, p.sageSoft, 0.30f)
-            )
-        )
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-
-    Column(
-        modifier = modifier
-            .calmPressScale(interactionSource, targetScale = 0.95f)
-            .defaultMinSize(minHeight = 96.dp)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderColor, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        CalmIconBox(
-            icon = icon,
-            tone = tone,
-            size = 38.dp,
-            corner = 13.dp,
-            iconSize = 18.dp
-        )
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = title,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = p.text,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            fontSize = 10.5.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) tone.text else p.muted,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
+/** Unicode isolate helper so mixed Latin tokens keep clean direction in Arabic. */
+private fun ltrIsolate(value: String): String = "\u2066$value\u2069"
