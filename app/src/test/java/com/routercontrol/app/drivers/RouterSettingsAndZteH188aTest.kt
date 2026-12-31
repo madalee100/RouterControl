@@ -84,7 +84,7 @@ class RouterSettingsAndZteH188aTest {
 
     @Test
     fun zteH188aLoginEntryAndHexTokenParsingWorks() {
-        val json = """{"lockingTime":0,"loginErrMsg":"","sess_token":"abc\\x2fdef\\x3d1","login_need_refresh":1}"""
+        val json = """{"lockingTime":0,"loginErrMsg":"","sess_token":"abc\x2fdef\x3d1","login_need_refresh":1}"""
         val info = WeZteDriver.parseLoginEntryJson(json)
         assertEquals("abc/def=1", info.sessToken)
         assertEquals(0, info.lockingTime)
