@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.6.4` (Build `61` • Released `2026-12-31 — ZTE H188A V6.0 Fixes & Clear Failure Reasons`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.6.5` (Build `62` • Released `2026-12-31 — Theme-Adaptive Accent Polish & Compact Home Layout`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.6.4`:**
-> - **Fixed ZTE Wi-Fi Config Read Tag (`WeZteDriver`):** Now reads `wlan_wlansssidconf_lua.lua` (three `s` letters, verified from public ZTE H288A-family captures). The old misspelled tag stays only as a legacy fallback.
-> - Fixed the previous misspelled tag, which made every ZTE write fall back to the router WebUI.
-> - Added parsing for the verified ZTE response shape: `OBJ_WLANAP_ID` (`DEV.WIFI.AP1`–`AP8`, `ESSID`, `WLANViewName` RD1/RD2), `OBJ_WLANPSK_ID` (`KeyPassphrase`) and `OBJ_WLANSTATUS_ID` (channel / auto). Old format still parses.
-> - WAN DNS read now prefers `DNSServers` from `wan_internetstatus_lua.lua?TypeUplink=2&pageType=1`; the DHCP tag stays as fallback.
+> **What's New in `v2.6.5`:**
+> - **Theme-Adaptive Hero & Status Colors (`Theme2027.kt`, `CalmRedesign.kt`, `DashboardScreen.kt`, `QuotaHubScreen.kt`, `SmartHomeScreen.kt`):**
+> - Added `heroRingSafe` and `heroStatusOnline` palette colors derived from the active accent color, so the Home hero ring/glow, status pills and smart home hub follow the selected theme color instead of a fixed mint green.
+> - Home router signal color now blends with the active accent, and the quota hub / smart home hub glows use palette colors.
+> - **Animated Active Navigation Pill (`CalmComponents.kt`):** the floating bottom bar active pill gradient and shadow now animate with theme color changes, with a darker icon tint in dark mode for contrast.
 <!-- AUTO-SYNC:END -->
 
 ---
