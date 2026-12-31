@@ -35,9 +35,10 @@
 > **Current Version:** `v2.6.3` (Build `60` • Released `2026-12-31 — Calm Home UI Redesign (Jetpack Compose)`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
 > **What's New in `v2.6.3`:**
-> - **Calm Home UI Redesign (`CalmRedesign.kt`, `DashboardScreen`, `DevicesScreen`, `NetworkScreen`, `ProtectionScreen`, `MoreScreen`):** Rebuilt all five tabs with glass 3D hero cards, animated green/red rings, unified speed bar with inline test, Moods bottom sheet, 3-segment Network switcher (Guest Wi-Fi / Access Points / Router Settings), Best DNS + channel spectrum cards, Protection checks/family/activity cards, and quota hero + quick tools.
-> - **States & RTL:** Added Home offline, Devices offline/empty/no-results, Guest Wi-Fi expired/off, and Protection failure/all-clear states in light/dark AR/EN; mirrored left-facing 3D assets in Arabic with BiDi-isolated Latin tokens and tabular numerals.
-> - **No Text Clipping:** Removed ellipsis/single-line truncation across shared Calm components and redesigned screens, added complete EN/AR string resources, and kept 48dp touch targets.
+> - **Shared Redesign Primitives (`CalmRedesign.kt`):** Added `CalmStatusPill`, `CalmTabHero` (3D matte-white hero with luminous ring/bloom, loading sweep, RTL-aware mirroring for left-facing assets, red failure/down state), `CalmHeroStage`, `CalmFailureBadge` and `CalmEmptyCard` plus `ltrIsolate` BiDi helper.
+> - **Home (`DashboardScreen`):** Rebuilt per the Calm Home mockup — glass router hero with 320 GB / 68% quota box (derived from consumed ÷ cap), offline red ring/LED/arcs, side-by-side health + devices cards, unified speed bar with inline animated test button/counters/dual arrows/ping, 4 quick actions (Pause, Guest Wi-Fi, Moods bottom sheet, Reboot), and retained update/auth/reboot banners.
+> - **Devices (`DevicesScreen`):** Hero with mirrored 3D devices asset + online/saved counts, offline red state with rescan empty card, single new-device review card, search with clear + horizontally scrollable filter chips, no-results (with query + clear search) and reset-filter empty cards, expanded device cards retaining trust/pause/edit/WoL/groups actions.
+> - **Network (`NetworkScreen`, `GuestWifiScreen`, `AccessPointsScreen`, `RouterSettingsScreen`):** Glass 3-segment switcher with count badges; Guest tab hero/credentials/QR/connected guests plus expired (red ring + reactivate CTA) and off states; Access Points hero, 3-stat strip, signal-bar AP rows with placement tags + tip card; Router Settings Best DNS card, 13-bar 2.4/5 GHz spectrum card with suggested/ideal channel picks, main Wi-Fi credentials card + editor, and admin page button. All existing callbacks and dialogs preserved.
 <!-- AUTO-SYNC:END -->
 
 ---

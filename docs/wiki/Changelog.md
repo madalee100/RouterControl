@@ -1,4 +1,4 @@
-﻿<!-- Auto-synced from CHANGELOG.md -->
+<!-- Auto-synced from CHANGELOG.md -->
 
 # Changelog
 
@@ -22,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed ellipsis/single-line clipping from shared `CalmPill`, `CalmSoftButton`, `CalmChip` and `CalmLtrText`, and from redesigned screens so Arabic/English text wraps and remains visible; wrapped Latin/IP/SSID/band tokens in BiDi isolates and added tabular numerals.
 - Kept floating glass navigation bar without black outlines (24dp radius, 16dp active highlight, 48dp touch targets, RTL-safe).
 - Restored consistent quota math (`round(consumed / cap * 100)`), device counts, and 48dp minimum touch targets across redesigned tabs.
-
 
 ## [2.6.2] - 2026-12-31 — Fix False UPnP Warning, Risky Port Check & Dual-Band (2.4 + 5 GHz) Protection
 
