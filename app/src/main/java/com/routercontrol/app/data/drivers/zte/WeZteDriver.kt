@@ -1042,13 +1042,13 @@ class WeZteDriver(
                     portRaw.contains("2.4", true) || Regex("""SSID[1-4]|ap[1-4]""", RegexOption.IGNORE_CASE).containsMatchIn(portRaw) -> "2.4 GHz"
                     else -> "Wi-Fi"
                 }
-                val vendor = OuiVendorDatabase.lookupVendor(mac)
+                val vendorMatch = OuiVendorDatabase.lookup(mac, hostname)
                 ClientDevice(
                     mac = mac,
                     ip = ip,
                     hostname = hostname,
-                    vendor = vendor,
-                    category = OuiVendorDatabase.guessCategory(vendor, hostname),
+                    vendor = vendorMatch.vendor,
+                    category = vendorMatch.defaultCategory,
                     isOnline = true,
                     band = band
                 )
