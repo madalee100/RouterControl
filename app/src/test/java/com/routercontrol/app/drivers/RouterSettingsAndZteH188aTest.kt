@@ -125,6 +125,56 @@ class RouterSettingsAndZteH188aTest {
         assertTrue(WeZteDriver.isZteWriteAccepted("<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR></ajax_response_xml_root>"))
         assertFalse(WeZteDriver.isZteWriteAccepted("<ajax_response_xml_root><IF_ERRORSTR>FAIL</IF_ERRORSTR></ajax_response_xml_root>"))
         assertFalse(WeZteDriver.isZteWriteAccepted("""{"login_entry":1}"""))
+        // Missing result status must not be treated as success
+        assertFalse(WeZteDriver.isZteWriteAccepted("<html>ok</html>"))
+
+        val reason = WeZteDriver.describeZteWriteFailure(
+            "wlan_wlansssidconf_lua.lua",
+            200,
+            "<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>"
+        )
+        assertTrue(reason.contains("wlan_wlansssidconf_lua.lua"))
+        assertTrue(reason.contains("HTTP 200"))
+        assertTrue(reason.contains("IF_ERRORSTR=SessionTimeout"))
+    }
+
+    @Test
+    fun zteH288aVerifiedWlanSsidConfShapeParsesApAndPskInstances() {
+        val ssidXml = """
+            <ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>
+            <OBJ_WLANAP_ID>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue>
+                <ParaName>ESSID</ParaName><ParaValue>We2.4</ParaValue>
+                <ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue>
+                <ParaName>BeaconType</ParaName><ParaValue>11i</ParaValue>
+              </Instance>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5</ParaValue>
+                <ParaName>ESSID</ParaName><ParaValue>We5G</ParaValue>
+                <ParaName>WLANViewName</ParaName><ParaValue>DEV.WIFI.RD2</ParaValue>
+              </Instance>
+            </OBJ_WLANAP_ID>
+            <OBJ_WLANPSK_ID>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1.PSK1</ParaValue>
+                <ParaName>KeyPassphrase</ParaName><ParaValue>Pass24_123</ParaValue></Instance>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5.PSK1</ParaValue>
+                <ParaName>KeyPassphrase</ParaName><ParaValue>Pass5G_456</ParaValue></Instance>
+            </OBJ_WLANPSK_ID>
+            <OBJ_WLANSETTING_ID>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD1</ParaValue>
+                <ParaName>Channel</ParaName><ParaValue>11</ParaValue></Instance>
+              <Instance><ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.RD2</ParaValue>
+                <ParaName>Channel</ParaName><ParaValue>44</ParaValue></Instance>
+            </OBJ_WLANSETTING_ID>
+            </ajax_response_xml_root>
+        """.trimIndent()
+        val wifi = WeZteDriver.parseZteWifiSettings("", ssidXml)
+        assertNotNull(wifi)
+        assertEquals("We2.4", wifi!!.radio24.ssid)
+        assertEquals("Pass24_123", wifi.radio24.password)
+        assertEquals(11, wifi.radio24.channel)
+        assertEquals("We5G", wifi.radio5.ssid)
+        assertEquals("Pass5G_456", wifi.radio5.password)
+        assertEquals(44, wifi.radio5.channel)
     }
 
     @Test

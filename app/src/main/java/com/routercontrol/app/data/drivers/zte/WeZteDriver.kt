@@ -290,44 +290,52 @@ class WeZteDriver(
                 )
             }
             val filterTags = listOf("wlan_macfilter_lua.lua", "fw_macfilter_lua.lua")
+            val failures = mutableListOf<String>()
+            var reloginTried = false
             for (tag in filterTags) {
                 refreshSessionToken(base, tag.removeSuffix("_lua.lua"))
                 refreshSessionToken(base, tag)
-                val formBuilder = FormBody.Builder()
-                    .add("IF_ACTION", if (block) "Apply" else "Delete")
-                    .add("MACAddress", normalizedMac)
-                    .add("MacAddr", normalizedMac)
-                    .add("_sessionTOKEN", sessionToken)
+                val fields = mutableListOf(
+                    "IF_ACTION" to if (block) "Apply" else "Delete",
+                    "MACAddress" to normalizedMac,
+                    "MacAddr" to normalizedMac
+                )
                 if (block) {
-                    formBuilder
-                        .add("_InstID", "-1")
-                        .add("Enable", "1")
-                        .add("Policy", "Discard")
-                        .add("FilterMode", "Discard")
-                        .add("Name", "RC_${normalizedMac.replace(":", "").takeLast(6)}")
+                    fields += "_InstID" to "-1"
+                    fields += "Enable" to "1"
+                    fields += "Policy" to "Discard"
+                    fields += "FilterMode" to "Discard"
+                    fields += "Name" to "RC_${normalizedMac.replace(":", "").takeLast(6)}"
                 }
-
-                val req = Request.Builder()
-                    .url("$base/?_type=menuData&_tag=$tag&_=${nextGuid()}")
-                    .header("Referer", "$base/")
-                    .header("X-Requested-With", "XMLHttpRequest")
-                    .post(formBuilder.build())
-                    .build()
-                val ok = client.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    val accepted = resp.isSuccessful && isZteWriteAccepted(body)
-                    accepted
-                }
-                if (ok) {
+                var out = postZteForm(base, tag, fields)
+                if (out.accepted) {
                     return@runCatching DriverActionResult(
                         true,
                         if (block) "Blocked $normalizedMac on ZTE" else "Reconnected $normalizedMac on ZTE"
                     )
                 }
+                val isTimeout = out.httpCode > 0 && out.body.isNotBlank() && (
+                    isZteSessionTimeout(out.body) || out.body.contains("loginWrapper", ignoreCase = true)
+                    )
+                if (!reloginTried && isTimeout && credentials.password.isNotBlank()) {
+                    reloginTried = true
+                    sessionToken = ""
+                    if (login(credentials).success) {
+                        refreshSessionToken(base, tag)
+                        out = postZteForm(base, tag, fields)
+                        if (out.accepted) {
+                            return@runCatching DriverActionResult(
+                                true,
+                                if (block) "Blocked $normalizedMac on ZTE" else "Reconnected $normalizedMac on ZTE"
+                            )
+                        }
+                    }
+                }
+                failures += "$tag: ${zteOutcomeReason(out, tag)}"
             }
             DriverActionResult(
                 success = false,
-                message = "ZTE MAC filter rejected — opening router admin WebView",
+                message = "ZTE MAC filter rejected (${failures.joinToString("; ")}) — opening router admin WebView",
                 fallbackRequired = true
             )
         }.getOrElse { DriverActionResult(false, it.message ?: "ZTE MAC filter failed", fallbackRequired = true) }
@@ -361,7 +369,9 @@ class WeZteDriver(
                 Triple("IF_ACTION=devrestart&_sessionTOKEN=${URLEncoder.encode(sessionToken, "UTF-8")}", null, "application/x-www-form-urlencoded")
             )
 
-            for ((postBody, checkHeader, contentType) in attempts) {
+            val failures = mutableListOf<String>()
+            for ((index, attempt) in attempts.withIndex()) {
+                val (postBody, checkHeader, contentType) = attempt
                 try {
                     val reqBuilder = Request.Builder()
                         .url("$base/?_type=menuData&_tag=devmgr_restartmgr_lua.lua&_=${nextGuid()}")
@@ -376,18 +386,20 @@ class WeZteDriver(
                         if (resp.isSuccessful && isZteWriteAccepted(body)) {
                             return@runCatching DriverActionResult(true, "ZTE reboot command sent")
                         }
+                        failures += "attempt ${index + 1}: ${describeZteWriteFailure("devmgr_restartmgr_lua.lua", resp.code, body)}"
                     }
                 } catch (e: IOException) {
                     if (isConnectionDrop(e)) {
                         // Router dropped the TCP socket immediately as reboot started
                         return@runCatching DriverActionResult(true, "ZTE reboot command sent")
                     }
+                    failures += "attempt ${index + 1}: network error ${e.message ?: e.javaClass.simpleName}"
                 }
             }
 
             DriverActionResult(
                 success = false,
-                message = "ZTE reboot rejected — opening router admin WebView",
+                message = "ZTE reboot rejected (${failures.joinToString("; ")}) — opening router admin WebView",
                 fallbackRequired = true
             )
         }.getOrElse {
@@ -446,6 +458,187 @@ class WeZteDriver(
 
     private fun nextGuid(): Long = System.currentTimeMillis() + guidCounter.incrementAndGet()
 
+    private data class ZtePostOutcome(
+        val httpCode: Int,
+        val body: String,
+        val accepted: Boolean,
+        val networkError: String = ""
+    )
+
+    private data class ZteApEntry(
+        val instId: String,
+        val viewName: String,
+        val block: String,
+        val pskInstId: String,
+        val pskPassphrase: String,
+        val guest: Boolean
+    )
+
+    /** Verified WLAN config tag first, legacy (misspelled) tag only as fallback. */
+    private fun fetchZteSsidConfXml(base: String): Pair<String, String> {
+        for (tag in listOf(ZTE_WLAN_SSID_TAG, ZTE_WLAN_SSID_TAG_LEGACY)) {
+            val xml = httpGetText("$base/?_type=menuData&_tag=$tag&_=${nextGuid()}", base)
+            if (xml.isNotBlank() && !isZteSessionTimeout(xml) && xml.contains("<Instance>", ignoreCase = true)) {
+                return tag to xml
+            }
+        }
+        return ZTE_WLAN_SSID_TAG to ""
+    }
+
+    /** Parses AP instances (DEV.WIFI.APn), their PSK passphrase instance and guest marker. */
+    private fun parseZteApEntries(xml: String): List<ZteApEntry> {
+        if (xml.isBlank()) return emptyList()
+        val blocks = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL)
+            .findAll(xml).map { it.groupValues[1] }.toList()
+        val pskById = mutableMapOf<String, String>()
+        val guestFlags = mutableMapOf<Int, Boolean>()
+        for (b in blocks) {
+            val id = (extractPara(b, "_InstID") ?: extractPara(b, "InstId")).orEmpty()
+            if (id.contains(".PSK", ignoreCase = true)) {
+                pskById[id.lowercase()] = extractPara(b, "KeyPassphrase") ?: extractPara(b, "PreSharedKey").orEmpty()
+            }
+            val m = Regex("""^DEV\.GuestWifi(\d+)$""", RegexOption.IGNORE_CASE).find(id)
+            if (m != null) {
+                val n = m.groupValues[1].toIntOrNull()
+                if (n != null) guestFlags[n] = (extractPara(b, "GuestWifi") ?: "").trim() == "1"
+            }
+        }
+        return blocks.mapNotNull { b ->
+            val id = (extractPara(b, "_InstID") ?: extractPara(b, "InstId")).orEmpty()
+            val lower = id.lowercase()
+            if (!Regex("""^dev\.wifi\.ap\d+$""").matches(lower)) return@mapNotNull null
+            val viewName = extractPara(b, "WLANViewName").orEmpty()
+            val apNum = lower.removePrefix("dev.wifi.ap").toIntOrNull()
+            val pskId = "$id.PSK1"
+            val guestMark = (extractPara(b, "GuestWifi") ?: "").trim() == "1" ||
+                !extractPara(b, "_InstID_GUEST").isNullOrBlank() ||
+                (apNum != null && guestFlags[apNum] == true)
+            ZteApEntry(
+                instId = id,
+                viewName = viewName,
+                block = b,
+                pskInstId = pskId,
+                pskPassphrase = pskById[pskId.lowercase()].orEmpty(),
+                guest = guestMark
+            )
+        }
+    }
+
+    private fun findPrimaryZteAp(entries: List<ZteApEntry>, is5Ghz: Boolean): ZteApEntry? {
+        val nonGuest = entries.filter { !it.guest }
+        val preferredInst = if (is5Ghz) "DEV.WIFI.AP5" else "DEV.WIFI.AP1"
+        val preferredView = if (is5Ghz) "RD2" else "RD1"
+        return nonGuest.firstOrNull { it.instId.equals(preferredInst, ignoreCase = true) }
+            ?: nonGuest.firstOrNull { it.viewName.contains(preferredView, ignoreCase = true) }
+    }
+
+    /** Builds the SSID Apply form from the live AP instance fields + verified extra fields. */
+    private fun buildZteSsidForm(entry: ZteApEntry, overrides: Map<String, String>): List<Pair<String, String>> {
+        val fields = LinkedHashMap<String, String>()
+        fields["IF_ACTION"] = "Apply"
+        fields["_InstID"] = entry.instId
+        for ((k, v) in extractZteInstanceFields(entry.block)) {
+            if (k.equals("_InstID", true) || k.equals("InstId", true) ||
+                k.equals("Alias", true) || k.equals("WLANViewName", true)
+            ) continue
+            fields[k] = v
+        }
+        val apNum = Regex("""(\d+)$""").find(entry.instId)?.groupValues?.getOrNull(1).orEmpty().ifBlank { "1" }
+        val defaults = linkedMapOf(
+            "_WEPCONIG" to "N",
+            "_PSKCONIG" to "Y",
+            "_InstID_WEP0" to "${entry.instId}.WEP1",
+            "_InstID_WEP1" to "${entry.instId}.WEP2",
+            "_InstID_WEP2" to "${entry.instId}.WEP3",
+            "_InstID_WEP3" to "${entry.instId}.WEP4",
+            "_InstID_PSK" to entry.pskInstId,
+            "_InstID_GUEST" to "DEV.GuestWifi$apNum",
+            "BeaconType" to "11i",
+            "WEPAuthMode" to "None",
+            "WPAAuthMode" to "PSKAuthentication",
+            "11iAuthMode" to "PSKAuthentication",
+            "WPAEncryptType" to "TKIPandAESEncryption",
+            "11iEncryptType" to "AESEncryption",
+            "WPA3AuthMode" to "SAEAuthentication",
+            "WPA3EncryptType" to "AESEncryption",
+            "ESSIDHideEnable" to "0",
+            "WEPKeyIndex" to "1",
+            "MaxUserNum" to "32",
+            "VapIsolationEnable" to "0",
+            "GuestWifi" to if (entry.guest) "1" else "0"
+        )
+        for ((k, v) in defaults) if (!fields.containsKey(k)) fields[k] = v
+        if (!fields.containsKey("KeyPassphrase") && entry.pskPassphrase.isNotBlank()) {
+            fields["KeyPassphrase"] = entry.pskPassphrase
+        }
+        for ((k, v) in overrides) fields[k] = v
+        return fields.entries.map { it.key to it.value }
+    }
+
+    /** POSTs an urlencoded form to a ZTE menuData tag, with the signed Check header (SHA-256 + RSA). */
+    private fun postZteForm(
+        base: String,
+        tagQuery: String,
+        fields: List<Pair<String, String>>,
+        withCheck: Boolean = true
+    ): ZtePostOutcome {
+        val token = sessionToken
+        val withToken = if (token.isBlank() || fields.any { it.first.equals("_sessionTOKEN", ignoreCase = true) }) {
+            fields
+        } else {
+            fields + ("_sessionTOKEN" to token)
+        }
+        val body = withToken.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        }
+        val builder = Request.Builder()
+            .url("$base/?_type=menuData&_tag=$tagQuery&_=${nextGuid()}")
+            .header("Referer", "$base/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(body.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType()))
+        if (withCheck) {
+            runCatching { builder.header("Check", buildZteRebootCheckHeader(body, encrypted = true)) }
+        }
+        return try {
+            client.newCall(builder.build()).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
+                ZtePostOutcome(resp.code, respBody, resp.isSuccessful && isZteWriteAccepted(respBody))
+            }
+        } catch (e: IOException) {
+            ZtePostOutcome(0, "", false, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Refreshes the page token, posts, and retries once after a fresh login on SessionTimeout. */
+    private suspend fun applyZteForm(
+        credentials: RouterCredentials,
+        base: String,
+        viewTag: String,
+        tagQuery: String,
+        fields: List<Pair<String, String>>,
+        withCheck: Boolean = true,
+        allowRelogin: Boolean = true
+    ): ZtePostOutcome {
+        warmMenuView(base, viewTag)
+        var out = postZteForm(base, tagQuery, fields, withCheck)
+        if (out.accepted || !allowRelogin || credentials.password.isBlank()) return out
+        val sessionExpired = out.httpCode > 0 && out.body.isNotBlank() && (
+            isZteSessionTimeout(out.body) ||
+                out.body.contains("loginWrapper", ignoreCase = true) ||
+                out.body.contains("login_entry", ignoreCase = true)
+            )
+        if (!sessionExpired) return out
+        sessionToken = ""
+        if (!login(credentials).success) return out
+        warmMenuView(base, viewTag)
+        out = postZteForm(base, tagQuery, fields, withCheck)
+        return out
+    }
+
+    private fun zteOutcomeReason(out: ZtePostOutcome, tag: String): String =
+        if (out.httpCode == 0) "network error: ${out.networkError.ifBlank { "unknown" }}"
+        else describeZteWriteFailure(tag, out.httpCode, out.body)
+
     override suspend fun getBandwidthStats(credentials: RouterCredentials): BandwidthSnapshot = withContext(Dispatchers.IO) {
         val base = credentials.baseUrl.trimEnd('/')
         val hostIp = base.substringAfter("://").substringBefore(":").substringBefore("/")
@@ -486,10 +679,14 @@ class WeZteDriver(
             parseZteDslStats(dslXml)
         }.getOrNull()
 
-        // Fetch configured DHCP DNS if available
+        // Verified WAN DNS field (comma-separated) from wan_internetstatus_lua.lua; DHCP tag kept as fallback
+        warmMenuView(base, "ethWanStatus&Menu3Location=0")
+        val wanDnsXml = httpGetText("$base/?_type=menuData&_tag=wan_internetstatus_lua.lua&TypeUplink=2&pageType=1&_=${nextGuid()}", base)
+        val wanDns = extractPara(wanDnsXml, "DNSServers").orEmpty()
+            .split(",").map { it.trim() }.filter { it.isNotBlank() }
         val dhcpXml = httpGetText("$base/?_type=menuData&_tag=localnet_lan_dhcps_lua.lua&_=${nextGuid()}", base)
-        val dns1 = extractPara(dhcpXml, "DNSServer1")?.takeIf { it.isNotBlank() } ?: "192.168.1.1"
-        val dns2 = extractPara(dhcpXml, "DNSServer2")?.takeIf { it.isNotBlank() }.orEmpty()
+        val dns1 = wanDns.getOrNull(0) ?: extractPara(dhcpXml, "DNSServer1")?.takeIf { it.isNotBlank() } ?: "192.168.1.1"
+        val dns2 = wanDns.getOrNull(1) ?: extractPara(dhcpXml, "DNSServer2")?.takeIf { it.isNotBlank() }.orEmpty()
 
         // Fetch UPnP status (returns null when unavailable — never assumes UPnP is active)
         val upnpStatus = runCatching {
@@ -509,12 +706,12 @@ class WeZteDriver(
         // Fetch dual-band (2.4 GHz & 5 GHz) Wi-Fi channels, SSIDs, and encryption
         val wifiSnapshot = runCatching {
             warmMenuView(base, "wlanConfig&Menu3Location=0")
+            val (_, confirmedSsidXml) = fetchZteSsidConfXml(base)
             val basicXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanbasicadconf_lua.lua&_=${nextGuid()}", base)
                 .ifBlank { httpGetText("$base/?_type=menuData&_tag=wlan_basic_lua.lua&_=${nextGuid()}", base) }
-            val ssidXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanssidconf_lua.lua&_=${nextGuid()}", base)
-                .ifBlank { basicXml }
-            val wifiSettings = parseZteWifiSettings(basicXml, ssidXml)
-            val (enc24, enc5) = parseZteBandEncryptions(ssidXml)
+            val effectiveSsidXml = confirmedSsidXml.ifBlank { basicXml }
+            val wifiSettings = parseZteWifiSettings(basicXml, effectiveSsidXml)
+            val (enc24, enc5) = parseZteBandEncryptions(effectiveSsidXml)
             Triple(wifiSettings, enc24, enc5)
         }.getOrNull()
 
@@ -549,20 +746,39 @@ class WeZteDriver(
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = credentials.baseUrl.trimEnd('/')
-                ensureLoggedIn(credentials, base)
-                val form = FormBody.Builder()
-                    .add("IF_ACTION", "Apply")
-                    .add("RadioStatus", if (enabled) "1" else "0")
-                    .add("_sessionTOKEN", sessionToken)
-                    .build()
-                client.newCall(
-                    Request.Builder().url("$base/?_type=menuData&_tag=wlan_basic_lua.lua").post(form).build()
-                ).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    val ok = resp.isSuccessful && isZteWriteAccepted(body)
-                    DriverActionResult(ok, if (ok) "ZTE Wi-Fi updated" else "Open ZTE WebView to toggle Wi-Fi", fallbackRequired = !ok)
+                if (!ensureLoggedIn(credentials, base)) {
+                    return@runCatching DriverActionResult(false, "ZTE login failed — opening router admin WebView", fallbackRequired = true)
                 }
-            }.getOrElse { DriverActionResult(false, it.message ?: "ZTE Wi-Fi error", fallbackRequired = true) }
+                val (tag, xml) = fetchZteSsidConfXml(base)
+                val entries = parseZteApEntries(xml)
+                val targets = listOfNotNull(
+                    findPrimaryZteAp(entries, is5Ghz = false),
+                    findPrimaryZteAp(entries, is5Ghz = true)
+                ).distinctBy { it.instId }
+                if (targets.isEmpty()) {
+                    val reason = if (xml.isBlank()) "no response from $tag" else "no primary AP instance found in $tag"
+                    return@runCatching DriverActionResult(
+                        false,
+                        "ZTE Wi-Fi toggle failed ($reason) — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
+                val failures = mutableListOf<String>()
+                for (ap in targets) {
+                    val fields = buildZteSsidForm(ap, mapOf("Enable" to if (enabled) "1" else "0"))
+                    val out = applyZteForm(credentials, base, "wlanConfig&Menu3Location=0", tag, fields)
+                    if (!out.accepted) failures += "${ap.instId}: ${zteOutcomeReason(out, tag)}"
+                }
+                if (failures.isEmpty()) {
+                    DriverActionResult(true, if (enabled) "ZTE Wi-Fi updated" else "ZTE Wi-Fi disabled")
+                } else {
+                    DriverActionResult(
+                        false,
+                        "ZTE Wi-Fi toggle failed (${failures.joinToString("; ")}) — opening router admin WebView",
+                        fallbackRequired = true
+                    )
+                }
+            }.getOrElse { DriverActionResult(false, "ZTE Wi-Fi error: ${it.message ?: it.javaClass.simpleName} — opening router admin WebView", fallbackRequired = true) }
         }
 
     override suspend fun getMainWifiSettings(credentials: RouterCredentials): RouterWifiSettings? =
@@ -571,11 +787,11 @@ class WeZteDriver(
             if (!ensureLoggedIn(credentials, base)) return@withContext null
             runCatching {
                 warmMenuView(base, "wlanConfig&Menu3Location=0")
+                val (_, confirmedSsidXml) = fetchZteSsidConfXml(base)
                 val basicXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanbasicadconf_lua.lua&_=${nextGuid()}", base)
                     .ifBlank { httpGetText("$base/?_type=menuData&_tag=wlan_basic_lua.lua&_=${nextGuid()}", base) }
-                val ssidXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanssidconf_lua.lua&_=${nextGuid()}", base)
-                    .ifBlank { basicXml }
-                val parsed = parseZteWifiSettings(basicXml, ssidXml)
+                val effectiveSsidXml = confirmedSsidXml.ifBlank { basicXml }
+                val parsed = parseZteWifiSettings(basicXml, effectiveSsidXml)
                 parsed
             }.getOrNull()
         }
@@ -593,60 +809,82 @@ class WeZteDriver(
             if (!ensureLoggedIn(credentials, base)) {
                 return@runCatching DriverActionResult(false, "ZTE login failed — opening WebView", fallbackRequired = true)
             }
-            refreshSessionToken(base, "wlan_guest_lua.lua")
-            val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1024
-            val form = FormBody.Builder()
-                .add("IF_ACTION", "Apply")
-                .add("Enable", if (enabled) "1" else "0")
-                .add("ESSID", ssid)
-                .add("KeyPassphrase", password)
-                .add("VapIsolationEnable", if (clientIsolation) "1" else "0")
-                .add("DownRateLimit", limitKbps.toString())
-                .add("UpRateLimit", limitKbps.toString())
-                .add("_sessionTOKEN", sessionToken)
-                .build()
-            client.newCall(
-                Request.Builder()
-                    .url("$base/?_type=menuData&_tag=wlan_guest_lua.lua")
-                    .header("Referer", "$base/")
-                    .header("X-Requested-With", "XMLHttpRequest")
-                    .post(form)
-                    .build()
-            ).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val ok = resp.isSuccessful && isZteWriteAccepted(body)
-                if (ok) {
-                    DriverActionResult(true, if (enabled) "ZTE Guest Wi-Fi '$ssid' ON (${maxSpeedMbps} Mbps)" else "ZTE Guest Wi-Fi OFF")
-                } else {
-                    DriverActionResult(false, "ZTE Guest Wi-Fi rejected (HTTP ${resp.code}) — opening WebView", fallbackRequired = true)
+            val failures = mutableListOf<String>()
+            // Primary path: the verified SSID Apply write on the guest AP instance from wlan_wlansssidconf_lua.lua
+            val (tag, xml) = fetchZteSsidConfXml(base)
+            val entries = parseZteApEntries(xml)
+            val guestAp = entries.firstOrNull { it.guest }
+            if (guestAp != null) {
+                val overrides = mutableMapOf(
+                    "Enable" to if (enabled) "1" else "0",
+                    "VapIsolationEnable" to if (clientIsolation) "1" else "0",
+                    "GuestWifi" to "1"
+                )
+                if (ssid.isNotBlank()) overrides["ESSID"] = ssid.trim()
+                if (password.isNotBlank()) overrides["KeyPassphrase"] = password
+                val fields = buildZteSsidForm(guestAp, overrides)
+                val out = applyZteForm(credentials, base, "wlanConfig&Menu3Location=0", tag, fields)
+                if (out.accepted) {
+                    return@runCatching DriverActionResult(
+                        true,
+                        if (enabled) "ZTE Guest Wi-Fi '${ssid.trim()}' ON" else "ZTE Guest Wi-Fi OFF"
+                    )
                 }
+                failures += "${guestAp.instId}: ${zteOutcomeReason(out, tag)}"
+            } else {
+                val reason = if (xml.isBlank()) "no response from $tag" else "no guest AP instance found in $tag (${entries.size} AP found)"
+                failures += reason
             }
-        }.getOrElse { DriverActionResult(false, it.message ?: "ZTE Guest Wi-Fi error", fallbackRequired = true) }
+            // Legacy unverified endpoint (kept for older firmwares), reason reported if it fails too
+            val limitKbps = (maxSpeedMbps.coerceIn(1, 500)) * 1024
+            val legacyFields = listOf(
+                "IF_ACTION" to "Apply",
+                "Enable" to if (enabled) "1" else "0",
+                "ESSID" to ssid,
+                "KeyPassphrase" to password,
+                "VapIsolationEnable" to if (clientIsolation) "1" else "0",
+                "DownRateLimit" to limitKbps.toString(),
+                "UpRateLimit" to limitKbps.toString()
+            )
+            val legacyOut = applyZteForm(credentials, base, "wlanConfig&Menu3Location=0", "wlan_guest_lua.lua", legacyFields)
+            if (legacyOut.accepted) {
+                return@runCatching DriverActionResult(
+                    true,
+                    if (enabled) "ZTE Guest Wi-Fi '$ssid' ON (${maxSpeedMbps} Mbps)" else "ZTE Guest Wi-Fi OFF"
+                )
+            }
+            failures += "wlan_guest_lua.lua: ${zteOutcomeReason(legacyOut, "wlan_guest_lua.lua")}"
+            DriverActionResult(
+                false,
+                "ZTE Guest Wi-Fi rejected (${failures.joinToString("; ")}) — opening WebView",
+                fallbackRequired = true
+            )
+        }.getOrElse { DriverActionResult(false, "ZTE Guest Wi-Fi error: ${it.message ?: it.javaClass.simpleName} — opening WebView", fallbackRequired = true) }
     }
 
     override suspend fun setWpsEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = credentials.baseUrl.trimEnd('/')
-                ensureLoggedIn(credentials, base)
-                refreshSessionToken(base, "wlan_wps_lua.lua")
-                val form = FormBody.Builder()
-                    .add("IF_ACTION", "Apply")
-                    .add("Enable", if (enabled) "1" else "0")
-                    .add("_sessionTOKEN", sessionToken)
-                    .build()
-                client.newCall(
-                    Request.Builder()
-                        .url("$base/?_type=menuData&_tag=wlan_wps_lua.lua")
-                        .header("Referer", "$base/")
-                        .post(form)
-                        .build()
-                ).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    val ok = resp.isSuccessful && isZteWriteAccepted(body)
-                    DriverActionResult(ok, if (ok) "WPS disabled on ZTE" else "Open ZTE WebView to disable WPS", fallbackRequired = !ok)
+                if (!ensureLoggedIn(credentials, base)) {
+                    return@runCatching DriverActionResult(false, "ZTE login failed — open WebView", fallbackRequired = true)
                 }
-            }.getOrElse { DriverActionResult(false, "Open ZTE WebView to disable WPS", fallbackRequired = true) }
+                val tag = "wlan_wps_lua.lua"
+                val fields = listOf(
+                    "IF_ACTION" to "Apply",
+                    "Enable" to if (enabled) "1" else "0"
+                )
+                val out = applyZteForm(credentials, base, "wlanConfig&Menu3Location=0", tag, fields)
+                if (out.accepted) {
+                    DriverActionResult(true, if (enabled) "WPS enabled on ZTE" else "WPS disabled on ZTE")
+                } else {
+                    DriverActionResult(
+                        false,
+                        "ZTE WPS update rejected (${zteOutcomeReason(out, tag)}) — open WebView",
+                        fallbackRequired = true
+                    )
+                }
+            }.getOrElse { DriverActionResult(false, "ZTE WPS update failed: ${it.message ?: it.javaClass.simpleName} — open WebView", fallbackRequired = true) }
         }
 
     override suspend fun setUpnpEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
@@ -657,27 +895,18 @@ class WeZteDriver(
                     return@runCatching DriverActionResult(false, "ZTE login failed — open WebView", fallbackRequired = true)
                 }
                 val flag = if (enabled) "1" else "0"
+                val failures = mutableListOf<String>()
                 for ((viewTag, dataTag) in ZTE_UPNP_ENDPOINTS) {
-                    warmMenuView(base, viewTag)
-                    refreshSessionToken(base, dataTag)
-                    val form = FormBody.Builder()
-                        .add("IF_ACTION", "Apply")
-                        .add("Enable", flag)
-                        .add("EnableUPnP", flag)
-                        .add("UpnpEnable", flag)
-                        .add("_sessionTOKEN", sessionToken)
-                        .build()
-                    val respBody = client.newCall(
-                        Request.Builder()
-                            .url("$base/?_type=menuData&_tag=$dataTag&_=${nextGuid()}")
-                            .header("Referer", "$base/")
-                            .header("X-Requested-With", "XMLHttpRequest")
-                            .post(form)
-                            .build()
-                    ).execute().use { resp ->
-                        if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
-                    }
-                    val explicitlyAccepted = respBody.contains("IF_ERRORSTR", ignoreCase = true) &&
+                    val fields = listOf(
+                        "IF_ACTION" to "Apply",
+                        "Enable" to flag,
+                        "EnableUPnP" to flag,
+                        "UpnpEnable" to flag
+                    )
+                    val out = applyZteForm(credentials, base, viewTag, dataTag, fields)
+                    val respBody = out.body
+                    val explicitlyAccepted = out.httpCode in 200..299 &&
+                        respBody.contains("IF_ERRORSTR", ignoreCase = true) &&
                         isZteWriteAccepted(respBody) &&
                         !isZteSessionTimeout(respBody)
                     if (explicitlyAccepted) {
@@ -689,17 +918,20 @@ class WeZteDriver(
                                 if (enabled) "UPnP enabled on ZTE" else "UPnP disabled on ZTE"
                             )
                         }
+                        failures += "$dataTag: read-back=${verified ?: "unknown"} after SUCC"
+                    } else {
+                        failures += "$dataTag: ${zteOutcomeReason(out, dataTag)}"
                     }
                 }
                 DriverActionResult(
                     false,
-                    "Open ZTE WebView to ${if (enabled) "enable" else "disable"} UPnP",
+                    "ZTE UPnP update rejected (${failures.joinToString("; ")}) — open WebView",
                     fallbackRequired = true
                 )
             }.getOrElse {
                 DriverActionResult(
                     false,
-                    "Open ZTE WebView to ${if (enabled) "enable" else "disable"} UPnP",
+                    "ZTE UPnP update failed: ${it.message ?: it.javaClass.simpleName} — open WebView",
                     fallbackRequired = true
                 )
             }
@@ -725,39 +957,36 @@ class WeZteDriver(
                 return@runCatching DriverActionResult(false, "ZTE login failed — open WebView", fallbackRequired = true)
             }
             val instId = if (is5Ghz) "DEV.WIFI.RD2" else "DEV.WIFI.RD1"
+            // These channel-config tags are NOT verified on H288A/H188A public captures — reason is reported.
             val tags = listOf("wlan_wlanbasicadconf_lua.lua", "wlan_basic_lua.lua")
-            for (tag in tags) {
-                warmMenuView(base, "wlanBasic&Menu3Location=0")
-                refreshSessionToken(base, tag)
-                val form = FormBody.Builder()
-                    .add("IF_ACTION", "Apply")
-                    .add("_InstID", instId)
-                    .add("InstId", instId)
-                    .add("Channel", if (isAuto) "0" else channel.toString())
-                    .add("AutoChannelEnabled", if (isAuto) "1" else "0")
-                    .add("_sessionTOKEN", sessionToken)
-                    .build()
-                val ok = try {
-                    client.newCall(
-                        Request.Builder()
-                            .url("$base/?_type=menuData&_tag=$tag&_=${nextGuid()}")
-                            .header("Referer", "$base/")
-                            .header("X-Requested-With", "XMLHttpRequest")
-                            .post(form)
-                            .build()
-                    ).execute().use { resp ->
-                        val body = resp.body?.string().orEmpty()
-                        resp.isSuccessful && isZteWriteAccepted(body)
-                    }
-                } catch (e: IOException) {
-                    isConnectionDrop(e)
-                }
-                if (ok) {
+            val failures = mutableListOf<String>()
+            for ((index, tag) in tags.withIndex()) {
+                val fields = listOf(
+                    "IF_ACTION" to "Apply",
+                    "_InstID" to instId,
+                    "InstId" to instId,
+                    "Channel" to if (isAuto) "0" else channel.toString(),
+                    "AutoChannelEnabled" to if (isAuto) "1" else "0"
+                )
+                val out = applyZteForm(
+                    credentials = credentials,
+                    base = base,
+                    viewTag = "wlanBasic&Menu3Location=0",
+                    tagQuery = tag,
+                    fields = fields,
+                    allowRelogin = index == 0
+                )
+                if (out.accepted) {
                     return@runCatching DriverActionResult(true, "ZTE $bandLabel channel set to $chLabel")
                 }
+                failures += "$tag: ${zteOutcomeReason(out, tag)}"
             }
-            DriverActionResult(false, "Open ZTE WebView to change $bandLabel channel", fallbackRequired = true)
-        }.getOrElse { DriverActionResult(false, "Open ZTE WebView to change $bandLabel channel", fallbackRequired = true) }
+            DriverActionResult(
+                false,
+                "ZTE $bandLabel channel change rejected (${failures.joinToString("; ")}) — open WebView",
+                fallbackRequired = true
+            )
+        }.getOrElse { DriverActionResult(false, "ZTE $bandLabel channel change failed: ${it.message ?: it.javaClass.simpleName} — open WebView", fallbackRequired = true) }
     }
 
     override suspend fun setMainWifiCredentials(
@@ -773,41 +1002,39 @@ class WeZteDriver(
             if (!ensureLoggedIn(credentials, base)) {
                 return@runCatching DriverActionResult(false, "ZTE login failed — open WebView", fallbackRequired = true)
             }
-            val instId = if (is5Ghz) "DEV.WIFI.AP5" else "DEV.WIFI.AP1"
-            val tags = listOf("wlan_wlanssidconf_lua.lua", "wlan_basic_lua.lua")
-            for (tag in tags) {
-                warmMenuView(base, "wlanBasic&Menu3Location=0")
-                refreshSessionToken(base, tag)
-                val form = FormBody.Builder()
-                    .add("IF_ACTION", "Apply")
-                    .add("_InstID", instId)
-                    .add("InstId", instId)
-                    .add("ESSID", cleanSsid)
-                    .add("KeyPassphrase", password)
-                    .add("_sessionTOKEN", sessionToken)
-                    .build()
-                val ok = try {
-                    client.newCall(
-                        Request.Builder()
-                            .url("$base/?_type=menuData&_tag=$tag&_=${nextGuid()}")
-                            .header("Referer", "$base/")
-                            .header("X-Requested-With", "XMLHttpRequest")
-                            .post(form)
-                            .build()
-                    ).execute().use { resp ->
-                        val body = resp.body?.string().orEmpty()
-                        resp.isSuccessful && isZteWriteAccepted(body)
-                    }
-                } catch (e: IOException) {
-                    isConnectionDrop(e)
-                }
-                if (ok) {
-                    return@runCatching DriverActionResult(true, "ZTE $bandLabel Wi-Fi updated to '$cleanSsid'")
-                }
+            val (tag, xml) = fetchZteSsidConfXml(base)
+            val entries = parseZteApEntries(xml)
+            val target = findPrimaryZteAp(entries, is5Ghz = is5Ghz)
+            if (target == null) {
+                val reason = if (xml.isBlank()) "no response from $tag" else "no primary AP instance found in $tag (${entries.size} AP found)"
+                return@runCatching DriverActionResult(
+                    false,
+                    "ZTE $bandLabel Wi-Fi update failed ($reason) — open WebView",
+                    fallbackRequired = true
+                )
             }
-            DriverActionResult(false, "Open ZTE WebView to update $bandLabel Wi-Fi", fallbackRequired = true)
+            val overrides = mutableMapOf(
+                "Enable" to "1",
+                "ESSID" to cleanSsid
+            )
+            if (password.isNotBlank()) overrides["KeyPassphrase"] = password
+            val fields = buildZteSsidForm(target, overrides)
+            val out = applyZteForm(credentials, base, "wlanConfig&Menu3Location=0", tag, fields)
+            if (out.accepted) {
+                DriverActionResult(true, "ZTE $bandLabel Wi-Fi updated to '$cleanSsid'")
+            } else {
+                DriverActionResult(
+                    false,
+                    "ZTE $bandLabel Wi-Fi update failed (${target.instId}: ${zteOutcomeReason(out, tag)}) — open WebView",
+                    fallbackRequired = true
+                )
+            }
         }.getOrElse {
-            DriverActionResult(false, "Open ZTE WebView to update $bandLabel Wi-Fi", fallbackRequired = true)
+            DriverActionResult(
+                false,
+                "ZTE $bandLabel Wi-Fi update failed: ${it.message ?: it.javaClass.simpleName} — open WebView",
+                fallbackRequired = true
+            )
         }
     }
 
@@ -860,41 +1087,31 @@ class WeZteDriver(
                     fallbackRequired = true
                 )
             }
+            // These DNS write tags are NOT verified on H288A/H188A public captures — reason is reported.
             val tags = listOf("localnet_lan_dhcps_lua.lua", "lan_dhcps_lua.lua")
-            for (tag in tags) {
-                warmMenuView(base, "localNet&Menu3Location=0")
-                refreshSessionToken(base, tag)
-                val form = FormBody.Builder()
-                    .add("IF_ACTION", "Apply")
-                    .add("DNSServer1", primaryDns)
-                    .add("DNSServer2", secondaryDns)
-                    .add("SerIPAddress1", primaryDns)
-                    .add("SerIPAddress2", secondaryDns)
-                    .add("DnsServerSource", "0")
-                    .add("_sessionTOKEN", sessionToken)
-                    .build()
-                val ok = client.newCall(
-                    Request.Builder()
-                        .url("$base/?_type=menuData&_tag=$tag&_=${nextGuid()}")
-                        .header("Referer", "$base/")
-                        .header("X-Requested-With", "XMLHttpRequest")
-                        .post(form)
-                        .build()
-                ).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    resp.isSuccessful && isZteWriteAccepted(body)
-                }
-                if (ok) {
+            val failures = mutableListOf<String>()
+            for ((index, tag) in tags.withIndex()) {
+                val fields = listOf(
+                    "IF_ACTION" to "Apply",
+                    "DNSServer1" to primaryDns,
+                    "DNSServer2" to secondaryDns,
+                    "SerIPAddress1" to primaryDns,
+                    "SerIPAddress2" to secondaryDns,
+                    "DnsServerSource" to "0"
+                )
+                val out = applyZteForm(credentials, base, "localNet&Menu3Location=0", tag, fields, allowRelogin = index == 0)
+                if (out.accepted) {
                     return@runCatching DriverActionResult(true, "ZTE DNS set to $primaryDns / $secondaryDns")
                 }
+                failures += "$tag: ${zteOutcomeReason(out, tag)}"
             }
             DriverActionResult(
                 false,
-                "Could not update ZTE DNS automatically — set $primaryDns / $secondaryDns in WebView",
+                "Could not update ZTE DNS automatically (${failures.joinToString("; ")}) — set $primaryDns / $secondaryDns in WebView",
                 fallbackRequired = true
             )
         }.getOrElse {
-            DriverActionResult(false, "Set ZTE DNS to $primaryDns / $secondaryDns", fallbackRequired = true)
+            DriverActionResult(false, "Set ZTE DNS to $primaryDns / $secondaryDns failed: ${it.message ?: it.javaClass.simpleName}", fallbackRequired = true)
         }
     }
 
@@ -915,6 +1132,11 @@ class WeZteDriver(
     )
 
     companion object {
+        /** Verified ZTE H288A/H168A-family WLAN SSID/RADIO config tag (captured from router web UI). */
+        const val ZTE_WLAN_SSID_TAG = "wlan_wlansssidconf_lua.lua"
+        /** Legacy/typo spelling kept only as a read fallback. */
+        const val ZTE_WLAN_SSID_TAG_LEGACY = "wlan_wlanssidconf_lua.lua"
+
         // ZTE ZXHN Lua firmware RSA-2048 public key for the reboot `Check` header (PKCS#1 v1.5)
         private const val ZTE_REBOOT_PUBLIC_KEY_2048_B64 =
             "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAodPTerkUVCYmv28SOfRV" +
@@ -932,18 +1154,73 @@ class WeZteDriver(
             return err.equals("SessionTimeout", ignoreCase = true)
         }
 
+        fun extractZteErrorStr(body: String): String {
+            if (body.isBlank()) return ""
+            return Regex("""<IF_ERRORSTR>\s*([^<]*?)\s*</IF_ERRORSTR>""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        }
+
+        fun extractZteErrorId(body: String): String {
+            if (body.isBlank()) return ""
+            return Regex("""<IF_ERRORID>\s*([^<]*?)\s*</IF_ERRORID>""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        }
+
         fun isZteWriteAccepted(body: String): Boolean {
             if (body.contains("login_entry", ignoreCase = true) ||
-                body.contains("login_error", ignoreCase = true)
+                body.contains("login_error", ignoreCase = true) ||
+                body.contains("loginWrapper", ignoreCase = true)
             ) {
                 return false
             }
-            val err = Regex("""<IF_ERRORSTR>\s*([^<]+?)\s*</IF_ERRORSTR>""", RegexOption.IGNORE_CASE)
-                .find(body)?.groupValues?.getOrNull(1)?.trim()
-                ?: return true
+            // ZTE write replies always carry a result status; a missing status is not success.
+            val err = extractZteErrorStr(body)
+            if (err.isBlank()) return false
             return err.equals("SUCC", ignoreCase = true) ||
                 err.equals("SUCCESS", ignoreCase = true) ||
                 err.equals("OK", ignoreCase = true)
+        }
+
+        /**
+         * Human-readable reason for a failed ZTE write: which tag was called, HTTP code,
+         * router IF_ERRORSTR / IF_ERRORID, and hints for empty body or login page replies.
+         * Never includes credentials or response values other than the status codes.
+         */
+        fun describeZteWriteFailure(tag: String, httpCode: Int, body: String): String {
+            val parts = mutableListOf<String>()
+            parts += "tag=$tag"
+            parts += "HTTP $httpCode"
+            if (body.isBlank()) {
+                parts += "empty response"
+            } else {
+                val errStr = extractZteErrorStr(body)
+                val errId = extractZteErrorId(body)
+                if (errStr.isNotBlank()) parts += "IF_ERRORSTR=$errStr"
+                if (errId.isNotBlank() && errId != "0") parts += "IF_ERRORID=$errId"
+                if (errStr.isBlank()) parts += "no IF_ERRORSTR in response"
+                if (errStr.equals("SessionTimeout", ignoreCase = true) || body.contains("loginWrapper", ignoreCase = true)) {
+                    parts += "session expired or endpoint not present on this firmware"
+                }
+                if (body.contains("login_entry", ignoreCase = true) || body.contains("login_error", ignoreCase = true)) {
+                    parts += "login page returned (not authenticated)"
+                }
+            }
+            return parts.joinToString(", ")
+        }
+
+        /** Extracts all ParaName/ParaValue pairs from one ZTE XML `<Instance>` block, in order. */
+        fun extractZteInstanceFields(block: String): List<Pair<String, String>> {
+            val fields = mutableListOf<Pair<String, String>>()
+            val pairRegex = Regex(
+                """<ParaName>(.*?)</ParaName>\s*(?:<ParaValue>(.*?)</ParaValue>|<ParaValue\s*/>)""",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+            )
+            for (m in pairRegex.findAll(block)) {
+                val name = m.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (name.isBlank()) continue
+                fields += name to m.groupValues.getOrNull(2).orEmpty().trim()
+            }
+            return fields
         }
 
         fun unescapeZteHex(raw: String): String =
@@ -1044,10 +1321,32 @@ class WeZteDriver(
 
         fun parseZteWifiSettings(basicXml: String, ssidXml: String): RouterWifiSettings? {
             if (basicXml.isBlank() && ssidXml.isBlank()) return null
-            val blocks = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL)
-                .findAll(ssidXml)
+            val allBlocks = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL)
+                .findAll(ssidXml + "\n" + basicXml)
                 .map { it.groupValues[1] }
                 .toList()
+
+            fun instOf(block: String): String =
+                (extractPara(block, "_InstID") ?: extractPara(block, "InstId")).orEmpty()
+
+            // Verified H288A-family shape: passphrase lives in DEV.WIFI.APn.PSK1 (KeyPassphrase)
+            val pskByAp = mutableMapOf<String, String>()
+            for (block in allBlocks) {
+                val lower = instOf(block).lowercase()
+                if (lower.contains(".psk")) {
+                    val key = extractPara(block, "KeyPassphrase") ?: extractPara(block, "PreSharedKey").orEmpty()
+                    if (key.isNotBlank()) pskByAp[lower.substringBeforeLast(".psk", lower)] = key
+                }
+            }
+
+            val guestAps = mutableSetOf<String>()
+            for (block in allBlocks) {
+                val lower = instOf(block).lowercase()
+                val m = Regex("""^dev\.guestwifi(\d+)$""").find(lower)
+                if (m != null && (extractPara(block, "GuestWifi") ?: "").trim() == "1") {
+                    guestAps += "dev.wifi.ap${m.groupValues[1]}"
+                }
+            }
 
             var ssid24 = ""
             var pass24 = ""
@@ -1055,34 +1354,57 @@ class WeZteDriver(
             var pass5 = ""
             var ch24 = 0
             var ch5 = 0
+            var auto24 = false
+            var auto5 = false
 
-            for (block in blocks) {
-                val instId = extractPara(block, "_InstID") ?: extractPara(block, "InstId").orEmpty()
+            val apBlocks = allBlocks
+                .filter { Regex("""^dev\.wifi\.ap\d+$""").matches(instOf(it).lowercase()) }
+                .sortedBy { block ->
+                    val inst = instOf(block).lowercase()
+                    if (inst.endsWith("ap1") || inst.endsWith("ap5")) 0 else 1
+                }
+
+            for (block in apBlocks) {
+                val inst = instOf(block)
+                val lower = inst.lowercase()
+                val view = extractPara(block, "WLANViewName").orEmpty().lowercase()
+                val isGuest = guestAps.contains(lower) ||
+                    (extractPara(block, "GuestWifi") ?: "").trim() == "1" ||
+                    !extractPara(block, "_InstID_GUEST").isNullOrBlank()
+                if (isGuest) continue
+                val bandIs5 = view.contains("rd2") || lower.endsWith("ap5") || lower.contains("wlan5")
+                val bandIs24 = view.contains("rd1") || lower.endsWith("ap1") || lower.contains("wlan1")
                 val essid = extractPara(block, "ESSID").orEmpty()
-                val key = extractPara(block, "KeyPassphrase") ?: extractPara(block, "PreSharedKey").orEmpty()
-                val lower = instId.lowercase()
-                if (lower.contains("ap5") || lower.contains("wlan5") || lower.endsWith(".5")) {
-                    if (essid.isNotBlank()) ssid5 = essid
-                    if (key.isNotBlank()) pass5 = key
-                } else if (lower.contains("ap1") || lower.contains("wlan1") || lower.endsWith(".1")) {
-                    if (essid.isNotBlank()) ssid24 = essid
-                    if (key.isNotBlank()) pass24 = key
+                val inlineKey = extractPara(block, "KeyPassphrase") ?: extractPara(block, "PreSharedKey").orEmpty()
+                val key = inlineKey.ifBlank { pskByAp[lower].orEmpty() }
+                if (bandIs5) {
+                    if (ssid5.isBlank() && essid.isNotBlank()) ssid5 = essid
+                    if (pass5.isBlank() && key.isNotBlank()) pass5 = key
+                } else if (bandIs24) {
+                    if (ssid24.isBlank() && essid.isNotBlank()) ssid24 = essid
+                    if (pass24.isBlank() && key.isNotBlank()) pass24 = key
                 }
             }
 
             if (ssid24.isBlank()) ssid24 = extractPara(ssidXml, "ESSID").orEmpty()
 
-            val basicBlocks = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL)
-                .findAll(basicXml)
-                .map { it.groupValues[1] }
-                .toList()
-            for (block in basicBlocks) {
-                val instId = (extractPara(block, "_InstID") ?: extractPara(block, "InstId")).orEmpty().lowercase()
+            for (block in allBlocks) {
+                val instId = instOf(block).lowercase()
+                val isGuestBlock = guestAps.contains(instId) ||
+                    (instId.matches(Regex("""^dev\.wifi\.ap\d+$""")) && (
+                        (extractPara(block, "GuestWifi") ?: "").trim() == "1" ||
+                            !extractPara(block, "_InstID_GUEST").isNullOrBlank()
+                        ))
+                if (isGuestBlock) continue
                 val ch = extractPara(block, "Channel")?.toIntOrNull() ?: 0
+                val auto = (extractPara(block, "AutoChannelEnabled")
+                    ?: extractPara(block, "AutoChannelEnable") ?: "").trim() == "1"
                 if (instId.contains("rd2") || instId.contains("5g") || ch in 36..165) {
-                    ch5 = ch
+                    if (ch > 0) ch5 = ch
+                    if (auto) auto5 = true
                 } else if (instId.contains("rd1") || instId.contains("2g") || ch in 1..13) {
-                    ch24 = ch
+                    if (ch > 0) ch24 = ch
+                    if (auto) auto24 = true
                 }
             }
 
@@ -1093,14 +1415,14 @@ class WeZteDriver(
                     ssid = ssid24,
                     password = pass24,
                     channel = ch24,
-                    autoChannel = ch24 == 0
+                    autoChannel = auto24 || ch24 == 0
                 ),
                 radio5 = WifiRadioInfo(
                     band = "5G",
                     ssid = ssid5,
                     password = pass5,
                     channel = ch5,
-                    autoChannel = ch5 == 0,
+                    autoChannel = auto5 || ch5 == 0,
                     supported = ssid5.isNotBlank() || ch5 > 0
                 ),
                 hasDualBand = ssid5.isNotBlank() || ch5 > 0,
@@ -1134,7 +1456,8 @@ class WeZteDriver(
 
         /**
          * Extracts normalized Wi-Fi encryption labels (e.g. `WPA2-AES`, `WPA/WPA2-TKIP`, `OPEN`)
-         * independently for 2.4 GHz (AP1) and 5 GHz (AP5) from ZTE `wlan_wlanssidconf_lua.lua`.
+         * independently for 2.4 GHz (RD1) and 5 GHz (RD2) from ZTE `wlan_wlansssidconf_lua.lua`
+         * (and the legacy `wlan_wlanssidconf_lua.lua` spelling).
          */
         fun parseZteBandEncryptions(ssidXml: String): Pair<String?, String?> {
             if (ssidXml.isBlank() || isZteSessionTimeout(ssidXml)) return null to null
@@ -1146,10 +1469,17 @@ class WeZteDriver(
             var enc5: String? = null
             for (block in blocks) {
                 val instId = (extractPara(block, "_InstID") ?: extractPara(block, "InstId")).orEmpty().lowercase()
+                if (!Regex("""^dev\.wifi\.ap\d+$""").matches(instId)) continue
+                val isGuest = (extractPara(block, "GuestWifi") ?: "").trim() == "1" ||
+                    !extractPara(block, "_InstID_GUEST").isNullOrBlank()
+                if (isGuest) continue
                 val label = normalizeZteEncryptionLabel(block) ?: continue
-                if (instId.contains("ap5") || instId.contains("wlan5") || instId.endsWith(".5")) {
+                val view = extractPara(block, "WLANViewName").orEmpty().lowercase()
+                val bandIs5 = view.contains("rd2") || instId.contains("ap5") || instId.contains("wlan5") || instId.endsWith(".5")
+                val bandIs24 = view.contains("rd1") || instId.contains("ap1") || instId.contains("wlan1") || instId.endsWith(".1")
+                if (bandIs5) {
                     if (enc5 == null) enc5 = label
-                } else if (instId.contains("ap1") || instId.contains("wlan1") || instId.endsWith(".1")) {
+                } else if (bandIs24) {
                     if (enc24 == null) enc24 = label
                 }
             }

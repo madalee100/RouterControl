@@ -7,6 +7,26 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.4] - 2026-12-31 — ZTE H188A V6.0 Fixes & Clear Failure Reasons
+
+### Fixed
+- **Fixed ZTE Wi-Fi Config Read Tag (`WeZteDriver`):** Now reads `wlan_wlansssidconf_lua.lua` (three `s` letters, verified from public ZTE H288A-family captures). The old misspelled tag stays only as a legacy fallback.
+  - Fixed the previous misspelled tag, which made every ZTE write fall back to the router WebUI.
+  - Added parsing for the verified ZTE response shape: `OBJ_WLANAP_ID` (`DEV.WIFI.AP1`–`AP8`, `ESSID`, `WLANViewName` RD1/RD2), `OBJ_WLANPSK_ID` (`KeyPassphrase`) and `OBJ_WLANSTATUS_ID` (channel / auto). Old format still parses.
+  - WAN DNS read now prefers `DNSServers` from `wan_internetstatus_lua.lua?TypeUplink=2&pageType=1`; the DHCP tag stays as fallback.
+  - Reboot now uses the RSA-2048 `Check` header flow with `IF_ACTION=Restart` on `devmgr_restartmgr_lua.lua`.
+
+### Added & Improved
+- **Visible Failure Reasons (`WeZteDriver`, `RouterSettingsAndZteH188aTest`):**
+  - Every ZTE write now reports the exact reason when it fails: tag name, HTTP code, `IF_ERRORSTR` and `IF_ERRORID` (for example `tag=..., HTTP 200, IF_ERRORSTR=SessionTimeout`). The message appears in the in-app banner and WebView hint.
+  - Writes are now accepted only when the router returns `IF_ERRORSTR` = `SUCC` / `SUCCESS` / `OK`; a missing status counts as a failure.
+  - SSID Apply and guest Wi-Fi writes now send the full captured form field set, with one token refresh and retry after `SessionTimeout`.
+  - Unconfirmed write tags (channel, WPS, UPnP, DNS write, MAC filter, legacy guest) are still tried, but report their reason instead of failing silently.
+  - Changes are limited to the ZTE driver; no other router driver was touched.
+
+### Notes
+- Write tags come from public ZTE H288A-family captures. They are not yet verified on real H188A V6.0 hardware.
+
 ## [2.6.3] - 2026-12-31 — Calm Home UI Redesign (Jetpack Compose)
 
 ### Added
