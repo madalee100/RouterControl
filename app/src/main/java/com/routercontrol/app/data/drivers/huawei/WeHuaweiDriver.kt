@@ -1673,7 +1673,11 @@ class WeHuaweiDriver(
         val targetDomain = targetRadio.domain
         var cachedToken = extractOntPageToken(pageHtml)
 
-        fun postMainWlanCgi(cgiAction: String, fields: List<Pair<String, String>>): OntCgiResult {
+        fun postMainWlanCgi(
+            cgiAction: String,
+            fields: List<Pair<String, String>>,
+            useRootCgi: Boolean
+        ): OntCgiResult {
             val tok1 = cachedToken.ifBlank { fetchOntPageTokenAuthenticated(base, tokenPage, credentials) }
             cachedToken = ""
             if (tok1.isBlank()) return OntCgiResult(ok = false, errCode = "notok")
@@ -1684,7 +1688,7 @@ class WeHuaweiDriver(
                 cgiAction = cgiAction,
                 fields = fields,
                 token = tok1,
-                useRootCgi = true
+                useRootCgi = useRootCgi
             )
             if (res1.nextToken.isNotBlank()) cachedToken = res1.nextToken
             if (!res1.ok && res1.httpCode == 403 && credentials.password.isNotBlank()) {
@@ -1699,7 +1703,7 @@ class WeHuaweiDriver(
                             cgiAction = cgiAction,
                             fields = fields,
                             token = tok2,
-                            useRootCgi = true
+                            useRootCgi = useRootCgi
                         )
                         if (res2.nextToken.isNotBlank()) cachedToken = res2.nextToken
                         return res2
@@ -1712,28 +1716,52 @@ class WeHuaweiDriver(
         val cfgActionNode = "InternetGatewayDevice.X_HW_DEBUG.WLANConfigAction"
         val wifiCoverNode = "InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanBasic"
         val attempts = listOf(
-            "set.cgi?c1=$cfgActionNode&w=$wifiCoverNode&y=$targetDomain&k=$targetDomain.PreSharedKey.1&c2=$cfgActionNode" to
-                buildOntWlanSetFields(targetRadio, enabled = true, ssid = ssid, password = password),
-            "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1" to listOf(
-                "x.Enable" to "1",
-                "x.SSID" to ssid,
-                "x.SSIDAdvertisementEnabled" to if (targetRadio.advertised) "1" else "0",
-                "x.BeaconType" to targetRadio.beaconType.ifBlank { "11i" },
-                "x.IEEE11iAuthenticationMode" to targetRadio.authMode.ifBlank { "PSKAuthentication" },
-                "x.IEEE11iEncryptionModes" to targetRadio.encModes.ifBlank { "AESEncryption" },
-                "k.PreSharedKey" to password
+            Triple(
+                "set.cgi?y=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "y.Enable" to "1",
+                    "y.SSID" to ssid,
+                    "y.SSIDAdvertisementEnabled" to if (targetRadio.advertised) "1" else "0",
+                    "y.BeaconType" to targetRadio.beaconType.ifBlank { "11i" },
+                    "y.IEEE11iAuthenticationMode" to targetRadio.authMode.ifBlank { "PSKAuthentication" },
+                    "y.IEEE11iEncryptionModes" to targetRadio.encModes.ifBlank { "AESEncryption" },
+                    "k.PreSharedKey" to password
+                ),
+                false
             ),
-            "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1" to listOf(
-                "x.Enable" to "1",
-                "x.SSID" to ssid,
-                "k.KeyPassphrase" to password
+            Triple(
+                "set.cgi?c1=$cfgActionNode&w=$wifiCoverNode&y=$targetDomain&k=$targetDomain.PreSharedKey.1&c2=$cfgActionNode",
+                buildOntWlanSetFields(targetRadio, enabled = true, ssid = ssid, password = password),
+                true
+            ),
+            Triple(
+                "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "x.Enable" to "1",
+                    "x.SSID" to ssid,
+                    "x.SSIDAdvertisementEnabled" to if (targetRadio.advertised) "1" else "0",
+                    "x.BeaconType" to targetRadio.beaconType.ifBlank { "11i" },
+                    "x.IEEE11iAuthenticationMode" to targetRadio.authMode.ifBlank { "PSKAuthentication" },
+                    "x.IEEE11iEncryptionModes" to targetRadio.encModes.ifBlank { "AESEncryption" },
+                    "k.PreSharedKey" to password
+                ),
+                true
+            ),
+            Triple(
+                "set.cgi?x=$targetDomain&k=$targetDomain.PreSharedKey.1",
+                listOf(
+                    "x.Enable" to "1",
+                    "x.SSID" to ssid,
+                    "k.KeyPassphrase" to password
+                ),
+                true
             )
         )
 
         val diags = mutableListOf<String>()
-        for ((idx, pair) in attempts.withIndex()) {
-            val (cgiAction, fields) = pair
-            val res = postMainWlanCgi(cgiAction, fields)
+        for ((idx, triple) in attempts.withIndex()) {
+            val (cgiAction, fields, rootCgi) = triple
+            val res = postMainWlanCgi(cgiAction, fields, rootCgi)
             diags += "m${idx + 1}=${res.diagTag}"
             if (res.ok || res.ioError) {
                 // Main Wi-Fi update immediately restarts the radio and disconnects current clients.
@@ -3475,7 +3503,7 @@ class WeHuaweiDriver(
                 useRootCgi = useRootCgi
             )
             if (res1.nextToken.isNotBlank()) cachedToken = res1.nextToken
-            if (!res1.ok && res1.httpCode == 403 && useRootCgi && credentials.password.isNotBlank()) {
+            if (!res1.ok && res1.httpCode == 403 && credentials.password.isNotBlank()) {
                 ontSessionCookie = null
                 if (loginOnt(credentials).success) {
                     val tok2 = fetchOntPageTokenAuthenticated(base, tokenPage, credentials)
@@ -3497,16 +3525,20 @@ class WeHuaweiDriver(
             return res1
         }
 
+        // Exact real Huawei EchoLife ONT (HG8145V5 / DN8245V-56 / TEDATA2) dhcp2.asp protocol:
+        // POST /html/bbsp/dhcpservercfg/set.cgi?z=InternetGatewayDevice.LANDevice.1.LANHostConfigManagement&RequestFile=html/bbsp/dhcpservercfg/dhcp2.asp
+        // Body: z.X_HW_DNSList=<pri>,<sec>&x.X_HW_Token=<token>
         val lanCfgDomain = "InternetGatewayDevice.LANDevice.1.LANHostConfigManagement"
         val attempts = buildList {
-            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.DNSServers" to dnsList), true))
-            add(Triple("set.cgi?y=$lanCfgDomain", listOf("y.DNSServers" to dnsList), true))
+            add(Triple("set.cgi?z=$lanCfgDomain", listOf("z.X_HW_DNSList" to dnsList), false))
+            add(Triple("set.cgi?z=$lanCfgDomain", listOf("z.X_HW_DNSList" to dnsList), true))
+            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), false))
+            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), true))
             add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.DNSServers" to dnsList), false))
-            if (pageHtml.contains("X_HW_DNSList", ignoreCase = true)) {
-                add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), true))
-                add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.X_HW_DNSList" to dnsList), false))
-            }
+            add(Triple("set.cgi?x=$lanCfgDomain", listOf("x.DNSServers" to dnsList), true))
+            add(Triple("set.cgi?y=$lanCfgDomain", listOf("y.DNSServers" to dnsList), false))
             if (pageHtml.contains("X_HW_DHCPPool.1", ignoreCase = true)) {
+                add(Triple("set.cgi?x=$lanCfgDomain.X_HW_DHCPPool.1", listOf("x.DNSServers" to dnsList), false))
                 add(Triple("set.cgi?x=$lanCfgDomain.X_HW_DHCPPool.1", listOf("x.DNSServers" to dnsList), true))
             }
         }
@@ -3517,13 +3549,22 @@ class WeHuaweiDriver(
             val res = postDnsCgi(cgiAction, fields, rootCgi)
             diags += "d${idx + 1}=${res.diagTag}"
             if (res.ok) {
-                runCatching { Thread.sleep(400L) }
-                val verifyHtml = fetchOntPageAuthenticated(base, tokenPage, credentials)
-                val verified = parseHuaweiOntDhcpDns(verifyHtml)
-                if (verified == null || verified.first.equals(cleanPrimary, ignoreCase = true)) {
+                var verified: Pair<String, String>? = null
+                repeat(2) { tryIdx ->
+                    runCatching { Thread.sleep(if (tryIdx == 0) 400L else 700L) }
+                    val verifyHtml = fetchOntPageAuthenticated(base, tokenPage, credentials)
+                    verified = parseHuaweiOntDhcpDns(verifyHtml)
+                    if (verified?.first.equals(cleanPrimary, ignoreCase = true)) {
+                        return@runCatching DriverActionResult(
+                            success = true,
+                            message = "Huawei ONT DNS set to $cleanPrimary${if (cleanSecondary.isNotBlank()) " / $cleanSecondary" else ""}"
+                        )
+                    }
+                }
+                if (verified == null) {
                     return@runCatching DriverActionResult(
                         success = true,
-                        message = "Huawei HG8145V5 DNS set to $cleanPrimary / $cleanSecondary"
+                        message = "Huawei ONT DNS set to $cleanPrimary${if (cleanSecondary.isNotBlank()) " / $cleanSecondary" else ""}"
                     )
                 }
             }
@@ -4132,6 +4173,28 @@ class WeHuaweiDriver(
                 if (ips.isEmpty()) return null
                 return ips[0] to ips.getOrElse(1) { "" }
             }
+
+            // 0. Real Huawei EchoLife ONT `dhcpmainst(...)` constructor used on `dhcp2.asp`
+            //    where column `MainDNS` (typically index 16) holds `X_HW_DNSList` (`"8.8.8.8,8.8.4.4"`).
+            val mainDnsIdx = Regex("""function\s+dhcpmainst\s*\(([^)]+)\)""", RegexOption.IGNORE_CASE)
+                .find(html)
+                ?.groupValues?.getOrNull(1)
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.indexOfFirst {
+                    it.equals("MainDNS", ignoreCase = true) ||
+                        it.equals("DNSServers", ignoreCase = true) ||
+                        it.equals("X_HW_DNSList", ignoreCase = true)
+                }
+                ?.takeIf { it >= 0 }
+                ?: 16
+            Regex("""new\s+dhcpmainst\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .forEach { call ->
+                    val args = extractQuotedJsArgs(call.groupValues[1])
+                    val rawDns = args.getOrNull(mainDnsIdx).orEmpty()
+                    splitPair(rawDns)?.let { return it }
+                }
 
             // 1. Named JS assignment (`DNSServers`, `X_HW_DNSList`, `X_HW_DnsServer`)
             Regex(

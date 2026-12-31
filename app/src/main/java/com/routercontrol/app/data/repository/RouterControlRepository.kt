@@ -5174,11 +5174,15 @@ class RouterControlRepository(
                 )
             } else if (res.fallbackRequired) {
                 postBanner(res.message)
+                val diagSuffix = res.message.substringAfter("(", "").substringBefore(")", "")
+                    .takeIf { it.isNotBlank() && (it.contains("=") || it.startsWith("h")) }
+                    ?.let { " [$it]" }
+                    .orEmpty()
                 openRouterAdminWebView(
                     titleEn = "Change Router DNS",
                     titleAr = "تغيير DNS الراوتر",
-                    hintEn = "Set Primary DNS to $cleanPrimary${if (cleanSecondary.isNotBlank()) " and Secondary to $cleanSecondary" else ""} in DHCP/DNS settings.",
-                    hintAr = "اضبط DNS الأساسي على $cleanPrimary${if (cleanSecondary.isNotBlank()) " والثانوي على $cleanSecondary" else ""} من إعدادات DHCP/DNS."
+                    hintEn = "Set Primary DNS to $cleanPrimary${if (cleanSecondary.isNotBlank()) " and Secondary to $cleanSecondary" else ""} in DHCP/DNS settings.$diagSuffix",
+                    hintAr = "اضبط DNS الأساسي على $cleanPrimary${if (cleanSecondary.isNotBlank()) " والثانوي على $cleanSecondary" else ""} من إعدادات DHCP/DNS.$diagSuffix"
                 )
             } else {
                 postBanner(res.message)

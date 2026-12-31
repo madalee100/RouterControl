@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.6.0` (Build `57` • Released `2026-12-30 — Router Settings Tab (Global DNS, 2.4/5 GHz Channels & Wi-Fi) & ZTE ZXHN H188A V6.0 Support`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.6.1` (Build `58` • Released `2026-12-31 — Huawei ONT (HG8145V5 / DN8245V-56) Native DNS Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.6.0`:**
-> - **New `Router settings` Tab in Network (`NetworkScreen`, `RouterSettingsScreen`, `MainActivity`, EN/AR):**
-> - Expanded the Network frosted-glass segmented capsule switcher from 2 tabs to **3 tabs** (`Guest Wi-Fi` • `Access points` • `Router settings`) with responsive icon-above-label layout so all 3 tabs fit cleanly with zero truncation in English and Arabic RTL.
-> - **Global DNS Catalog & Live Best-DNS Finder (`RouterAuditorEngine`, `RouterControlRepository`):** Added 11 curated global DNS providers (Cloudflare, Google, Quad9, OpenDNS, Control D, NextDNS, AdGuard Ad-Block, Cloudflare Security, Cloudflare Family Safe, AdGuard Family Safe, CleanBrowsing Family) with category filter chips (`All`, `Speed`, `Ad-Block`, `Family`, `Security`), custom IPv4 Primary/Secondary inputs, strict IPv4 validation, and a **Find best DNS for my router** button that runs live parallel RFC 1035 UDP:53 benchmarks and highlights the fastest server for 1-tap apply.
-> - **2.4 GHz & 5 GHz Wi-Fi Channel Optimizer (`RouterAuditorEngine`, `RouterDriver`, drivers):** Added **Find best channels** assist scanning real nearby 2.4 GHz (`1–13`, non-overlapping `1/6/11` scoring) and 5 GHz (`36–48`, `149–165` non-DFS) networks with animated congestion bar charts, `Auto` (`0`) support, and native `setWifiChannel5` across `WeHuaweiDriver`, `WeZteDriver`, `OpenWrtDriver`, and `TpLinkDriver` (with safe WebView fallback on unsupported firmwares).
+> **What's New in `v2.6.1`:**
+> - **Huawei EchoLife ONT Native DNS (`WeHuaweiDriver`, `RouterControlRepository`, `RouterSettingsAndZteH188aTest`):**
+> - Fixed `setOntDnsServers()` falling back to the router WebView (`Change Router DNS`) on WE / Huawei **HG8145V5 (`TEDATA2`)** and **DN8245V-56** firmware: previously it sent `x.DNSServers` (the slave DHCP pool property) and skipped `X_HW_DNSList` whenever the literal name wasn't in the HTML. It now sends the exact `dhcp2.asp` main DHCP DNS call first: `POST /html/bbsp/dhcpservercfg/set.cgi?z=InternetGatewayDevice.LANDevice.1.LANHostConfigManagement&RequestFile=html/bbsp/dhcpservercfg/dhcp2.asp` with `z.X_HW_DNSList=<primary>,<secondary>` (plus root/alias fallbacks).
+> - Enabled automatic `HTTP 403` re-authentication on both subdirectory and root ONT CGI writes inside `postDnsCgi()`, and retried DNS read-back verification.
+> - Upgraded `parseHuaweiOntDhcpDns()` to parse the real `dhcpmainst(...)` JS constructor's `MainDNS` column (handling `\x2e` / `\x2c` hex-escaped IPs) so both current DNS display and post-write verification read the true value from `dhcp2.asp`.
 <!-- AUTO-SYNC:END -->
 
 ---

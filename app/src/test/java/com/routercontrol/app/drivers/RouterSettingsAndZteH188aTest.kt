@@ -83,6 +83,21 @@ class RouterSettingsAndZteH188aTest {
     }
 
     @Test
+    fun huaweiOntDhcpMainstDnsParserReadsMainDnsColumn() {
+        val html = """
+            function dhcpmainst(domain,enable,startip,endip,leasetime,l2relayenable,HGWstartip,HGWendip,STBstartip,STBendip,Camerastartip,Cameraendip,Computerstartip,Computerendip,Phonestartip,Phoneendip,MainDNS,X_HW_Option125Enable,TftpServerEnable,TftpServerAddr) {}
+            var MainDhcpRange = new Array(
+                new dhcpmainst("InternetGatewayDevice.LANDevice.1.LANHostConfigManagement","1","192\x2e168\x2e100\x2e2","192\x2e168\x2e100\x2e254","86400","1","","","","","","","","","","","8\x2e8\x2e8\x2e8\x2c8\x2e8\x2e4\x2e4","0","0",""),
+                null
+            );
+        """.trimIndent()
+        val dns = WeHuaweiDriver.parseHuaweiOntDhcpDns(html)
+        assertNotNull(dns)
+        assertEquals("8.8.8.8", dns!!.first)
+        assertEquals("8.8.4.4", dns.second)
+    }
+
+    @Test
     fun zteH188aLoginEntryAndHexTokenParsingWorks() {
         val json = """{"lockingTime":0,"loginErrMsg":"","sess_token":"abc\x2fdef\x3d1","login_need_refresh":1}"""
         val info = WeZteDriver.parseLoginEntryJson(json)

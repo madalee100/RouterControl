@@ -7,6 +7,16 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-31 — Huawei ONT (HG8145V5 / DN8245V-56) Native DNS Fix
+
+### Fixed
+- **Huawei EchoLife ONT Native DNS (`WeHuaweiDriver`, `RouterControlRepository`, `RouterSettingsAndZteH188aTest`):**
+  - Fixed `setOntDnsServers()` falling back to the router WebView (`Change Router DNS`) on WE / Huawei **HG8145V5 (`TEDATA2`)** and **DN8245V-56** firmware: previously it sent `x.DNSServers` (the slave DHCP pool property) and skipped `X_HW_DNSList` whenever the literal name wasn't in the HTML. It now sends the exact `dhcp2.asp` main DHCP DNS call first: `POST /html/bbsp/dhcpservercfg/set.cgi?z=InternetGatewayDevice.LANDevice.1.LANHostConfigManagement&RequestFile=html/bbsp/dhcpservercfg/dhcp2.asp` with `z.X_HW_DNSList=<primary>,<secondary>` (plus root/alias fallbacks).
+  - Enabled automatic `HTTP 403` re-authentication on both subdirectory and root ONT CGI writes inside `postDnsCgi()`, and retried DNS read-back verification.
+  - Upgraded `parseHuaweiOntDhcpDns()` to parse the real `dhcpmainst(...)` JS constructor's `MainDNS` column (handling `\x2e` / `\x2c` hex-escaped IPs) so both current DNS display and post-write verification read the true value from `dhcp2.asp`.
+  - Added subdirectory `html/amp/wlanbasic/set.cgi` fallback to `setOntMainWifiCredentials()` to improve 2.4/5 GHz Wi-Fi updates on WE Egypt Huawei ONTs.
+  - Surfaced concise CGI diagnostic codes (`[d1=...]`) in the WebView fallback hint if a router firmware ever rejects a DNS change.
+
 ## [2.6.0] - 2026-12-30 — Router Settings Tab (Global DNS, 2.4/5 GHz Channels & Wi-Fi) & ZTE ZXHN H188A V6.0 Support
 
 ### Added & Improved
