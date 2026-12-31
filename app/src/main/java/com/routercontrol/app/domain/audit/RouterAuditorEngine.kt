@@ -34,6 +34,7 @@ class RouterAuditorEngine(
         gatewayIp: String,
         config: RouterConfigSnapshot,
         nearbyChannelCounts: Map<Int, Int> = emptyMap(),
+        nearbyChannelCounts5: Map<Int, Int> = emptyMap(),
         probeLiveNetwork: Boolean = true,
         ispPlanDownMbps: Double? = null,
         measuredDownMbps: Double? = null
@@ -46,20 +47,61 @@ class RouterAuditorEngine(
             listOf(53, 80)
         }
 
+        val resolvedConfig = if (config.upnpEnabled == null && probeLiveNetwork) {
+            val probedUpnp = probeUpnpIgdActive(gatewayIp)
+            if (probedUpnp != null) config.copy(upnpEnabled = probedUpnp) else config
+        } else {
+            config
+        }
+
         val dnsResults = if (probeLiveNetwork) {
-            benchmarkDnsServers(currentDnsPrimary = config.currentDnsPrimary)
+            benchmarkDnsServers(currentDnsPrimary = resolvedConfig.currentDnsPrimary)
         } else {
             defaultMockDnsBenchmarks()
         }
 
         evaluateAudit(
-            config = config,
+            config = resolvedConfig,
             openPorts = openPorts,
             nearbyChannelCounts = nearbyChannelCounts,
+            nearbyChannelCounts5 = nearbyChannelCounts5,
             dnsBenchmarks = dnsResults,
             ispPlanDownMbps = ispPlanDownMbps,
             measuredDownMbps = measuredDownMbps
         )
+    }
+
+    /**
+     * Sends a single unicast SSDP M-SEARCH for InternetGatewayDevice:1 directly to the gateway.
+     * Returns `true` ONLY if the router affirmatively responds with an IGD service; otherwise `null`
+     * (never assumes UPnP is active when silent or blocked).
+     */
+    internal fun probeUpnpIgdActive(gatewayIp: String, timeoutMs: Int = 550): Boolean? {
+        if (!isValidIpv4(gatewayIp)) return null
+        return runCatching {
+            val query = (
+                "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: 239.255.255.250:1900\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 1\r\n" +
+                    "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n"
+                ).toByteArray(Charsets.UTF_8)
+            val target = InetAddress.getByName(gatewayIp)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = timeoutMs
+                socket.send(DatagramPacket(query, query.size, target, 1900))
+                val buf = ByteArray(2048)
+                val resp = DatagramPacket(buf, buf.size)
+                socket.receive(resp)
+                val text = String(resp.data, 0, resp.length, Charsets.UTF_8)
+                val fromGateway = resp.address?.hostAddress == gatewayIp
+                if (fromGateway && text.contains("InternetGatewayDevice", ignoreCase = true)) {
+                    true
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
     }
 
     /**
@@ -71,72 +113,91 @@ class RouterAuditorEngine(
         nearbyChannelCounts: Map<Int, Int>,
         dnsBenchmarks: List<DnsBenchmarkResult>,
         ispPlanDownMbps: Double? = null,
-        measuredDownMbps: Double? = null
+        measuredDownMbps: Double? = null,
+        nearbyChannelCounts5: Map<Int, Int> = emptyMap()
     ): AuditReport {
         var score = 100
         val recs = mutableListOf<AuditRecommendation>()
 
-        // 1. Wi-Fi Encryption Check
-        val enc = config.wifiEncryption.uppercase()
-        when {
-            enc.contains("OPEN") || enc.contains("WEP") -> {
-                score -= 30
-                recs += AuditRecommendation(
-                    id = "wifi_enc_critical",
-                    category = "Security",
-                    severity = AuditSeverity.CRITICAL,
-                    titleEn = "Insecure Wi-Fi Encryption ($enc)",
-                    titleAr = "تشفير الواي فاي غير آمن ($enc)",
-                    detailEn = "Your Wi-Fi network can be cracked in minutes.",
-                    detailAr = "يمكن اختراق شبكتك في دقائق بسبب التشفير الضعيف.",
-                    actionHintEn = "Switch Wi-Fi security to WPA2-AES or WPA3 immediately.",
-                    actionHintAr = "حوّل تشفير الواي فاي فوراً إلى WPA2-AES أو WPA3.",
-                    fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
-                )
-            }
-            enc.contains("TKIP") || (enc.contains("WPA") && !enc.contains("WPA2") && !enc.contains("WPA3")) -> {
-                score -= 15
-                recs += AuditRecommendation(
-                    id = "wifi_enc_warn",
-                    category = "Security",
-                    severity = AuditSeverity.WARNING,
-                    titleEn = "Legacy Wi-Fi Encryption ($enc)",
-                    titleAr = "تشفير واي فاي قديم ($enc)",
-                    detailEn = "TKIP/WPA1 degrades both security and max Wi-Fi speed.",
-                    detailAr = "تشفير TKIP يضعف الأمان ويقلل سرعة الواي فاي القصوى.",
-                    actionHintEn = "Use WPA2-AES (CCMP) or WPA3-Personal.",
-                    actionHintAr = "استخدم WPA2-AES أو WPA3.",
-                    fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
-                )
-            }
-            else -> {
-                recs += AuditRecommendation(
-                    id = "wifi_enc_pass",
-                    category = "Security",
-                    severity = AuditSeverity.PASS,
-                    titleEn = "Strong Wi-Fi Encryption ($enc)",
-                    titleAr = "تشفير واي فاي قوي ($enc)",
-                    detailEn = "Modern AES/WPA2-WPA3 encryption is active.",
-                    detailAr = "تشفير قوي وحديث مفعّل على الشبكة.",
-                    actionHintEn = "No change needed.",
-                    actionHintAr = "لا يلزم أي تعديل."
-                )
+        // 1. Wi-Fi Encryption Check (2.4 GHz & 5 GHz)
+        fun evaluateBandEncryption(encRaw: String, bandLabel: String?, idSuffix: String) {
+            val enc = encRaw.uppercase()
+            val bandEn = if (bandLabel != null) " ($bandLabel)" else ""
+            val bandAr = if (bandLabel != null) " ($bandLabel)" else ""
+            when {
+                enc.contains("OPEN") || enc.contains("WEP") -> {
+                    score -= 30
+                    recs += AuditRecommendation(
+                        id = "wifi_enc_critical$idSuffix",
+                        category = "Security",
+                        severity = AuditSeverity.CRITICAL,
+                        titleEn = "Insecure Wi-Fi Encryption$bandEn ($enc)",
+                        titleAr = "تشفير الواي فاي$bandAr غير آمن ($enc)",
+                        detailEn = "Your Wi-Fi network$bandEn can be cracked in minutes.",
+                        detailAr = "يمكن اختراق شبكتك$bandAr في دقائق بسبب التشفير الضعيف.",
+                        actionHintEn = "Switch Wi-Fi security$bandEn to WPA2-AES or WPA3 immediately.",
+                        actionHintAr = "حوّل تشفير الواي فاي$bandAr فوراً إلى WPA2-AES أو WPA3.",
+                        fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
+                    )
+                }
+                enc.contains("TKIP") || (enc.contains("WPA") && !enc.contains("WPA2") && !enc.contains("WPA3")) -> {
+                    score -= 15
+                    recs += AuditRecommendation(
+                        id = "wifi_enc_warn$idSuffix",
+                        category = "Security",
+                        severity = AuditSeverity.WARNING,
+                        titleEn = "Legacy Wi-Fi Encryption$bandEn ($enc)",
+                        titleAr = "تشفير واي فاي$bandAr قديم ($enc)",
+                        detailEn = "TKIP/WPA1 degrades both security and max Wi-Fi speed$bandEn.",
+                        detailAr = "تشفير TKIP يضعف الأمان ويقلل سرعة الواي فاي القصوى$bandAr.",
+                        actionHintEn = "Use WPA2-AES (CCMP) or WPA3-Personal$bandEn.",
+                        actionHintAr = "استخدم WPA2-AES أو WPA3$bandAr.",
+                        fixType = AuditFixType.UPGRADE_WIFI_ENCRYPTION
+                    )
+                }
+                else -> {
+                    recs += AuditRecommendation(
+                        id = "wifi_enc_pass$idSuffix",
+                        category = "Security",
+                        severity = AuditSeverity.PASS,
+                        titleEn = "Strong Wi-Fi Encryption$bandEn ($enc)",
+                        titleAr = "تشفير واي فاي$bandAr قوي ($enc)",
+                        detailEn = "Modern AES/WPA2-WPA3 encryption is active$bandEn.",
+                        detailAr = "تشفير قوي وحديث مفعّل على الشبكة$bandAr.",
+                        actionHintEn = "No change needed.",
+                        actionHintAr = "لا يلزم أي تعديل."
+                    )
+                }
             }
         }
 
-        // 2. WPS Vulnerability Check
-        if (config.wpsEnabled) {
+        val hasEnc5 = !config.wifiEncryption5.isNullOrBlank()
+        evaluateBandEncryption(config.wifiEncryption, if (hasEnc5) "2.4 GHz" else null, "")
+        if (hasEnc5) {
+            evaluateBandEncryption(config.wifiEncryption5.orEmpty(), "5 GHz", "_5")
+        }
+
+        // 2. WPS Vulnerability Check (2.4 GHz & 5 GHz)
+        val wps24 = config.wpsEnabled
+        val wps5 = config.wpsEnabled5 == true
+        if (wps24 || wps5) {
+            val wpsBandSuffix = when {
+                wps24 && wps5 -> " (2.4 GHz & 5 GHz)"
+                wps5 -> " (5 GHz)"
+                config.wpsEnabled5 == false -> " (2.4 GHz)"
+                else -> ""
+            }
             score -= 15
             recs += AuditRecommendation(
                 id = "wps_enabled",
                 category = "Security",
                 severity = AuditSeverity.CRITICAL,
-                titleEn = "WPS Is Enabled",
-                titleAr = "ثغرة WPS مفعّلة على الراوتر",
+                titleEn = "WPS Is Enabled$wpsBandSuffix",
+                titleAr = "ثغرة WPS مفعّلة على الراوتر$wpsBandSuffix",
                 detailEn = "WPS PIN brute-force attacks can bypass strong Wi-Fi passwords.",
                 detailAr = "ميزة WPS معروفة بثغرات التخمين التي تسمح بكسر باسورد الواي فاي.",
-                actionHintEn = "Disable WPS in Wireless Settings.",
-                actionHintAr = "أغلق ميزة WPS فوراً من إعدادات الواي فاي.",
+                actionHintEn = "Disable WPS in Wireless Settings$wpsBandSuffix.",
+                actionHintAr = "أغلق ميزة WPS فوراً من إعدادات الواي فاي$wpsBandSuffix.",
                 fixType = AuditFixType.DISABLE_WPS
             )
         }
@@ -191,20 +252,36 @@ class RouterAuditorEngine(
             )
         }
 
-        if (config.upnpEnabled) {
-            score -= 5
-            recs += AuditRecommendation(
-                id = "upnp_info",
-                category = "Security",
-                severity = AuditSeverity.INFO,
-                titleEn = "UPnP Is Active",
-                titleAr = "بروتوكول UPnP مفعّل",
-                detailEn = "Useful for gaming consoles (Open NAT), but disables automatic port control.",
-                detailAr = "مفيد لأجهزة الألعاب (Open NAT)، لكن يُنصح بإغلاقه إذا لم تكن تلعب أونلاين.",
-                actionHintEn = "Keep ON only if needed for PlayStation/Xbox NAT.",
-                actionHintAr = "أبقِه مفعلاً فقط لو تستخدم كونسول للألعاب أونلاين.",
-                fixType = AuditFixType.DISABLE_UPNP
-            )
+        when (config.upnpEnabled) {
+            true -> {
+                score -= 5
+                recs += AuditRecommendation(
+                    id = "upnp_info",
+                    category = "Security",
+                    severity = AuditSeverity.INFO,
+                    titleEn = "UPnP Is Active",
+                    titleAr = "بروتوكول UPnP مفعّل",
+                    detailEn = "Useful for gaming consoles (Open NAT), but disables automatic port control.",
+                    detailAr = "مفيد لأجهزة الألعاب (Open NAT)، لكن يُنصح بإغلاقه إذا لم تكن تلعب أونلاين.",
+                    actionHintEn = "Keep ON only if needed for PlayStation/Xbox NAT.",
+                    actionHintAr = "أبقِه مفعلاً فقط لو تستخدم كونسول للألعاب أونلاين.",
+                    fixType = AuditFixType.DISABLE_UPNP
+                )
+            }
+            false -> {
+                recs += AuditRecommendation(
+                    id = "upnp_disabled",
+                    category = "Security",
+                    severity = AuditSeverity.PASS,
+                    titleEn = "UPnP Is Disabled",
+                    titleAr = "بروتوكول UPnP مغلق",
+                    detailEn = "Automatic port forwarding is turned off on your router.",
+                    detailAr = "ميزة فتح البورتات التلقائية (UPnP) مغلقة على الراوتر.",
+                    actionHintEn = "No change needed.",
+                    actionHintAr = "لا يلزم أي تعديل."
+                )
+            }
+            null -> Unit // Unknown (router did not report UPnP and did not reply to SSDP IGD) — never fabricate a warning
         }
 
         // 5. Wi-Fi 2.4GHz Channel Recommendation (non-overlapping 1, 6, 11)
@@ -217,20 +294,54 @@ class RouterAuditorEngine(
         } ?: 11
         val currentCongestion = nearbyChannelCounts[config.wifiChannel24] ?: 0
         val bestCongestion = nearbyChannelCounts[bestCh] ?: 0
-        if (config.wifiChannel24 != bestCh && currentCongestion > bestCongestion + 1) {
+        if (!config.autoChannel24 &&
+            config.wifiChannel24 in 1..13 &&
+            nearbyChannelCounts.isNotEmpty() &&
+            config.wifiChannel24 != bestCh &&
+            currentCongestion > bestCongestion + 1
+        ) {
             score -= 8
             recs += AuditRecommendation(
                 id = "wifi_channel_opt",
-                category = "Wi-Fi",
+                category = "Wi-Fi 2.4G",
                 severity = AuditSeverity.WARNING,
                 titleEn = "Crowded 2.4 GHz Channel (${config.wifiChannel24})",
-                titleAr = "قناة الواي فاي ${config.wifiChannel24} مزدحمة",
+                titleAr = "قناة 2.4 GHz رقم ${config.wifiChannel24} مزدحمة",
                 detailEn = "$currentCongestion nearby networks overlap channel ${config.wifiChannel24}.",
                 detailAr = "يوجد $currentCongestion شبكات مجاورة تسبب تشويشاً على القناة ${config.wifiChannel24}.",
                 actionHintEn = "Switch 2.4 GHz channel to Channel $bestCh for lower interference.",
-                actionHintAr = "انقل قناة 2.4GHz إلى القناة $bestCh لاستقرار وسرعة أفضل.",
+                actionHintAr = "انقل قناة 2.4 GHz إلى القناة $bestCh لاستقرار وسرعة أفضل.",
                 fixType = AuditFixType.OPTIMIZE_WIFI_CHANNEL,
                 fixValue = bestCh.toString()
+            )
+        }
+
+        // 5b. Wi-Fi 5GHz Channel Recommendation (standard non-DFS 36–48, 149–165)
+        val bestCh5 = recommendBestChannel5(
+            nearbyChannelCounts5,
+            currentChannel = config.wifiChannel5.takeIf { it in 36..165 }
+        )
+        val currentCongestion5 = nearbyChannelCounts5[config.wifiChannel5] ?: 0
+        val bestCongestion5 = nearbyChannelCounts5[bestCh5] ?: 0
+        if (!config.autoChannel5 &&
+            config.wifiChannel5 in 36..165 &&
+            nearbyChannelCounts5.isNotEmpty() &&
+            config.wifiChannel5 != bestCh5 &&
+            currentCongestion5 > bestCongestion5 + 1
+        ) {
+            score -= 8
+            recs += AuditRecommendation(
+                id = "wifi_channel_opt_5",
+                category = "Wi-Fi 5G",
+                severity = AuditSeverity.WARNING,
+                titleEn = "Crowded 5 GHz Channel (${config.wifiChannel5})",
+                titleAr = "قناة 5 GHz رقم ${config.wifiChannel5} مزدحمة",
+                detailEn = "$currentCongestion5 nearby networks share 5 GHz channel ${config.wifiChannel5}.",
+                detailAr = "يوجد $currentCongestion5 شبكات مجاورة على قناة 5 GHz رقم ${config.wifiChannel5}.",
+                actionHintEn = "Switch 5 GHz channel to Channel $bestCh5 for cleaner high-speed Wi-Fi.",
+                actionHintAr = "انقل قناة 5 GHz إلى القناة $bestCh5 لأداء أسرع وأكثر استقراراً.",
+                fixType = AuditFixType.OPTIMIZE_WIFI_CHANNEL_5,
+                fixValue = bestCh5.toString()
             )
         }
 
@@ -362,7 +473,9 @@ class RouterAuditorEngine(
             recommendations = recs.sortedBy { it.severity.ordinal },
             openGatewayPorts = openPorts,
             recommendedChannel24 = bestCh,
+            recommendedChannel5 = bestCh5,
             channelCongestion = nearbyChannelCounts,
+            channelCongestion5 = nearbyChannelCounts5,
             dnsBenchmarks = dnsBenchmarks
         )
     }

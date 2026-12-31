@@ -40,6 +40,7 @@ enum class AuditFixType {
     APPLY_FASTEST_DNS,
     DISABLE_WPS,
     OPTIMIZE_WIFI_CHANNEL,
+    OPTIMIZE_WIFI_CHANNEL_5,
     DISABLE_UPNP,
     DISABLE_REMOTE_MGMT,
     CLOSE_INSECURE_PORTS,
@@ -330,8 +331,10 @@ data class RouterConfigSnapshot(
     val cpuUsagePercent: Int = 0,
     val ramUsagePercent: Int = 0,
     val wifiEncryption: String = "WPA2-AES",
+    val wifiEncryption5: String? = null,
     val wpsEnabled: Boolean = false,
-    val upnpEnabled: Boolean = true,
+    val wpsEnabled5: Boolean? = null,
+    val upnpEnabled: Boolean? = null,
     val remoteManagementEnabled: Boolean = false,
     val usingDefaultAdminPassword: Boolean = false,
     val currentDnsPrimary: String = "192.168.1.1",
@@ -370,7 +373,9 @@ data class AuditReport(
     val recommendations: List<AuditRecommendation>,
     val openGatewayPorts: List<Int> = emptyList(),
     val recommendedChannel24: Int = 11,
+    val recommendedChannel5: Int = 36,
     val channelCongestion: Map<Int, Int> = emptyMap(),
+    val channelCongestion5: Map<Int, Int> = emptyMap(),
     val dnsBenchmarks: List<DnsBenchmarkResult> = emptyList()
 )
 

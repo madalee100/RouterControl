@@ -544,7 +544,8 @@
     <string name="protection_fix_now">إصلاح الآن</string>
     <string name="protection_fix_apply_dns">تفعيل أسرع DNS (ضغطة واحدة)</string>
     <string name="protection_fix_disable_wps">إغلاق WPS (ضغطة واحدة)</string>
-    <string name="protection_fix_switch_channel">التحويل لأفضل قناة (ضغطة واحدة)</string>
+    <string name="protection_fix_switch_channel">تحويل 2.4 GHz لأفضل قناة (ضغطة واحدة)</string>
+    <string name="protection_fix_switch_channel_5">تحويل 5 GHz لأفضل قناة (ضغطة واحدة)</string>
     <string name="protection_fix_disable_upnp">إغلاق UPnP (ضغطة واحدة)</string>
     <string name="protection_fix_disable_remote">إغلاق الإدارة عن بُعد (ضغطة واحدة)</string>
     <string name="protection_fix_enable_reboot">تفعيل ريستارت أسبوعي تلقائي</string>
@@ -764,6 +765,7 @@
     <string name="audit_empty_sub">شغّل الفحص لمعرفة حالة أمان الراوتر وخط VDSL وقنوات الواي فاي.</string>
     <string name="audit_health_title">تقييم أمان وأداء الراوتر</string>
     <string name="audit_best_channel">أفضل قناة 2.4 GHz: %1$d</string>
+    <string name="audit_best_channels_dual">الأفضل: 2.4G قناة %1$d • 5G قناة %2$d</string>
     <string name="audit_family_safe_badge">آمن للعائلة</string>
     <string name="audit_dns_fastest_badge">الأسرع</string>
     <string name="audit_dns_unreachable">غير متاح</string>

@@ -93,6 +93,7 @@ import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmSoftButton
+import com.routercontrol.app.ui.components.Channel5GhzBarChart
 import com.routercontrol.app.ui.components.WifiChannelGraph
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.theme.CalmTone
@@ -1104,75 +1105,6 @@ private fun DnsPresetRow(
                 tone = latencyTone,
                 ltrText = latencyMs > 0
             )
-        }
-    }
-}
-
-@Composable
-private fun Channel5GhzBarChart(
-    channelCounts5: Map<Int, Int>,
-    recommendedChannel: Int
-) {
-    val p = LocalCalmPalette.current
-    val channels = RouterAuditorEngine.CHANNELS_5_NON_DFS
-    val maxCount = (channelCounts5.values.maxOrNull() ?: 3).coerceAtLeast(3)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(94.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(p.cardSoft)
-            .border(1.dp, p.border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.Bottom
-    ) {
-        channels.forEach { ch ->
-            val count = channelCounts5[ch] ?: 0
-            val targetRatio = ((count.toFloat() / maxCount.toFloat()) * 0.78f).coerceAtLeast(0.10f)
-            val animRatio by animateFloatAsState(
-                targetValue = targetRatio,
-                animationSpec = tween(420),
-                label = "ch5_$ch"
-            )
-            val isRec = ch == recommendedChannel
-            val barColor = when {
-                isRec -> p.green.text
-                count >= 3 -> p.danger.text
-                count >= 2 -> p.orange.text
-                else -> p.blue.text
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom
-            ) {
-                if (count > 0) {
-                    Text(
-                        text = "$count",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.muted
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height((animRatio * 56f).dp.coerceAtLeast(6.dp))
-                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                        .background(barColor.copy(alpha = if (isRec) 0.95f else 0.72f))
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "$ch",
-                    fontSize = 9.5.sp,
-                    fontWeight = if (isRec) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    color = if (isRec) p.green.text else p.muted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
         }
     }
 }

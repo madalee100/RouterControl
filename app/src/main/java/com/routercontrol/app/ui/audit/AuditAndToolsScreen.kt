@@ -59,6 +59,7 @@ import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmPill
 import com.routercontrol.app.ui.components.CalmPulseDot
 import com.routercontrol.app.ui.components.CalmScoreRing
+import com.routercontrol.app.ui.components.Channel5GhzBarChart
 import com.routercontrol.app.ui.components.WifiChannelGraph
 import com.routercontrol.app.ui.components.calm
 import kotlinx.coroutines.launch
@@ -154,7 +155,11 @@ fun AuditAndToolsScreen(
                     ) {
                         CalmPulseDot(color = auditGlow, size = 6.dp, active = true)
                         Text(
-                            text = stringResource(R.string.audit_best_channel, auditReport.recommendedChannel24),
+                            text = stringResource(
+                                R.string.audit_best_channels_dual,
+                                auditReport.recommendedChannel24,
+                                auditReport.recommendedChannel5
+                            ),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -171,8 +176,13 @@ fun AuditAndToolsScreen(
                         maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
+                    val encSummary = if (!routerConfig.wifiEncryption5.isNullOrBlank()) {
+                        "2.4G: ${routerConfig.wifiEncryption} • 5G: ${routerConfig.wifiEncryption5}"
+                    } else {
+                        routerConfig.wifiEncryption
+                    }
                     Text(
-                        text = "${routerConfig.modelName} • ${routerConfig.wifiEncryption}",
+                        text = "${routerConfig.modelName} • $encSummary",
                         fontSize = 11.5.sp,
                         lineHeight = 15.sp,
                         color = Color.White.copy(alpha = 0.84f),
@@ -230,7 +240,7 @@ fun AuditAndToolsScreen(
                 }
             }
 
-            // Wi-Fi 2.4GHz Channel Congestion Graph (animated bars!)
+            // Wi-Fi 2.4 GHz & 5 GHz Channel Congestion Graphs
             item(key = "channels") {
                 CalmCard {
                     Text(
@@ -239,9 +249,28 @@ fun AuditAndToolsScreen(
                         fontWeight = FontWeight.Bold,
                         color = p.text
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.rs_ch24_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
                     WifiChannelGraph(
                         channelCounts = auditReport.channelCongestion,
                         recommendedChannel = auditReport.recommendedChannel24
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.rs_ch5_title),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.muted
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Channel5GhzBarChart(
+                        channelCounts5 = auditReport.channelCongestion5,
+                        recommendedChannel = auditReport.recommendedChannel5
                     )
                 }
             }

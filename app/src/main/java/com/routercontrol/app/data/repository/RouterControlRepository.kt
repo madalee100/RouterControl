@@ -1339,7 +1339,15 @@ class RouterControlRepository(
         } else {
             null
         }
-        val config = if (liveCh24 != null) rawConfig.copy(wifiChannel24 = liveCh24) else rawConfig
+        val liveCh5 = if (gw.isOnWifi && gw.frequencyMhz in 5150..5850) {
+            GatewayDiscovery.frequencyToChannel(gw.frequencyMhz).takeIf { it in 36..165 }
+        } else {
+            null
+        }
+        val config = rawConfig.copy(
+            wifiChannel24 = liveCh24 ?: rawConfig.wifiChannel24,
+            wifiChannel5 = liveCh5 ?: rawConfig.wifiChannel5
+        )
         _routerConfig.value = config
 
         // Sync actual Guest Wi-Fi ON/OFF status from live router first; fall back to Cloud Relay Hub if unreachable/busy
@@ -4076,7 +4084,21 @@ class RouterControlRepository(
                 val ch = rec.fixValue.toIntOrNull() ?: (_auditReport.value?.recommendedChannel24 ?: 11)
                 val r = driver.setWifiChannel(creds, ch)
                 if (r.success) {
-                    _routerConfig.value = _routerConfig.value.copy(wifiChannel24 = ch)
+                    _routerConfig.value = _routerConfig.value.copy(wifiChannel24 = ch, autoChannel24 = false)
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio24 = _wifiSettings.value.radio24.copy(channel = ch, autoChannel = false)
+                    )
+                }
+                r
+            }
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL_5 -> {
+                val ch = rec.fixValue.toIntOrNull() ?: (_auditReport.value?.recommendedChannel5 ?: 36)
+                val r = driver.setWifiChannel5(creds, ch)
+                if (r.success) {
+                    _routerConfig.value = _routerConfig.value.copy(wifiChannel5 = ch, autoChannel5 = false)
+                    _wifiSettings.value = _wifiSettings.value.copy(
+                        radio5 = _wifiSettings.value.radio5.copy(channel = ch, autoChannel = false)
+                    )
                 }
                 r
             }
@@ -4155,6 +4177,7 @@ class RouterControlRepository(
             AuditFixType.APPLY_FASTEST_DNS,
             AuditFixType.DISABLE_WPS,
             AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL_5,
             AuditFixType.ENABLE_WEEKLY_REBOOT
         )
         val targets = report.recommendations.filter { !it.isResolved && it.fixType in autoFixTypes }
@@ -4179,17 +4202,19 @@ class RouterControlRepository(
     suspend fun runFullAudit(): AuditReport {
         val gw = gatewayDiscovery.discover()
         val scanResults = if (gw.isOnWifi) gatewayDiscovery.getWifiScanResults() else emptyList()
-        val channelCounts = if (scanResults.isNotEmpty()) {
-            scanResults.filter { it.frequency in 2400..2500 }
-                .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
-                .eachCount()
-        } else {
-            mapOf(1 to 2, 6 to 6, 11 to 1)
-        }
+        val channelCounts = scanResults
+            .filter { it.frequency in 2400..2500 }
+            .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
+            .eachCount()
+        val channelCounts5 = scanResults
+            .filter { it.frequency in 5150..5850 }
+            .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
+            .eachCount()
         val report = auditor.runFullAudit(
             gatewayIp = _activeProfile.value.gatewayIp,
             config = _routerConfig.value,
             nearbyChannelCounts = channelCounts,
+            nearbyChannelCounts5 = channelCounts5,
             probeLiveNetwork = gw.isOnWifi,
             ispPlanDownMbps = _quota.value.ispPlanSpeedDownMbps,
             measuredDownMbps = _bandwidth.value.downloadMbps.takeIf { it > 0.0 }
@@ -5224,11 +5249,15 @@ class RouterControlRepository(
                 scannedAtMillis = System.currentTimeMillis()
             )
             _channelScanReport.value = report
-            if (counts24.isNotEmpty()) {
-                _auditReport.value = _auditReport.value?.copy(
-                    channelCongestion = counts24,
-                    recommendedChannel24 = best24
-                )
+            if (counts24.isNotEmpty() || counts5.isNotEmpty()) {
+                _auditReport.value?.let { current ->
+                    _auditReport.value = current.copy(
+                        channelCongestion = if (counts24.isNotEmpty()) counts24 else current.channelCongestion,
+                        recommendedChannel24 = if (counts24.isNotEmpty()) best24 else current.recommendedChannel24,
+                        channelCongestion5 = if (counts5.isNotEmpty()) counts5 else current.channelCongestion5,
+                        recommendedChannel5 = if (counts5.isNotEmpty()) best5 else current.recommendedChannel5
+                    )
+                }
             }
             postBanner(
                 if (report.scanSucceeded) {

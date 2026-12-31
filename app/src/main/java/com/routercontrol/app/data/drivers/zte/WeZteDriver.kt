@@ -491,14 +491,56 @@ class WeZteDriver(
         val dns1 = extractPara(dhcpXml, "DNSServer1")?.takeIf { it.isNotBlank() } ?: "192.168.1.1"
         val dns2 = extractPara(dhcpXml, "DNSServer2")?.takeIf { it.isNotBlank() }.orEmpty()
 
+        // Fetch UPnP status (returns null when unavailable — never assumes UPnP is active)
+        val upnpStatus = runCatching {
+            var detected: Boolean? = null
+            for ((viewTag, dataTag) in ZTE_UPNP_ENDPOINTS) {
+                warmMenuView(base, viewTag)
+                val xml = httpGetText("$base/?_type=menuData&_tag=$dataTag&_=${nextGuid()}", base)
+                val parsed = parseZteUpnpEnabled(xml)
+                if (parsed != null) {
+                    detected = parsed
+                    break
+                }
+            }
+            detected
+        }.getOrNull()
+
+        // Fetch dual-band (2.4 GHz & 5 GHz) Wi-Fi channels, SSIDs, and encryption
+        val wifiSnapshot = runCatching {
+            warmMenuView(base, "wlanConfig&Menu3Location=0")
+            val basicXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanbasicadconf_lua.lua&_=${nextGuid()}", base)
+                .ifBlank { httpGetText("$base/?_type=menuData&_tag=wlan_basic_lua.lua&_=${nextGuid()}", base) }
+            val ssidXml = httpGetText("$base/?_type=menuData&_tag=wlan_wlanssidconf_lua.lua&_=${nextGuid()}", base)
+                .ifBlank { basicXml }
+            val wifiSettings = parseZteWifiSettings(basicXml, ssidXml)
+            val (enc24, enc5) = parseZteBandEncryptions(ssidXml)
+            Triple(wifiSettings, enc24, enc5)
+        }.getOrNull()
+
+        val wifiSettings = wifiSnapshot?.first
+        val enc24 = wifiSnapshot?.second?.takeIf { it.isNotBlank() } ?: "WPA2-AES"
+        val enc5 = wifiSnapshot?.third?.takeIf { it.isNotBlank() }
+
         RouterConfigSnapshot(
             modelName = statusInfo.modelName.ifBlank { "ZTE ZXHN H188A / WE Gateway" },
             firmwareVersion = statusInfo.firmwareVersion.ifBlank { "V6.0" },
             uptimeSeconds = statusInfo.uptimeSeconds,
             cpuUsagePercent = statusInfo.cpuUsagePercent,
             ramUsagePercent = statusInfo.ramUsagePercent,
+            wifiEncryption = enc24,
+            wifiEncryption5 = enc5,
+            upnpEnabled = upnpStatus,
             currentDnsPrimary = dns1,
             currentDnsSecondary = dns2,
+            wifiChannel24 = wifiSettings?.radio24?.channel?.takeIf { it in 1..13 } ?: 6,
+            wifiChannel5 = wifiSettings?.radio5?.channel?.takeIf { it in 36..165 } ?: 36,
+            autoChannel24 = wifiSettings?.radio24?.autoChannel ?: false,
+            autoChannel5 = wifiSettings?.radio5?.autoChannel ?: false,
+            ssid24 = wifiSettings?.radio24?.ssid.orEmpty(),
+            password24 = wifiSettings?.radio24?.password.orEmpty(),
+            ssid5 = wifiSettings?.radio5?.ssid.orEmpty(),
+            password5 = wifiSettings?.radio5?.password.orEmpty(),
             vdslStats = dslStats
         )
     }
@@ -605,6 +647,62 @@ class WeZteDriver(
                     DriverActionResult(ok, if (ok) "WPS disabled on ZTE" else "Open ZTE WebView to disable WPS", fallbackRequired = !ok)
                 }
             }.getOrElse { DriverActionResult(false, "Open ZTE WebView to disable WPS", fallbackRequired = true) }
+        }
+
+    override suspend fun setUpnpEnabled(credentials: RouterCredentials, enabled: Boolean): DriverActionResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = credentials.baseUrl.trimEnd('/')
+                if (!ensureLoggedIn(credentials, base)) {
+                    return@runCatching DriverActionResult(false, "ZTE login failed — open WebView", fallbackRequired = true)
+                }
+                val flag = if (enabled) "1" else "0"
+                for ((viewTag, dataTag) in ZTE_UPNP_ENDPOINTS) {
+                    warmMenuView(base, viewTag)
+                    refreshSessionToken(base, dataTag)
+                    val form = FormBody.Builder()
+                        .add("IF_ACTION", "Apply")
+                        .add("Enable", flag)
+                        .add("EnableUPnP", flag)
+                        .add("UpnpEnable", flag)
+                        .add("_sessionTOKEN", sessionToken)
+                        .build()
+                    val respBody = client.newCall(
+                        Request.Builder()
+                            .url("$base/?_type=menuData&_tag=$dataTag&_=${nextGuid()}")
+                            .header("Referer", "$base/")
+                            .header("X-Requested-With", "XMLHttpRequest")
+                            .post(form)
+                            .build()
+                    ).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    }
+                    val explicitlyAccepted = respBody.contains("IF_ERRORSTR", ignoreCase = true) &&
+                        isZteWriteAccepted(respBody) &&
+                        !isZteSessionTimeout(respBody)
+                    if (explicitlyAccepted) {
+                        val verifyXml = httpGetText("$base/?_type=menuData&_tag=$dataTag&_=${nextGuid()}", base)
+                        val verified = parseZteUpnpEnabled(verifyXml)
+                        if (verified == null || verified == enabled) {
+                            return@runCatching DriverActionResult(
+                                true,
+                                if (enabled) "UPnP enabled on ZTE" else "UPnP disabled on ZTE"
+                            )
+                        }
+                    }
+                }
+                DriverActionResult(
+                    false,
+                    "Open ZTE WebView to ${if (enabled) "enable" else "disable"} UPnP",
+                    fallbackRequired = true
+                )
+            }.getOrElse {
+                DriverActionResult(
+                    false,
+                    "Open ZTE WebView to ${if (enabled) "enable" else "disable"} UPnP",
+                    fallbackRequired = true
+                )
+            }
         }
 
     override suspend fun setWifiChannel(credentials: RouterCredentials, channel24: Int): DriverActionResult =
@@ -1008,6 +1106,75 @@ class WeZteDriver(
                 hasDualBand = ssid5.isNotBlank() || ch5 > 0,
                 loadedFromRouter = true
             )
+        }
+
+        val ZTE_UPNP_ENDPOINTS: List<Pair<String, String>> = listOf(
+            "upnp&Menu3Location=0" to "upnp_lua.lua",
+            "upnpCfg&Menu3Location=0" to "upnp_config_lua.lua",
+            "internetUpnp&Menu3Location=0" to "internet_upnp_lua.lua",
+            "localNetUpnp&Menu3Location=0" to "localnet_upnp_lua.lua"
+        )
+
+        /**
+         * Strictly parses ZTE Lua XML UPnP enable flag.
+         * Returns `null` if the response is empty, a SessionTimeout, or does not contain a recognized UPnP flag.
+         */
+        fun parseZteUpnpEnabled(xml: String): Boolean? {
+            if (xml.isBlank() || isZteSessionTimeout(xml)) return null
+            val raw = extractPara(xml, "EnableUPnP")
+                ?: extractPara(xml, "UpnpEnable")
+                ?: extractPara(xml, "EnableUpnp")
+                ?: if (xml.contains("UPNP", ignoreCase = true)) extractPara(xml, "Enable") else null
+            return when (raw?.trim()?.lowercase()) {
+                "1", "true", "on", "yes" -> true
+                "0", "false", "off", "no" -> false
+                else -> null
+            }
+        }
+
+        /**
+         * Extracts normalized Wi-Fi encryption labels (e.g. `WPA2-AES`, `WPA/WPA2-TKIP`, `OPEN`)
+         * independently for 2.4 GHz (AP1) and 5 GHz (AP5) from ZTE `wlan_wlanssidconf_lua.lua`.
+         */
+        fun parseZteBandEncryptions(ssidXml: String): Pair<String?, String?> {
+            if (ssidXml.isBlank() || isZteSessionTimeout(ssidXml)) return null to null
+            val blocks = Regex("""<Instance>(.*?)</Instance>""", RegexOption.DOT_MATCHES_ALL)
+                .findAll(ssidXml)
+                .map { it.groupValues[1] }
+                .toList()
+            var enc24: String? = null
+            var enc5: String? = null
+            for (block in blocks) {
+                val instId = (extractPara(block, "_InstID") ?: extractPara(block, "InstId")).orEmpty().lowercase()
+                val label = normalizeZteEncryptionLabel(block) ?: continue
+                if (instId.contains("ap5") || instId.contains("wlan5") || instId.endsWith(".5")) {
+                    if (enc5 == null) enc5 = label
+                } else if (instId.contains("ap1") || instId.contains("wlan1") || instId.endsWith(".1")) {
+                    if (enc24 == null) enc24 = label
+                }
+            }
+            return enc24 to enc5
+        }
+
+        private fun normalizeZteEncryptionLabel(block: String): String? {
+            val beacon = extractPara(block, "BeaconType")?.trim().orEmpty()
+            val wpaAuth = (extractPara(block, "11iAuthMode") ?: extractPara(block, "WPAAuthMode")).orEmpty().trim()
+            val encMode = (extractPara(block, "WPAEncryptType")
+                ?: extractPara(block, "IEEE11iEncryptionModes")
+                ?: extractPara(block, "EncrypType")).orEmpty().trim()
+            val combined = "$beacon $wpaAuth $encMode".uppercase()
+            if (combined.isBlank()) return null
+            return when {
+                beacon.equals("None", ignoreCase = true) || beacon.equals("Open", ignoreCase = true) -> "OPEN"
+                combined.contains("WEP") -> "WEP"
+                combined.contains("WPA3") || combined.contains("SAE") -> "WPA3-AES"
+                combined.contains("TKIP") && !combined.contains("AES") -> "WPA-TKIP"
+                combined.contains("11I") || combined.contains("WPA2") || combined.contains("AES") -> {
+                    if (combined.contains("TKIP")) "WPA2-TKIP/AES" else "WPA2-AES"
+                }
+                combined.contains("WPA") -> "WPA"
+                else -> null
+            }
         }
 
         fun parseZteLanDevicesXml(xml: String, isWifi: Boolean = false): List<ClientDevice> {

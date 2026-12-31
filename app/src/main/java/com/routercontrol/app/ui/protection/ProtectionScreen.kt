@@ -116,7 +116,7 @@ fun ProtectionScreen(
     }
 
     val passwordOk = !routerConfig.usingDefaultAdminPassword
-    val portsOk = auditReport?.openGatewayPorts?.isEmpty() ?: true
+    val portsOk = auditReport?.openGatewayPorts?.none { it == 21 || it == 23 } ?: true
     val dnsOk = auditReport?.recommendations?.none {
         it.category.contains("DNS", ignoreCase = true) && it.severity != AuditSeverity.PASS
     } ?: adultShield.isEnabled
@@ -135,6 +135,7 @@ fun ProtectionScreen(
                 AuditFixType.APPLY_FASTEST_DNS,
                 AuditFixType.DISABLE_WPS,
                 AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+                AuditFixType.OPTIMIZE_WIFI_CHANNEL_5,
                 AuditFixType.ENABLE_WEEKLY_REBOOT
             )
         }
@@ -378,6 +379,7 @@ fun ProtectionScreen(
                         AuditFixType.APPLY_FASTEST_DNS -> R.string.protection_fix_apply_dns
                         AuditFixType.DISABLE_WPS -> R.string.protection_fix_disable_wps
                         AuditFixType.OPTIMIZE_WIFI_CHANNEL -> R.string.protection_fix_switch_channel
+                        AuditFixType.OPTIMIZE_WIFI_CHANNEL_5 -> R.string.protection_fix_switch_channel_5
                         AuditFixType.DISABLE_UPNP -> R.string.protection_fix_disable_upnp
                         AuditFixType.DISABLE_REMOTE_MGMT -> R.string.protection_fix_disable_remote
                         AuditFixType.ENABLE_WEEKLY_REBOOT -> R.string.protection_fix_enable_reboot

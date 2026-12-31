@@ -7,6 +7,26 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.2] - 2026-12-31 — Fix False UPnP Warning, Risky Port Check & Dual-Band (2.4 + 5 GHz) Protection
+
+### Fixed
+- **False "UPnP Is Active" Recommendation (`DomainModels`, `RouterAuditorEngine`, `WeZteDriver`):**
+  - Changed `RouterConfigSnapshot.upnpEnabled` from defaulting to `true` to nullable `Boolean? = null` (unknown) so routers whose UPnP state isn't reported are never falsely flagged with `UPnP Is Active` / `-5` score penalty.
+  - Added affirmative unicast SSDP IGD (`InternetGatewayDevice:1`) probing in `RouterAuditorEngine.runFullAudit()` only when UPnP status is unknown, and emit a `PASS` check (`UPnP Is Disabled`) when a router reports UPnP off.
+  - Added strict ZTE Lua XML UPnP read/write helpers (`parseZteUpnpEnabled`, `ZTE_UPNP_ENDPOINTS`, `setUpnpEnabled`) in `WeZteDriver` requiring explicit `<IF_ERRORSTR>SUCC</IF_ERRORSTR>` and read-back verification before confirming writes.
+- **False "No risky open ports: Review" Status (`ProtectionScreen`):**
+  - Updated the hero check to test only insecure ports (`21`, `23`) matching `RouterAuditorEngine` instead of treating standard DNS/HTTP/HTTPS ports (`53`, `80`, `443`) as risky.
+- **Fake Channel Congestion Fallback (`RouterControlRepository`):**
+  - Removed the hardcoded mock congestion map (`1:2, 6:6, 11:1`) in `runFullAudit()` when Wi-Fi scan results are empty so Protection never fabricates crowded channel warnings.
+
+### Added & Improved
+- **Full Dual-Band 2.4 GHz & 5 GHz Protection & Audit (`RouterAuditorEngine`, `WeZteDriver`, `RouterControlRepository`, `AuditAndToolsScreen`, `BentoComponents`, EN/AR):**
+  - Extended `RouterConfigSnapshot` with `wifiEncryption5` and `wpsEnabled5`, and `AuditReport` with `recommendedChannel5` and `channelCongestion5`, plus new `AuditFixType.OPTIMIZE_WIFI_CHANNEL_5`.
+  - Audited 5 GHz Wi-Fi encryption, WPS, and non-DFS 5 GHz channel congestion (`36–48`, `149–165`) alongside 2.4 GHz with 1-click fix support (`setWifiChannel5`).
+  - Synced live connected 5 GHz channel inside `refreshAll()`, mirrored 5 GHz scans into `_auditReport`, and parsed independent 2.4 GHz (`AP1`) and 5 GHz (`AP5`) encryption labels in `WeZteDriver.getRouterConfig()`.
+  - Extracted shared `Channel5GhzBarChart` into `BentoComponents.kt` and added the 5 GHz congestion chart, dual-band best-channel pill, and dual-band encryption readout to `AuditAndToolsScreen`.
+  - Added unit tests in `RouterSettingsAndZteH188aTest` covering unknown/off/on UPnP scoring, 5 GHz encryption/WPS/channel rules, and strict ZTE UPnP & dual-band encryption parsers.
+
 ## [2.6.1] - 2026-12-31 — Huawei ONT (HG8145V5 / DN8245V-56) Native DNS Fix
 
 ### Fixed

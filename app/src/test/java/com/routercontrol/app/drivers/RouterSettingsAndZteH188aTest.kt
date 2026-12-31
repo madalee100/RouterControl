@@ -6,6 +6,9 @@ package com.routercontrol.app.drivers
 import com.routercontrol.app.data.drivers.huawei.WeHuaweiDriver
 import com.routercontrol.app.data.drivers.zte.WeZteDriver
 import com.routercontrol.app.domain.audit.RouterAuditorEngine
+import com.routercontrol.app.domain.model.AuditFixType
+import com.routercontrol.app.domain.model.AuditSeverity
+import com.routercontrol.app.domain.model.RouterConfigSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -228,5 +231,116 @@ class RouterSettingsAndZteH188aTest {
         assertEquals(1, devices.size)
         assertEquals("5 GHz", devices[0].band)
         assertEquals("iPhone", devices[0].hostname)
+    }
+
+    @Test
+    fun auditorEngine_doesNotFalseFlagUnknownOrDisabledUpnp() {
+        val auditor = RouterAuditorEngine()
+
+        // Default unknown UPnP (null) must NOT warn or penalize score
+        val unknownReport = auditor.evaluateAudit(
+            config = RouterConfigSnapshot(wifiEncryption = "WPA2-AES"),
+            openPorts = listOf(53, 80, 443),
+            nearbyChannelCounts = emptyMap(),
+            dnsBenchmarks = emptyList()
+        )
+        assertEquals(100, unknownReport.healthScore)
+        assertFalse(unknownReport.recommendations.any { it.id == "upnp_info" })
+        assertFalse(unknownReport.recommendations.any { it.id == "upnp_disabled" })
+
+        // Explicitly disabled UPnP emits PASS and keeps score 100
+        val offReport = auditor.evaluateAudit(
+            config = RouterConfigSnapshot(wifiEncryption = "WPA2-AES", upnpEnabled = false),
+            openPorts = listOf(80),
+            nearbyChannelCounts = emptyMap(),
+            dnsBenchmarks = emptyList()
+        )
+        assertEquals(100, offReport.healthScore)
+        val passRec = offReport.recommendations.firstOrNull { it.id == "upnp_disabled" }
+        assertNotNull(passRec)
+        assertEquals(AuditSeverity.PASS, passRec!!.severity)
+
+        // Explicitly active UPnP warns and deducts 5
+        val onReport = auditor.evaluateAudit(
+            config = RouterConfigSnapshot(wifiEncryption = "WPA2-AES", upnpEnabled = true),
+            openPorts = listOf(80),
+            nearbyChannelCounts = emptyMap(),
+            dnsBenchmarks = emptyList()
+        )
+        assertEquals(95, onReport.healthScore)
+        assertTrue(onReport.recommendations.any { it.id == "upnp_info" && it.fixType == AuditFixType.DISABLE_UPNP })
+    }
+
+    @Test
+    fun auditorEngine_evaluates5GhzEncryptionWpsAndChannelCongestion() {
+        val auditor = RouterAuditorEngine()
+        val config = RouterConfigSnapshot(
+            wifiEncryption = "WPA2-AES",
+            wifiEncryption5 = "WPA-TKIP",
+            wpsEnabled = false,
+            wpsEnabled5 = true,
+            upnpEnabled = false,
+            wifiChannel24 = 6,
+            wifiChannel5 = 36,
+            autoChannel5 = false
+        )
+        val report = auditor.evaluateAudit(
+            config = config,
+            openPorts = listOf(80),
+            nearbyChannelCounts = emptyMap(),
+            nearbyChannelCounts5 = mapOf(36 to 4, 40 to 2, 44 to 0),
+            dnsBenchmarks = emptyList()
+        )
+        // 5 GHz encryption warning flagged separately from strong 2.4 GHz
+        assertTrue(report.recommendations.any { it.id == "wifi_enc_pass" && it.titleEn.contains("2.4 GHz") })
+        assertTrue(report.recommendations.any { it.id == "wifi_enc_warn_5" && it.titleEn.contains("5 GHz") })
+        // 5 GHz WPS flagged with band name
+        assertTrue(report.recommendations.any { it.id == "wps_enabled" && it.titleEn.contains("5 GHz") })
+        // 5 GHz channel congestion flagged with 1-click fix to channel 44
+        val ch5Rec = report.recommendations.firstOrNull { it.id == "wifi_channel_opt_5" }
+        assertNotNull(ch5Rec)
+        assertEquals(AuditFixType.OPTIMIZE_WIFI_CHANNEL_5, ch5Rec!!.fixType)
+        assertEquals("44", ch5Rec.fixValue)
+        assertEquals(44, report.recommendedChannel5)
+        // 100 - 15 (TKIP 5G) - 15 (WPS 5G) - 8 (ch 36 crowded) = 62
+        assertEquals(62, report.healthScore)
+    }
+
+    @Test
+    fun zteH188aUpnpAndDualBandEncryptionParsersWorkStrictly() {
+        val upnpOffXml = """
+            <OBJ_UPNPCONFIG_ID><Instance>
+                <ParaName>EnableUPnP</ParaName><ParaValue>0</ParaValue>
+            </Instance></OBJ_UPNPCONFIG_ID>
+        """.trimIndent()
+        assertEquals(false, WeZteDriver.parseZteUpnpEnabled(upnpOffXml))
+
+        val upnpOnXml = """
+            <OBJ_UPNP_ID><Instance>
+                <ParaName>Enable</ParaName><ParaValue>1</ParaValue>
+            </Instance></OBJ_UPNP_ID>
+        """.trimIndent()
+        assertEquals(true, WeZteDriver.parseZteUpnpEnabled(upnpOnXml))
+
+        // Unrelated <Enable> tag without UPnP context must return null
+        assertNull(WeZteDriver.parseZteUpnpEnabled("<OBJ_DHCP_ID><Instance><ParaName>Enable</ParaName><ParaValue>1</ParaValue></Instance></OBJ_DHCP_ID>"))
+        assertNull(WeZteDriver.parseZteUpnpEnabled("<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>"))
+        assertNull(WeZteDriver.parseZteUpnpEnabled(""))
+
+        val ssidXml = """
+            <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP1</ParaValue>
+                <ParaName>BeaconType</ParaName><ParaValue>11i</ParaValue>
+                <ParaName>WPAEncryptType</ParaName><ParaValue>AESEncryption</ParaValue>
+            </Instance>
+            <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.AP5</ParaValue>
+                <ParaName>BeaconType</ParaName><ParaValue>WPAand11i</ParaValue>
+                <ParaName>WPAEncryptType</ParaName><ParaValue>TKIPandAESEncryption</ParaValue>
+            </Instance>
+        """.trimIndent()
+        val (enc24, enc5) = WeZteDriver.parseZteBandEncryptions(ssidXml)
+        assertEquals("WPA2-AES", enc24)
+        assertEquals("WPA2-TKIP/AES", enc5)
     }
 }

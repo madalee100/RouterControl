@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.6.1` (Build `58` • Released `2026-12-31 — Huawei ONT (HG8145V5 / DN8245V-56) Native DNS Fix`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.6.2` (Build `59` • Released `2026-12-31 — Fix False UPnP Warning, Risky Port Check & Dual-Band (2.4 + 5 GHz) Protection`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.6.1`:**
-> - **Huawei EchoLife ONT Native DNS (`WeHuaweiDriver`, `RouterControlRepository`, `RouterSettingsAndZteH188aTest`):**
-> - Fixed `setOntDnsServers()` falling back to the router WebView (`Change Router DNS`) on WE / Huawei **HG8145V5 (`TEDATA2`)** and **DN8245V-56** firmware: previously it sent `x.DNSServers` (the slave DHCP pool property) and skipped `X_HW_DNSList` whenever the literal name wasn't in the HTML. It now sends the exact `dhcp2.asp` main DHCP DNS call first: `POST /html/bbsp/dhcpservercfg/set.cgi?z=InternetGatewayDevice.LANDevice.1.LANHostConfigManagement&RequestFile=html/bbsp/dhcpservercfg/dhcp2.asp` with `z.X_HW_DNSList=<primary>,<secondary>` (plus root/alias fallbacks).
-> - Enabled automatic `HTTP 403` re-authentication on both subdirectory and root ONT CGI writes inside `postDnsCgi()`, and retried DNS read-back verification.
-> - Upgraded `parseHuaweiOntDhcpDns()` to parse the real `dhcpmainst(...)` JS constructor's `MainDNS` column (handling `\x2e` / `\x2c` hex-escaped IPs) so both current DNS display and post-write verification read the true value from `dhcp2.asp`.
+> **What's New in `v2.6.2`:**
+> - **False "UPnP Is Active" Recommendation (`DomainModels`, `RouterAuditorEngine`, `WeZteDriver`):**
+> - Changed `RouterConfigSnapshot.upnpEnabled` from defaulting to `true` to nullable `Boolean? = null` (unknown) so routers whose UPnP state isn't reported are never falsely flagged with `UPnP Is Active` / `-5` score penalty.
+> - Added affirmative unicast SSDP IGD (`InternetGatewayDevice:1`) probing in `RouterAuditorEngine.runFullAudit()` only when UPnP status is unknown, and emit a `PASS` check (`UPnP Is Disabled`) when a router reports UPnP off.
+> - Added strict ZTE Lua XML UPnP read/write helpers (`parseZteUpnpEnabled`, `ZTE_UPNP_ENDPOINTS`, `setUpnpEnabled`) in `WeZteDriver` requiring explicit `<IF_ERRORSTR>SUCC</IF_ERRORSTR>` and read-back verification before confirming writes.
 <!-- AUTO-SYNC:END -->
 
 ---

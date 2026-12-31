@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -346,6 +347,77 @@ fun WifiChannelGraph(
                     maxLines = 1,
                     softWrap = false,
                     textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Channel5GhzBarChart(
+    channelCounts5: Map<Int, Int>,
+    recommendedChannel: Int,
+    modifier: Modifier = Modifier
+) {
+    val p = com.routercontrol.app.ui.theme.LocalCalmPalette.current
+    val channels = com.routercontrol.app.domain.audit.RouterAuditorEngine.CHANNELS_5_NON_DFS
+    val maxCount = (channelCounts5.values.maxOrNull() ?: 3).coerceAtLeast(3)
+
+    LtrRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(98.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.cardSoft)
+            .border(1.dp, p.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        channels.forEach { ch ->
+            val count = channelCounts5[ch] ?: 0
+            val targetRatio = ((count.toFloat() / maxCount.toFloat()) * 0.78f).coerceAtLeast(0.10f)
+            val animatedHeight by androidx.compose.animation.core.animateDpAsState(
+                targetValue = (56f * targetRatio).dp.coerceAtLeast(6.dp),
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                label = "ch5Bar_$ch"
+            )
+            val isRec = ch == recommendedChannel
+            val barColor = when {
+                isRec -> p.green.text
+                count >= 3 -> p.danger.text
+                count >= 2 -> p.orange.text
+                else -> p.blue.text
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                if (count > 0) {
+                    Text(
+                        text = "$count",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.muted
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(14.dp)
+                        .height(animatedHeight)
+                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                        .background(barColor.copy(alpha = if (isRec) 0.95f else 0.72f))
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "$ch",
+                    fontSize = 9.5.sp,
+                    fontWeight = if (isRec) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    color = if (isRec) p.green.text else p.muted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
