@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.7.0` (Build `63` • Released `2027-01-02 — Super MR Router, Home Quick Actions, ZTE H188A V6.0, What's New & UI Polish`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.7.1` (Build `64` • Released `2027-01-02 — Adaptive Launcher Icon & Notification Icon Polish`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.7.0`:**
-> - **Super MR Router Game (`RouterRebootScreen.kt`, `MoreScreen.kt`, `MainActivity.kt`):**
-> - Replaced the retro runner with an original **Super MR Router** arcade game featuring a matte-white MR Router mascot (glowing LED eyes, dual antennas, hover-jet boots, shield bubble), cyber-calm skyline, and theme-synced fiber-optic track.
-> - Added escalating difficulty levels (`Lv.1–12`), `FIREWALL_TOWER`, `DOUBLE_FIREWALL` (Lv.3+), `JAMMER_DRONE` (Lv.2+), `DATA_ORB` combos (`x1–x5`), `SHIELD_ORB`, and a Game Over overlay with **Play Again** and **Share Score**.
-> - Added persistent high score, level, and orbs tracking via `MrRouterScoreStore` (`SharedPreferences`), plus a standalone `SuperMrRouterScreen` launched from **Play Super MR Router** in **More**.
+> **What's New in `v2.7.1`:**
+> - **Full-Bleed Adaptive & Monochrome Launcher Icons (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `mipmap-anydpi-v26/`):**
+> - Added native Android Adaptive Icon support (API 26+) with a full-bleed layered blue gradient background (`#29C5FF` → `#006BFF` → `#0032C8`), eliminating the double white frame on Samsung One UI and modern launchers.
+> - Centered the crisp white vector mark cleanly inside the `66dp` safe zone with a subtle drop shadow, plus a monochrome layer for **Android 13+ Material You themed icons**.
+> - Regenerated all legacy `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.png` assets edge-to-edge without white borders.
 <!-- AUTO-SYNC:END -->
 
 ---

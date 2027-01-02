@@ -5,6 +5,17 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2027-01-02 — Adaptive Launcher Icon & Notification Icon Polish
+
+### Fixed & Improved
+- **Full-Bleed Adaptive & Monochrome Launcher Icons (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `mipmap-anydpi-v26/`):**
+  - Added native Android Adaptive Icon support (API 26+) with a full-bleed layered blue gradient background (`#29C5FF` → `#006BFF` → `#0032C8`), eliminating the double white frame on Samsung One UI and modern launchers.
+  - Centered the crisp white vector mark cleanly inside the `66dp` safe zone with a subtle drop shadow, plus a monochrome layer for **Android 13+ Material You themed icons**.
+  - Regenerated all legacy `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.png` assets edge-to-edge without white borders.
+- **Notification Icon & Brand Accent (`ic_stat_router_control.xml`, `NotificationHelper.kt`):**
+  - Scaled and centered the monochrome small icon (`0.86`) inside the `24×24dp` canvas for balanced status bar and notification badge sizing.
+  - Updated `BRAND_NOTIFICATION_COLOR` to `#006BFF` to match the new launcher icon.
+
 ## [2.7.0] - 2027-01-02 — Super MR Router, Home Quick Actions, ZTE H188A V6.0, What's New & UI Polish
 
 ### Added
