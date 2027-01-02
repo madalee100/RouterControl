@@ -294,7 +294,7 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
-        private const val BRAND_NOTIFICATION_COLOR = 0xFF386F5E.toInt()
+        private const val BRAND_NOTIFICATION_COLOR = 0xFF006BFF.toInt()
         const val CHANNEL_SECURITY = "rc_security_alerts"
         const val CHANNEL_SPEED = "rc_speed_anomalies"
         const val CHANNEL_SYSTEM = "rc_system_updates"
