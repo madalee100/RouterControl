@@ -18,6 +18,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.routercontrol.app.core.network.DeviceDeduplicator
+import com.routercontrol.app.core.network.DiscoveredGateway
 import com.routercontrol.app.core.network.GatewayDiscovery
 import com.routercontrol.app.core.network.OfflineLanScanner
 import com.routercontrol.app.core.network.OuiVendorDatabase
@@ -4231,7 +4232,7 @@ class RouterControlRepository(
     @Suppress("DEPRECATION")
     private fun filterExternalWifiScans(
         scanResults: List<android.net.wifi.ScanResult>,
-        gw: GatewayInfo
+        gw: DiscoveredGateway
     ): List<android.net.wifi.ScanResult> {
         val ownBssids = buildSet {
             gw.bssid.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
