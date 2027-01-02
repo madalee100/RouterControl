@@ -393,4 +393,25 @@ class RouterSettingsAndZteH188aTest {
         assertEquals("WPA2-AES", enc24)
         assertEquals("WPA2-TKIP/AES", enc5)
     }
+
+    @Test
+    fun zteH188aMacFilterInstIdLookupMatchesNormalizedMac() {
+        val xml = """
+            <ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>
+            <OBJ_WLANMACFILTER_ID>
+              <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.MACFilter1</ParaValue>
+                <ParaName>MACAddress</ParaName><ParaValue>aa-bb-cc-11-22-33</ParaValue>
+              </Instance>
+              <Instance>
+                <ParaName>_InstID</ParaName><ParaValue>DEV.WIFI.MACFilter2</ParaValue>
+                <ParaName>MacAddr</ParaName><ParaValue>DD:EE:FF:44:55:66</ParaValue>
+              </Instance>
+            </OBJ_WLANMACFILTER_ID>
+            </ajax_response_xml_root>
+        """.trimIndent()
+        assertEquals("DEV.WIFI.MACFilter1", WeZteDriver.findZteMacFilterInstId(xml, "AA:BB:CC:11:22:33"))
+        assertEquals("DEV.WIFI.MACFilter2", WeZteDriver.findZteMacFilterInstId(xml, "dd:ee:ff:44:55:66"))
+        assertNull(WeZteDriver.findZteMacFilterInstId(xml, "00:11:22:33:44:55"))
+    }
 }

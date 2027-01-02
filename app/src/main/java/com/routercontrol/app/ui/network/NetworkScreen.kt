@@ -102,7 +102,10 @@ fun NetworkScreen(
     onScanWifiChannels: () -> Unit = {},
     onApplyWifiChannel: (Boolean, Int) -> Unit = { _, _ -> },
     onSaveMainWifiCredentials: (Boolean, String, String) -> Unit = { _, _, _ -> },
-    onOpenRouterAdminPage: () -> Unit = {}
+    onOpenRouterAdminPage: () -> Unit = {},
+    canRenewWanIp: Boolean = false,
+    isRenewingWanIp: Boolean = false,
+    onRenewWanIp: () -> Unit = {}
 ) {
     val p = calm()
     val isDark = p.bg.luminance() < 0.5f
@@ -112,8 +115,15 @@ fun NetworkScreen(
         Brush.verticalGradient(listOf(p.card, p.card))
     }
 
+    val hasAccessPoints = accessPoints.isNotEmpty()
+    val effectiveTab = if (selectedTab == NetworkTab.ACCESS_POINTS && !hasAccessPoints) {
+        NetworkTab.GUEST_WIFI
+    } else {
+        selectedTab
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Glass 3-segment switcher
+        // Glass segment switcher (Access Points tab hidden when none are found)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,30 +138,32 @@ fun NetworkScreen(
                 title = stringResource(R.string.calm_net_guest_tab),
                 icon = Lucide.Wifi,
                 badge = if (guestWifi.isEnabled) guestDevices.size.toString() else null,
-                selected = selectedTab == NetworkTab.GUEST_WIFI,
+                selected = effectiveTab == NetworkTab.GUEST_WIFI,
                 onClick = { onSelectTab(NetworkTab.GUEST_WIFI) },
                 modifier = Modifier.weight(1f)
             )
-            NetworkSegmentTab(
-                title = stringResource(R.string.calm_net_aps_tab),
-                icon = Lucide.Router,
-                badge = (accessPoints.size + 1).toString(),
-                selected = selectedTab == NetworkTab.ACCESS_POINTS,
-                onClick = { onSelectTab(NetworkTab.ACCESS_POINTS) },
-                modifier = Modifier.weight(1f)
-            )
+            if (hasAccessPoints) {
+                NetworkSegmentTab(
+                    title = stringResource(R.string.calm_net_aps_tab),
+                    icon = Lucide.Router,
+                    badge = accessPoints.size.toString(),
+                    selected = effectiveTab == NetworkTab.ACCESS_POINTS,
+                    onClick = { onSelectTab(NetworkTab.ACCESS_POINTS) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
             NetworkSegmentTab(
                 title = stringResource(R.string.calm_net_settings_tab),
                 icon = Lucide.Settings,
                 badge = null,
-                selected = selectedTab == NetworkTab.ROUTER_SETTINGS,
+                selected = effectiveTab == NetworkTab.ROUTER_SETTINGS,
                 onClick = { onSelectTab(NetworkTab.ROUTER_SETTINGS) },
                 modifier = Modifier.weight(1f)
             )
         }
 
         AnimatedContent(
-            targetState = selectedTab,
+            targetState = effectiveTab,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             modifier = Modifier.weight(1f),
             label = "networkTabContent"
@@ -203,6 +215,9 @@ fun NetworkScreen(
                     onApplyChannel = onApplyWifiChannel,
                     onSaveWifiCredentials = onSaveMainWifiCredentials,
                     onOpenAdminPage = onOpenRouterAdminPage,
+                    canRenewWanIp = canRenewWanIp,
+                    isRenewingWanIp = isRenewingWanIp,
+                    onRenewWanIp = onRenewWanIp,
                     bottomSpacerDp = 96
                 )
             }

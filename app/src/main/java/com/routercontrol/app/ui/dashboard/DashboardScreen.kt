@@ -83,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,9 +95,13 @@ import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MonitorSmartphone
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Power
+import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Upload
+import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Wifi
 import com.composables.icons.lucide.X
 import com.routercontrol.app.R
@@ -115,6 +120,7 @@ import com.routercontrol.app.domain.model.SmartModeType
 import com.routercontrol.app.domain.model.TimelineEvent
 import com.routercontrol.app.domain.parental.AdultContentShieldState
 import com.routercontrol.app.ui.components.CalmAnimatedUpdateBar
+import com.routercontrol.app.ui.components.CalmUpdateWhatsNewBox
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
@@ -125,6 +131,7 @@ import com.routercontrol.app.ui.components.CalmStatusPill
 import com.routercontrol.app.ui.components.LocalCalmHaptics
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.calmPressScale
+import com.routercontrol.app.ui.devices.resolveDeviceIcon
 import com.routercontrol.app.ui.moods.moodSpecFor
 import com.routercontrol.app.ui.moods.moodSpecs
 import com.routercontrol.app.ui.moods.toneFor
@@ -139,6 +146,8 @@ fun DashboardScreen(
     bandwidth: BandwidthSnapshot,
     isSpeedTesting: Boolean,
     devices: List<ClientDevice>,
+    savedGroups: List<String> = emptyList(),
+    pausedGroups: Map<String, Long> = emptyMap(),
     accessPointCount: Int,
     auditReport: AuditReport?,
     smartMode: SmartModeState,
@@ -170,7 +179,11 @@ fun DashboardScreen(
     onOpenMore: () -> Unit = {},
     onOpenQuotaHub: () -> Unit = onOpenMore,
     onOpenTimeline: () -> Unit = {},
-    onToggleFamilyShield: (Boolean) -> Unit = {}
+    onToggleFamilyShield: (Boolean) -> Unit = {},
+    onPauseDevice: (String) -> Unit = {},
+    onResumeDevice: (String) -> Unit = {},
+    onPauseGroup: (String) -> Unit = {},
+    onResumeGroup: (String) -> Unit = {}
 ) {
     val p = calm()
     val haptics = LocalCalmHaptics.current
@@ -178,6 +191,7 @@ fun DashboardScreen(
 
     var showRebootConfirm by remember { mutableStateOf(false) }
     var showMoodSheet by remember { mutableStateOf(false) }
+    var showPauseSheet by remember { mutableStateOf(false) }
     var showConsolePicker by remember { mutableStateOf(false) }
 
     val onlineCount = devices.count { it.isOnline && !it.isBlocked }
@@ -291,6 +305,10 @@ fun DashboardScreen(
                                 tint = p.muted
                             )
                         }
+                    }
+                    if (release.releaseNotes.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CalmUpdateWhatsNewBox(releaseNotes = release.releaseNotes)
                     }
                     if (updateDownloadProgress >= 0f) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -446,9 +464,15 @@ fun DashboardScreen(
         CalmStaggeredEntrance(index = 3) {
             HomeQuickActionsCard(
                 activeMoodName = stringResource(activeMood.nameRes),
+                familyShieldEnabled = adultShield.isEnabled,
                 onPause = {
                     haptics.tap()
-                    onOpenDevices()
+                    showPauseSheet = true
+                },
+                onToggleFamilyShield = {
+                    val next = !adultShield.isEnabled
+                    haptics.toggle(next)
+                    onToggleFamilyShield(next)
                 },
                 onGuest = {
                     haptics.tap()
@@ -597,6 +621,155 @@ fun DashboardScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.mood_done),
+                        fontWeight = FontWeight.Bold,
+                        color = p.sageText
+                    )
+                }
+            }
+        }
+    }
+
+    // Pause devices & groups bottom sheet (compact, styled like Moods sheet)
+    if (showPauseSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val allGroups = remember(devices, savedGroups, pausedGroups) {
+            (savedGroups +
+                pausedGroups.keys +
+                devices.mapNotNull { it.parentalGroup?.trim()?.takeIf { g -> g.isNotBlank() } })
+                .distinct()
+        }
+        val sortedDevices = remember(devices) {
+            devices.sortedWith(
+                compareByDescending<ClientDevice> { it.isBlocked }
+                    .thenByDescending { it.isOnline }
+                    .thenBy { it.displayLabel.lowercase() }
+            )
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showPauseSheet = false },
+            sheetState = sheetState,
+            containerColor = p.card,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.calm_home_pause_sheet_title),
+                    fontSize = 18.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Black,
+                    color = p.text
+                )
+                Text(
+                    text = stringResource(R.string.calm_home_pause_sheet_sub),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = p.muted
+                )
+
+                if (allGroups.isEmpty() && sortedDevices.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(p.cardSoft)
+                            .border(1.dp, p.border, RoundedCornerShape(18.dp))
+                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calm_home_pause_empty),
+                            fontSize = 13.sp,
+                            color = p.muted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    if (allGroups.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.calm_home_pause_groups_label),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.muted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        allGroups.forEach { groupName ->
+                            val members = devices.filter { it.parentalGroup.equals(groupName, ignoreCase = true) }
+                            val isPaused = pausedGroups.containsKey(groupName) ||
+                                (members.isNotEmpty() && members.all { it.isBlocked })
+                            val countText = stringResource(R.string.calm_home_pause_group_count, members.size)
+                            val subText = if (isPaused) {
+                                "$countText • ${stringResource(R.string.mood_device_paused)}"
+                            } else {
+                                countText
+                            }
+                            CompactPauseRow(
+                                icon = Lucide.Users,
+                                iconTone = if (isPaused) p.orange else p.purple,
+                                title = groupName,
+                                subtitle = subText,
+                                isPaused = isPaused,
+                                onTogglePause = {
+                                    haptics.confirm()
+                                    if (isPaused) onResumeGroup(groupName) else onPauseGroup(groupName)
+                                }
+                            )
+                        }
+                    }
+
+                    if (sortedDevices.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.calm_home_pause_devices_label),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.muted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        sortedDevices.forEach { dev ->
+                            val statusText = stringResource(
+                                when {
+                                    dev.isBlocked -> R.string.mood_device_paused
+                                    dev.isOnline -> R.string.mood_device_online
+                                    else -> R.string.mood_device_offline
+                                }
+                            )
+                            val subText = if (dev.ip.isNotBlank()) "$statusText • ${ltrIsolate(dev.ip)}" else statusText
+                            CompactPauseRow(
+                                icon = resolveDeviceIcon(dev),
+                                iconTone = when {
+                                    dev.isBlocked -> p.orange
+                                    dev.isOnline -> p.blue
+                                    else -> p.sand
+                                },
+                                title = NotificationHelper.stripDuplicateIpSuffix(dev.displayLabel, dev.ip),
+                                subtitle = subText,
+                                isPaused = dev.isBlocked,
+                                onTogglePause = {
+                                    haptics.confirm()
+                                    if (dev.isBlocked) onResumeDevice(dev.mac) else onPauseDevice(dev.mac)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                TextButton(
+                    onClick = {
+                        haptics.tap()
+                        showPauseSheet = false
+                        onOpenDevices()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.calm_home_pause_manage_all),
                         fontWeight = FontWeight.Bold,
                         color = p.sageText
                     )
@@ -1329,16 +1502,18 @@ private fun SpeedMetric(
 @Composable
 private fun HomeQuickActionsCard(
     activeMoodName: String,
+    familyShieldEnabled: Boolean,
     onPause: () -> Unit,
+    onToggleFamilyShield: () -> Unit,
     onGuest: () -> Unit,
     onMoods: () -> Unit,
     onReboot: () -> Unit
 ) {
     val p = calm()
-    CalmCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
+    CalmCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Top
         ) {
             QuickActionTile(
@@ -1346,6 +1521,18 @@ private fun HomeQuickActionsCard(
                 tone = p.danger,
                 label = stringResource(R.string.calm_home_pause),
                 onClick = onPause,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionTile(
+                icon = if (familyShieldEnabled) Lucide.ShieldCheck else Lucide.Shield,
+                tone = if (familyShieldEnabled) p.green else p.purple,
+                label = stringResource(R.string.calm_home_family_protection),
+                sublabel = stringResource(
+                    if (familyShieldEnabled) R.string.calm_home_family_on
+                    else R.string.calm_home_family_off
+                ),
+                isLit = familyShieldEnabled,
+                onClick = onToggleFamilyShield,
                 modifier = Modifier.weight(1f)
             )
             QuickActionTile(
@@ -1381,46 +1568,173 @@ private fun QuickActionTile(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    sublabel: String? = null
+    sublabel: String? = null,
+    isLit: Boolean = false
 ) {
     val p = calm()
     val interaction = remember { MutableInteractionSource() }
+    val tileShape = RoundedCornerShape(16.dp)
+    val tileBg by animateColorAsState(
+        targetValue = if (isLit) tone.soft else Color.Transparent,
+        animationSpec = tween(260),
+        label = "quickActionLitBg"
+    )
+    val tileBorder by animateColorAsState(
+        targetValue = if (isLit) tone.border else Color.Transparent,
+        animationSpec = tween(260),
+        label = "quickActionLitBorder"
+    )
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 78.dp)
+            .defaultMinSize(minHeight = 80.dp)
             .calmPressScale(interaction, targetScale = 0.94f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(tileShape)
+            .background(tileBg)
+            .border(1.dp, tileBorder, tileShape)
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 1.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        CalmIconBox(
-            icon = icon,
-            tone = tone,
-            size = 42.dp,
-            corner = 14.dp,
-            iconSize = 20.dp
-        )
+        if (isLit) {
+            val iconShape = RoundedCornerShape(13.dp)
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = iconShape,
+                        spotColor = p.sage.copy(alpha = 0.65f),
+                        ambientColor = p.sage.copy(alpha = 0.40f)
+                    )
+                    .clip(iconShape)
+                    .background(Brush.linearGradient(listOf(p.sage, p.sageDeep)))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), iconShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            CalmIconBox(
+                icon = icon,
+                tone = tone,
+                size = 38.dp,
+                corner = 13.dp,
+                iconSize = 18.dp
+            )
+        }
         Text(
             text = label,
-            fontSize = 10.5.sp,
-            lineHeight = 13.5.sp,
+            fontSize = 9.sp,
+            lineHeight = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = p.text,
-            textAlign = TextAlign.Center
+            color = if (isLit) tone.text else p.text,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         if (!sublabel.isNullOrBlank()) {
             Text(
                 text = sublabel,
-                fontSize = 9.5.sp,
-                lineHeight = 12.sp,
-                color = p.muted,
-                textAlign = TextAlign.Center
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                fontWeight = if (isLit) FontWeight.Bold else FontWeight.Normal,
+                color = if (isLit) tone.text else p.muted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactPauseRow(
+    icon: ImageVector,
+    iconTone: CalmTone,
+    title: String,
+    subtitle: String,
+    isPaused: Boolean,
+    onTogglePause: () -> Unit
+) {
+    val p = calm()
+    val rowShape = RoundedCornerShape(18.dp)
+    val actionTone = if (isPaused) p.green else p.danger
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(if (isPaused) p.orange.soft.copy(alpha = 0.55f) else p.cardSoft)
+            .border(
+                1.dp,
+                if (isPaused) p.orange.border else p.border,
+                rowShape
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CalmIconBox(
+            icon = icon,
+            tone = iconTone,
+            size = 40.dp,
+            corner = 13.dp,
+            iconSize = 19.dp
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = if (isPaused) p.orange.text else p.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(actionTone.soft)
+                .border(1.dp, actionTone.border, RoundedCornerShape(12.dp))
+                .clickable(onClick = onTogglePause)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (isPaused) Lucide.Play else Lucide.Pause,
+                contentDescription = null,
+                tint = actionTone.text,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = stringResource(
+                    if (isPaused) R.string.calm_home_release_action
+                    else R.string.calm_home_pause_action
+                ),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = actionTone.text
             )
         }
     }

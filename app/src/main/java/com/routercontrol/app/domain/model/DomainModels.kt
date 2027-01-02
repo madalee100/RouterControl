@@ -92,7 +92,8 @@ data class DriverCapabilities(
     val canSyncNativeSchedule: Boolean = false,
     val canSetDns: Boolean = false,
     val hasRealQos: Boolean = false,
-    val canQueryLiveGuestStatus: Boolean = false
+    val canQueryLiveGuestStatus: Boolean = false,
+    val canRenewWanIp: Boolean = false
 )
 
 @Serializable

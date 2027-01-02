@@ -23,16 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,16 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.composables.icons.lucide.Activity
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Globe
-import com.composables.icons.lucide.History
 import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Shield
-import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.TriangleAlert
 import com.composables.icons.lucide.WandSparkles
 import com.composables.icons.lucide.Wrench
@@ -73,13 +62,10 @@ import com.routercontrol.app.ui.components.CalmIconBox
 import com.routercontrol.app.ui.components.CalmLtrText
 import com.routercontrol.app.ui.components.CalmSoftButton
 import com.routercontrol.app.ui.components.CalmStaggeredEntrance
-import com.routercontrol.app.ui.components.CalmSwitch
 import com.routercontrol.app.ui.components.CalmTabHero
 import com.routercontrol.app.ui.components.calm
-import com.routercontrol.app.ui.components.calmSwitchColors
 import com.routercontrol.app.ui.components.ltrIsolate
 import com.routercontrol.app.ui.theme.CalmTone
-import java.util.Calendar
 
 @Composable
 fun ProtectionScreen(
@@ -97,35 +83,48 @@ fun ProtectionScreen(
 ) {
     val p = calm()
     val isArabic = LocalConfiguration.current.locales[0]?.language?.startsWith("ar") == true
-    var showProviderDialog by remember { mutableStateOf(false) }
 
     val hasAudit = auditReport != null
     val healthScore = auditReport?.healthScore ?: 0
 
+    val nonSecurityFixTypes = remember {
+        setOf(
+            AuditFixType.APPLY_FASTEST_DNS,
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL,
+            AuditFixType.OPTIMIZE_WIFI_CHANNEL_5,
+            AuditFixType.ENABLE_WEEKLY_REBOOT,
+            AuditFixType.CHECK_VDSL_LINE
+        )
+    }
+
     val passwordOk = !routerConfig.usingDefaultAdminPassword
     val portsOk = auditReport?.openGatewayPorts?.none { it == 21 || it == 23 } ?: true
     val dnsOk = auditReport?.recommendations?.none {
-        it.category.contains("DNS", ignoreCase = true) && it.severity != AuditSeverity.PASS
+        !it.isResolved &&
+            it.category.contains("DNS", ignoreCase = true) &&
+            (it.severity == AuditSeverity.CRITICAL || it.severity == AuditSeverity.WARNING) &&
+            it.fixType != AuditFixType.APPLY_FASTEST_DNS
     } ?: adultShield.isEnabled
     val passedChecks = listOf(passwordOk, portsOk, dnsOk).count { it }
 
-    val actionableIssues = remember(auditReport) {
+    val securityIssues = remember(auditReport, nonSecurityFixTypes) {
         auditReport?.recommendations?.filter {
-            !it.isResolved && it.severity != AuditSeverity.PASS
+            !it.isResolved &&
+                (it.severity == AuditSeverity.CRITICAL || it.severity == AuditSeverity.WARNING) &&
+                it.fixType !in nonSecurityFixTypes
         }.orEmpty()
     }
-    val autoFixableCount = remember(actionableIssues) {
-        actionableIssues.count {
-            it.fixType in setOf(
-                AuditFixType.APPLY_FASTEST_DNS,
-                AuditFixType.DISABLE_WPS,
-                AuditFixType.OPTIMIZE_WIFI_CHANNEL,
-                AuditFixType.OPTIMIZE_WIFI_CHANNEL_5,
-                AuditFixType.ENABLE_WEEKLY_REBOOT
-            )
-        }
+    val optimizationTips = remember(auditReport, nonSecurityFixTypes) {
+        auditReport?.recommendations?.filter {
+            !it.isResolved &&
+                it.severity != AuditSeverity.PASS &&
+                (it.severity == AuditSeverity.INFO || it.fixType in nonSecurityFixTypes)
+        }.orEmpty()
     }
-    val isFailure = hasAudit && (healthScore < 80 || actionableIssues.isNotEmpty())
+    val autoFixableCount = remember(securityIssues) {
+        securityIssues.count { it.fixType != AuditFixType.NONE }
+    }
+    val isFailure = hasAudit && (healthScore < 80 || securityIssues.isNotEmpty())
 
     val heroStatus = when {
         isAuditing -> stringResource(R.string.calm_prot_checking)
@@ -140,36 +139,12 @@ fun ProtectionScreen(
     }
     val heroSummary = when {
         !hasAudit -> stringResource(R.string.calm_prot_unscanned_summary)
-        actionableIssues.isEmpty() -> stringResource(R.string.calm_prot_all_good_summary)
+        securityIssues.isEmpty() -> stringResource(R.string.calm_prot_all_good_summary)
         else -> stringResource(
             R.string.calm_prot_checks_summary,
             passedChecks,
-            actionableIssues.size
+            securityIssues.size
         )
-    }
-
-    val todayStart = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
-    val blockedToday = remember(timeline, todayStart) {
-        timeline.count { ev ->
-            ev.timestampMillis >= todayStart && (
-                ev.category.contains("SHIELD", true) ||
-                    ev.category.contains("BLOCK", true) ||
-                    ev.category.contains("ADULT", true) ||
-                    ev.category.contains("DNS", true) ||
-                    ev.titleEn.contains("block", true) ||
-                    ev.titleAr.contains("حظر")
-                )
-        }
-    }
-    val recentEvents = remember(timeline) {
-        timeline.sortedByDescending { it.timestampMillis }.take(3)
     }
 
     Column(
@@ -302,13 +277,13 @@ fun ProtectionScreen(
             }
         }
 
-        // 3. Main issue card (or all-clear card)
-        if (actionableIssues.isNotEmpty()) {
-            val issue = actionableIssues.first()
+        // 3. Main security issue card (or all-clear card)
+        if (securityIssues.isNotEmpty()) {
+            val issue = securityIssues.first()
             CalmStaggeredEntrance(index = 2) {
                 IssueCard(
                     issue = issue,
-                    issueCount = actionableIssues.size,
+                    issueCount = securityIssues.size,
                     isArabic = isArabic,
                     showFixAll = autoFixableCount > 1,
                     onFixIssue = { onFixIssue(issue) },
@@ -338,262 +313,60 @@ fun ProtectionScreen(
                     }
                 }
             }
-        }
-
-        // 4. Family protection card
-        CalmStaggeredEntrance(index = 3) {
-            CalmCard(borderColor = if (adultShield.isEnabled) p.green.border else p.border) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CalmIconBox(
-                        icon = Lucide.Shield,
-                        tone = p.purple,
-                        size = 42.dp,
-                        corner = 14.dp,
-                        iconSize = 21.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.protection_family_title),
-                            fontSize = 13.5.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.text
-                        )
-                        Text(
-                            text = stringResource(
-                                if (adultShield.isEnabled) R.string.protection_family_on_sub
-                                else R.string.protection_family_off_sub
-                            ),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            color = p.muted,
-                            modifier = Modifier.padding(top = 1.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    CalmSwitch(
-                        checked = adultShield.isEnabled,
-                        onCheckedChange = { enabled ->
-                            onSetAdultShield(enabled, adultShield.provider)
-                        },
-                        colors = calmSwitchColors()
-                    )
-                }
-                Spacer(modifier = Modifier.height(9.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.purple.soft)
-                        .border(1.dp, p.purple.border, RoundedCornerShape(14.dp))
-                        .clickable { showProviderDialog = true }
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Lucide.ShieldCheck,
-                        contentDescription = null,
-                        tint = p.purple.text,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Text(
-                        text = if (isArabic) adultShield.provider.displayNameAr
-                        else adultShield.provider.displayNameEn,
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.purple.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CalmLtrText(
-                        text = adultShield.activePrimaryDns,
-                        style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = p.purple.text
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.calm_prot_family_blocked_today, blockedToday),
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.muted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenTimeline),
-                        contentAlignment = Alignment.Center
+            if (optimizationTips.isNotEmpty()) {
+                val tip = optimizationTips.first()
+                CalmStaggeredEntrance(index = 3) {
+                    CalmCard(
+                        background = p.cardSoft,
+                        borderColor = p.blue.border,
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 11.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.calm_prot_family_history),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.sageText,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. Recent activity card
-        CalmStaggeredEntrance(index = 4) {
-            CalmCard(contentPadding = PaddingValues(horizontal = 13.dp, vertical = 11.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.protection_activity_title),
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenTimeline),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.calm_prot_activity_show_all),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.sageText,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
-                }
-                val showSyntheticScan = hasAudit && recentEvents.isEmpty()
-                if (!hasAudit && recentEvents.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.protection_no_activity),
-                        fontSize = 12.sp,
-                        color = p.muted,
-                        modifier = Modifier.padding(vertical = 10.dp)
-                    )
-                } else {
-                    if (showSyntheticScan && auditReport != null) {
-                        ActivityRow(
-                            icon = Lucide.ShieldCheck,
-                            tone = if (isFailure) p.orange else p.green,
-                            title = stringResource(R.string.calm_prot_activity_scan_title),
-                            subtitle = stringResource(
-                                R.string.calm_prot_activity_scan_sub,
-                                auditReport.healthScore,
-                                passedChecks
-                            ),
-                            time = relativeTime(auditReport.timestampMillis),
-                            onClick = null
-                        )
-                    }
-                    recentEvents.forEachIndexed { index, event ->
-                        if (index > 0 || showSyntheticScan) {
-                            HorizontalDivider(color = p.border)
+                        Row(verticalAlignment = Alignment.Top) {
+                            CalmIconBox(
+                                icon = Lucide.WandSparkles,
+                                tone = p.blue,
+                                size = 36.dp,
+                                corner = 12.dp,
+                                iconSize = 17.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isArabic) tip.titleAr else tip.titleEn,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.text
+                                )
+                                val detail = if (isArabic) tip.detailAr else tip.detailEn
+                                if (detail.isNotBlank()) {
+                                    Text(
+                                        text = detail,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        color = p.muted,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
                         }
-                        val tone = when (event.severity) {
-                            AuditSeverity.CRITICAL -> p.danger
-                            AuditSeverity.WARNING -> p.orange
-                            AuditSeverity.PASS -> p.green
-                            else -> p.blue
+                        if (tip.fixType != AuditFixType.NONE) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            CalmSoftButton(
+                                text = stringResource(R.string.calm_prot_fix_now),
+                                tone = p.blue,
+                                icon = if (tip.fixType == AuditFixType.CHECK_VDSL_LINE) Lucide.Wrench
+                                else Lucide.WandSparkles,
+                                onClick = { onFixIssue(tip) },
+                                modifier = Modifier.align(Alignment.End)
+                            )
                         }
-                        ActivityRow(
-                            icon = if (event.category.contains("SCAN", true)) Lucide.ShieldCheck
-                            else if (event.category.contains("DEVICE", true)) Lucide.Activity
-                            else Lucide.History,
-                            tone = tone,
-                            title = if (isArabic) event.titleAr else event.titleEn,
-                            subtitle = (if (isArabic) event.detailAr else event.detailEn)
-                                .takeIf { it.isNotBlank() }
-                                ?: event.category.takeIf { it.isNotBlank() }.orEmpty(),
-                            time = relativeTime(event.timestampMillis),
-                            onClick = if (event.category.contains("DEVICE", true)) onOpenDevices else null
-                        )
                     }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(92.dp))
-    }
-
-    if (showProviderDialog) {
-        AlertDialog(
-            onDismissRequest = { showProviderDialog = false },
-            containerColor = p.card,
-            title = { Text(stringResource(R.string.protection_provider_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    FamilyShieldProvider.entries.forEachIndexed { idx, provider ->
-                        if (idx > 0) HorizontalDivider(color = p.border)
-                        val selected = provider == adultShield.provider
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable {
-                                    showProviderDialog = false
-                                    onSetAdultShield(adultShield.isEnabled, provider)
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isArabic) provider.displayNameAr else provider.displayNameEn,
-                                    fontSize = 13.sp,
-                                    lineHeight = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) p.sageText else p.text
-                                )
-                                CalmLtrText(
-                                    text = "${provider.primaryDns} • ${provider.secondaryDns}",
-                                    style = TextStyle(fontSize = 11.sp),
-                                    color = p.muted,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    imageVector = Lucide.Check,
-                                    contentDescription = null,
-                                    tint = p.sageText,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                OutlinedButton(
-                    onClick = { showProviderDialog = false },
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
     }
 }
 
@@ -726,74 +499,5 @@ private fun IssueCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ActivityRow(
-    icon: ImageVector,
-    tone: CalmTone,
-    title: String,
-    subtitle: String,
-    time: String,
-    onClick: (() -> Unit)?
-) {
-    val p = calm()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick)
-                else Modifier
-            )
-            .padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CalmIconBox(
-            icon = icon,
-            tone = tone,
-            size = 34.dp,
-            corner = 12.dp,
-            iconSize = 16.dp
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = p.text
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = p.muted,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        CalmLtrText(
-            text = time,
-            style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-            color = p.faint
-        )
-    }
-}
-
-@Composable
-private fun relativeTime(timestampMillis: Long): String {
-    val diff = (System.currentTimeMillis() - timestampMillis).coerceAtLeast(0L)
-    val minutes = diff / 60_000L
-    val hours = minutes / 60L
-    val days = hours / 24L
-    return when {
-        minutes < 1L -> stringResource(R.string.protection_activity_time_now)
-        minutes < 60L -> stringResource(R.string.protection_activity_time_minutes, minutes.toInt())
-        hours < 24L -> stringResource(R.string.protection_activity_time_hours, hours.toInt())
-        else -> stringResource(R.string.protection_activity_time_days, days.toInt())
     }
 }

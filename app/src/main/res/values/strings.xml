@@ -285,6 +285,9 @@
     <string name="home_update_install">Install %1$s</string>
     <string name="home_update_installing">Installing… %1$d%%</string>
     <string name="home_update_dismiss_cd">Dismiss update</string>
+    <string name="update_whats_new_title">What\'s new</string>
+    <string name="update_whats_new_more">Show more</string>
+    <string name="update_whats_new_less">Show less</string>
     <string name="home_reboot_progress_title">Router is restarting…</string>
     <string name="home_reboot_progress_hint">Reconnecting automatically…</string>
 
@@ -980,12 +983,32 @@
     <!-- Device Scan Animation & Retro Reboot Mini-Game -->
     <string name="device_scan_banner_title">Scanning your Wi-Fi network…</string>
     <string name="device_scan_banner_sub">Checking connected devices and bands</string>
-    <string name="reboot_game_title">Wi-Fi Runner</string>
+    <string name="reboot_game_title">Super MR Router</string>
     <string name="reboot_game_score">Score %1$d</string>
     <string name="reboot_game_mode_auto">Auto</string>
     <string name="reboot_game_mode_play">Playing</string>
-    <string name="reboot_game_tap_hint">Tap anywhere to jump &amp; collect coins!</string>
+    <string name="reboot_game_tap_hint">Tap to jump • Collect Wi-Fi orbs &amp; shields!</string>
     <string name="reboot_game_victory">Wi-Fi is back! Great run!</string>
+    <string name="game_play_row_title">Play Super MR Router</string>
+    <string name="game_play_row_sub">Dodge firewalls &amp; beat your high score</string>
+    <string name="game_play_row_sub_best">High Score: %1$d • Lv.%2$d</string>
+    <string name="header_hi_game">Arcade</string>
+    <string name="header_title_game">Super MR Router</string>
+    <string name="header_sub_game">Double tap to double-jump &amp; grab shields</string>
+    <string name="game_best_score">Best %1$d</string>
+    <string name="game_level_badge">Lv.%1$d</string>
+    <string name="game_combo_badge">x%1$d</string>
+    <string name="game_over_title">Connection Dropped!</string>
+    <string name="game_new_best">NEW HIGH SCORE!</string>
+    <string name="game_play_again">Play Again</string>
+    <string name="game_share_score">Share Score</string>
+    <string name="game_share_body">I scored %1$d pts (Level %2$d) in Super MR Router! Can you beat my high score (%3$d)?</string>
+    <string name="game_stat_best">High Score</string>
+    <string name="game_stat_level">Best Level</string>
+    <string name="game_stat_orbs">Data Orbs</string>
+    <string name="game_tips_title">How to play</string>
+    <string name="game_tips_body">Tap to jump over firewalls and jammer drones. Tap twice in mid-air for a Double Jump. Grab cyan Shield orbs to block a hit!</string>
+    <string name="game_shield_active">Shield</string>
 
     <!-- Access Point Rename & Custom Icon -->
     <string name="ap_scanning_btn">Scanning…</string>
@@ -1208,6 +1231,24 @@
     <string name="calm_home_reboot">Reboot</string>
     <string name="calm_home_moods_sheet_title">Choose your mood</string>
     <string name="calm_home_moods_sheet_sub">Smart prioritization for what you need right now</string>
+    <string name="calm_home_family_protection">Family\nShield</string>
+    <string name="calm_home_family_on">On</string>
+    <string name="calm_home_family_off">Off</string>
+    <string name="calm_home_pause_sheet_title">Pause devices &amp; groups</string>
+    <string name="calm_home_pause_sheet_sub">Tap Pause to disconnect or Release to bring back online</string>
+    <string name="calm_home_pause_groups_label">Groups</string>
+    <string name="calm_home_pause_devices_label">Devices</string>
+    <string name="calm_home_pause_action">Pause</string>
+    <string name="calm_home_release_action">Release</string>
+    <string name="calm_home_pause_empty">No devices or groups found yet</string>
+    <string name="calm_home_pause_group_count">%1$d devices</string>
+    <string name="calm_home_pause_manage_all">Manage all devices</string>
+    <string name="ap_coverage_map_view">Explore</string>
+    <string name="ap_coverage_map_hide">Hide</string>
+    <string name="calm_net_main_wifi_qr_title">Wi-Fi QR code</string>
+    <string name="calm_net_main_wifi_share_body">Wi-Fi (%1$s)\nNetwork: %2$s\nPassword: %3$s</string>
+    <string name="rs_renew_wan_ip">Renew WAN IP</string>
+    <string name="rs_renewing_wan_ip">Renewing IP…</string>
 
     <string name="calm_dev_hero_title">Your devices on the network</string>
     <string name="calm_dev_hero_live">Live</string>

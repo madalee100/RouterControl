@@ -102,6 +102,7 @@ import com.composables.icons.lucide.MapPin
 import com.composables.icons.lucide.Newspaper
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Sparkles
 import com.routercontrol.app.R
 import com.routercontrol.app.ui.theme.CalmPalette
 import com.routercontrol.app.ui.theme.CalmTone
@@ -578,6 +579,123 @@ fun CalmAnimatedUpdateBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Compact, theme-aware "What's new" box rendering GitHub release notes cleanly.
+ */
+@Composable
+fun CalmUpdateWhatsNewBox(
+    releaseNotes: String,
+    modifier: Modifier = Modifier
+) {
+    val lines = remember(releaseNotes) {
+        releaseNotes.lines()
+            .map { raw -> raw.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("<!--") && !it.startsWith("```") }
+            .map { line ->
+                val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
+                val cleaned = line
+                    .removePrefix("- ")
+                    .removePrefix("* ")
+                    .removePrefix("• ")
+                    .replace(Regex("^#{1,4}\\s+"), "")
+                    .replace("**", "")
+                    .replace("`", "")
+                    .trim()
+                val isHeading = line.startsWith("#")
+                Triple(cleaned, isBullet, isHeading)
+            }
+            .filter { it.first.isNotBlank() }
+    }
+    if (lines.isEmpty()) return
+
+    val p = LocalCalmPalette.current
+    var expanded by androidx.compose.runtime.remember(releaseNotes) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    val hasMore = lines.size > 4
+    val visibleLines = if (expanded || !hasMore) lines else lines.take(4)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(p.cardSoft)
+            .border(1.dp, p.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Lucide.Sparkles,
+                contentDescription = null,
+                tint = p.sageText,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = stringResource(R.string.update_whats_new_title),
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.sageText
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            visibleLines.forEach { (text, isBullet, isHeading) ->
+                if (isBullet) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .size(4.5.dp)
+                                .clip(CircleShape)
+                                .background(p.sage)
+                        )
+                        Text(
+                            text = text,
+                            fontSize = 11.sp,
+                            lineHeight = 15.5.sp,
+                            color = p.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = text,
+                        fontSize = if (isHeading) 11.5.sp else 11.sp,
+                        lineHeight = 15.5.sp,
+                        fontWeight = if (isHeading) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isHeading) p.text else p.muted
+                    )
+                }
+            }
+        }
+        if (hasMore) {
+            Text(
+                text = stringResource(
+                    if (expanded) R.string.update_whats_new_less else R.string.update_whats_new_more
+                ),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.sageText,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+            )
         }
     }
 }

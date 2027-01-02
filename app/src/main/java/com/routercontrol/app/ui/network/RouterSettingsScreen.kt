@@ -3,10 +3,12 @@
  */
 package com.routercontrol.app.ui.network
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -79,6 +83,7 @@ import com.composables.icons.lucide.Radio
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Wifi
 import com.routercontrol.app.R
@@ -133,9 +138,13 @@ fun RouterSettingsScreen(
     onApplyChannel: (is5Ghz: Boolean, channel: Int) -> Unit,
     onSaveWifiCredentials: (is5Ghz: Boolean, ssid: String, password: String) -> Unit,
     onOpenAdminPage: () -> Unit,
+    canRenewWanIp: Boolean = false,
+    isRenewingWanIp: Boolean = false,
+    onRenewWanIp: () -> Unit = {},
     bottomSpacerDp: Int = 96
 ) {
     val p = calm()
+    val context = LocalContext.current
     val isArabic = Locale.getDefault().language.startsWith("ar")
     val clipboard = LocalClipboardManager.current
 
@@ -999,6 +1008,79 @@ fun RouterSettingsScreen(
                 }
             }
 
+            // Wi-Fi QR & Share (matches Guest Wi-Fi card; requires password so QR is never invalid nopass)
+            if (shownSsidText.isNotBlank() && shownPassText.isNotBlank()) {
+                val activeBandLabel = if (editing5Ghz) "5 GHz" else "2.4 GHz"
+                val qrPayload = remember(shownSsidText, shownPassText) {
+                    val escapedSsid = shownSsidText.replace(";", "\\;").replace(":", "\\:")
+                    val escapedPass = shownPassText.replace(";", "\\;").replace(":", "\\:")
+                    "WIFI:T:WPA;S:$escapedSsid;P:$escapedPass;;"
+                }
+                val wifiQrBitmap = remember(qrPayload) {
+                    guestManager.generateQrBitmap(qrPayload, 440)
+                }
+                HorizontalDivider(color = p.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    wifiQrBitmap?.let { bmp ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White)
+                                .border(1.dp, p.border, RoundedCornerShape(18.dp))
+                                .padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = stringResource(R.string.guest_qr_cd),
+                                modifier = Modifier.size(86.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.calm_net_main_wifi_qr_title),
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.text
+                        )
+                        Text(
+                            text = stringResource(R.string.calm_net_guest_qr_sub),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = p.muted,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CalmSoftButton(
+                            text = stringResource(R.string.guest_share),
+                            tone = p.blue,
+                            icon = Lucide.Share2,
+                            onClick = {
+                                val shareText = context.getString(
+                                    R.string.calm_net_main_wifi_share_body,
+                                    activeBandLabel,
+                                    shownSsidText,
+                                    shownPassText
+                                )
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, null))
+                            }
+                        )
+                    }
+                }
+            }
+
             // Expandable Wi-Fi editor
             AnimatedVisibility(
                 visible = showWifiEditor,
@@ -1160,6 +1242,19 @@ fun RouterSettingsScreen(
                 }
             }
 
+            if (canRenewWanIp) {
+                Spacer(modifier = Modifier.height(4.dp))
+                CalmSoftButton(
+                    text = stringResource(
+                        if (isRenewingWanIp) R.string.rs_renewing_wan_ip else R.string.rs_renew_wan_ip
+                    ),
+                    icon = Lucide.RefreshCw,
+                    tone = p.green,
+                    enabled = !isRenewingWanIp && !isApplying,
+                    onClick = onRenewWanIp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             CalmSoftButton(
                 text = stringResource(R.string.calm_net_open_admin),

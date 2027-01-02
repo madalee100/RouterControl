@@ -241,28 +241,6 @@ fun AccessPointsScreen(
         else -> p.green
     }
 
-    val tipAp = accessPoints.firstOrNull { it.placementVerdict != PlacementVerdict.OPTIMAL_SWEET_SPOT }
-        ?: accessPoints.firstOrNull()
-    val tipText = run {
-        if (tipAp == null) {
-            stringResource(R.string.calm_net_ap_tip_generic)
-        } else {
-            val advice = if (isArabic) tipAp.placementAdviceAr else tipAp.placementAdviceEn
-            if (advice.isNotBlank()) {
-                advice
-            } else {
-                when (tipAp.placementVerdict) {
-                    PlacementVerdict.TOO_FAR_MOVE_CLOSER, PlacementVerdict.VERY_WEAK_USE_ETHERNET ->
-                        stringResource(R.string.calm_net_ap_tip_far, tipAp.displayLabel)
-                    PlacementVerdict.TOO_CLOSE_CAN_EXPAND ->
-                        stringResource(R.string.calm_net_ap_tip_close, tipAp.displayLabel)
-                    PlacementVerdict.OPTIMAL_SWEET_SPOT ->
-                        stringResource(R.string.calm_net_ap_tip_ok, tipAp.displayLabel)
-                }
-            }
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -272,7 +250,7 @@ fun AccessPointsScreen(
     ) {
         // 1. Mesh / Access points hero
         CalmTabHero(
-            title = stringResource(R.string.calm_net_aps_hero_title, accessPoints.size + 1),
+            title = stringResource(R.string.calm_net_aps_hero_title, accessPoints.size),
             statusText = stringResource(coverageRes),
             subtitle = if (accessPoints.isEmpty()) {
                 stringResource(R.string.calm_net_aps_hero_sub_zero)
@@ -327,7 +305,7 @@ fun AccessPointsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.calm_net_aps_list, accessPoints.size + 1),
+                text = stringResource(R.string.calm_net_aps_list, accessPoints.size),
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -595,41 +573,7 @@ fun AccessPointsScreen(
             }
         }
 
-        // 5. Placement tip
-        CalmCard(
-            background = p.cardSoft,
-            borderColor = p.border,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
-                CalmIconBox(
-                    icon = Lucide.MapPin,
-                    tone = p.sand,
-                    size = 34.dp,
-                    corner = 12.dp,
-                    iconSize = 16.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.calm_net_ap_tip_title),
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.text
-                    )
-                    Text(
-                        text = tipText,
-                        fontSize = 10.5.sp,
-                        lineHeight = 15.sp,
-                        color = p.muted,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-        }
-
-        // 6. Coverage map (collapsed by default)
+        // 5. Coverage map (collapsed by default)
         CalmCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -656,13 +600,14 @@ fun AccessPointsScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 CalmSoftButton(
                     text = stringResource(
-                        if (checkingSpot) R.string.ap_check_spot_stop else R.string.ap_check_spot_start
+                        if (showMap) R.string.ap_coverage_map_hide else R.string.ap_coverage_map_view
                     ),
-                    tone = if (checkingSpot) p.danger else p.green,
-                    icon = Lucide.MapPin,
+                    tone = if (showMap) p.sand else p.green,
+                    icon = if (showMap) Lucide.EyeOff else Lucide.Eye,
                     onClick = {
-                        showMap = true
-                        checkingSpot = !checkingSpot
+                        val next = !showMap
+                        showMap = next
+                        if (!next) checkingSpot = false
                     }
                 )
             }
@@ -689,6 +634,16 @@ fun AccessPointsScreen(
                         SignalLegendItem(label = stringResource(R.string.ap_signal_good), color = p.orange.text)
                         SignalLegendItem(label = stringResource(R.string.ap_signal_poor), color = p.danger.text)
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CalmSoftButton(
+                        text = stringResource(
+                            if (checkingSpot) R.string.ap_check_spot_stop else R.string.ap_check_spot_start
+                        ),
+                        tone = if (checkingSpot) p.danger else p.green,
+                        icon = Lucide.MapPin,
+                        onClick = { checkingSpot = !checkingSpot },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (checkingSpot) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(

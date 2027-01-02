@@ -94,6 +94,7 @@ import com.routercontrol.app.domain.model.RemoteAccessMode
 import com.routercontrol.app.domain.model.RouterDriverType
 import com.routercontrol.app.domain.model.RouterProfile
 import com.routercontrol.app.ui.components.CalmAnimatedUpdateBar
+import com.routercontrol.app.ui.components.CalmUpdateWhatsNewBox
 import com.routercontrol.app.ui.components.CalmCard
 import com.routercontrol.app.ui.components.CalmChip
 import com.routercontrol.app.ui.components.CalmIconBox
@@ -713,6 +714,9 @@ fun SettingsScreen(
                             Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = p.blue.text)
                         }
                         availableRelease?.let { rel ->
+                            if (rel.releaseNotes.isNotBlank()) {
+                                CalmUpdateWhatsNewBox(releaseNotes = rel.releaseNotes)
+                            }
                             Button(
                                 onClick = {
                                     if (!updater.canRequestPackageInstalls()) {

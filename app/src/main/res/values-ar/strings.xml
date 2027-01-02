@@ -282,6 +282,9 @@
     <string name="home_update_install">تثبيت %1$s</string>
     <string name="home_update_installing">جاري التثبيت… %1$d%%</string>
     <string name="home_update_dismiss_cd">إغلاق التنبيه</string>
+    <string name="update_whats_new_title">ما الجديد في التحديث</string>
+    <string name="update_whats_new_more">عرض المزيد</string>
+    <string name="update_whats_new_less">عرض أقل</string>
     <string name="home_reboot_progress_title">الراوتر بيرجع يشتغل…</string>
     <string name="home_reboot_progress_hint">جاري إعادة الاتصال تلقائياً…</string>
 
@@ -977,12 +980,32 @@
     <!-- أنيميشن فحص الأجهزة ولعبة شاشة الريستارت -->
     <string name="device_scan_banner_title">جاري فحص شبكة الواي فاي…</string>
     <string name="device_scan_banner_sub">البحث عن الأجهزة المتصلة وتحديث حالتها</string>
-    <string name="reboot_game_title">لعبة الانتظار</string>
+    <string name="reboot_game_title">Super MR Router</string>
     <string name="reboot_game_score">النقاط %1$d</string>
     <string name="reboot_game_mode_auto">تلقائي</string>
     <string name="reboot_game_mode_play">يدوي</string>
-    <string name="reboot_game_tap_hint">اضغط على الشاشة للقفز وجمع العملات!</string>
+    <string name="reboot_game_tap_hint">اضغط للقفز واجمع حزم البيانات والدروع!</string>
     <string name="reboot_game_victory">النت رجع! جولة رائعة!</string>
+    <string name="game_play_row_title">العب Super MR Router</string>
+    <string name="game_play_row_sub">تفادى جدران الحماية وحطّم أعلى سكور</string>
+    <string name="game_play_row_sub_best">أعلى سكور: %1$d • مستوى %2$d</string>
+    <string name="header_hi_game">أركيد</string>
+    <string name="header_title_game">Super MR Router</string>
+    <string name="header_sub_game">اضغط مرتين للقفز المزدوج واجمع الدروع</string>
+    <string name="game_best_score">الأعلى %1$d</string>
+    <string name="game_level_badge">م.%1$d</string>
+    <string name="game_combo_badge">x%1$d</string>
+    <string name="game_over_title">انقطع الاتصال!</string>
+    <string name="game_new_best">رقم قياسي جديد!</string>
+    <string name="game_play_again">العب تاني</string>
+    <string name="game_share_score">مشاركة السكور</string>
+    <string name="game_share_body">حققت %1$d نقطة (مستوى %2$d) في لعبة Super MR Router! تقدر تكسر أعلى سكور (%3$d)؟</string>
+    <string name="game_stat_best">أعلى سكور</string>
+    <string name="game_stat_level">أعلى مستوى</string>
+    <string name="game_stat_orbs">حزم البيانات</string>
+    <string name="game_tips_title">طريقة اللعب</string>
+    <string name="game_tips_body">اضغط للقفز فوق جدران الحماية وطائرات التشويش. اضغط مرتين في الهواء لقفزة مزدوجة. اجمع كرات الدرع السماوية للحماية من ضربة!</string>
+    <string name="game_shield_active">درع</string>
 
     <!-- تسمية وتخصيص أيقونة نقطة الوصول -->
     <string name="ap_scanning_btn">جاري البحث…</string>
@@ -1205,6 +1228,24 @@
     <string name="calm_home_reboot">إعادة تشغيل</string>
     <string name="calm_home_moods_sheet_title">اختار المزاج</string>
     <string name="calm_home_moods_sheet_sub">توزيع أذكى للسرعة حسب استخدامك دلوقتي</string>
+    <string name="calm_home_family_protection">حماية\nالعائلة</string>
+    <string name="calm_home_family_on">مفعّل</string>
+    <string name="calm_home_family_off">مغلق</string>
+    <string name="calm_home_pause_sheet_title">إيقاف الأجهزة والمجموعات</string>
+    <string name="calm_home_pause_sheet_sub">اضغط إيقاف لفصل الجهاز أو تشغيل لإرجاعه أونلاين</string>
+    <string name="calm_home_pause_groups_label">المجموعات</string>
+    <string name="calm_home_pause_devices_label">الأجهزة</string>
+    <string name="calm_home_pause_action">إيقاف</string>
+    <string name="calm_home_release_action">تشغيل</string>
+    <string name="calm_home_pause_empty">لا توجد أجهزة أو مجموعات حالياً</string>
+    <string name="calm_home_pause_group_count">%1$d أجهزة</string>
+    <string name="calm_home_pause_manage_all">إدارة كل الأجهزة</string>
+    <string name="ap_coverage_map_view">استكشاف</string>
+    <string name="ap_coverage_map_hide">إخفاء</string>
+    <string name="calm_net_main_wifi_qr_title">كود QR للواي فاي</string>
+    <string name="calm_net_main_wifi_share_body">واي فاي (%1$s)\nاسم الشبكة: %2$s\nكلمة المرور: %3$s</string>
+    <string name="rs_renew_wan_ip">تجديد IP</string>
+    <string name="rs_renewing_wan_ip">جاري التجديد…</string>
 
     <string name="calm_dev_hero_title">أجهزتك على الشبكة</string>
     <string name="calm_dev_hero_live">مباشر</string>

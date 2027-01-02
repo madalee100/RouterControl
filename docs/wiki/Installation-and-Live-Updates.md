@@ -26,7 +26,7 @@ Scan the QR code below with your Android phone camera, or click the link to **do
 
 You never have to uninstall Router Control or lose your saved router profiles, Access Point credentials, device names, or schedules when updating:
 
-1. Open **Router Control → Settings → Live Updates (GitHub Releases)**.
+1. Open **Router Control → Settings → Live Updates (GitHub Releases)** (or view the update banner on **Home**).
 2. Tap **Check for Updates**.
-3. If a newer version is available on GitHub Releases, tap **Download & Update**.
-4. Router Control downloads the new APK into private cache, verifies its **SHA-256 checksum**, and launches Android's native installer for a seamless **in-place upgrade**.
+3. If a newer version is available on GitHub Releases, an inline **What's New** box displays the formatted release notes (with a **Show more / Show less** toggle) before you install.
+4. Tap **Download & Update** — Router Control downloads the new APK into private cache, verifies its **SHA-256 checksum**, and launches Android's native installer for a seamless **in-place upgrade**.

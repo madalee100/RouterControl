@@ -80,6 +80,7 @@ import com.routercontrol.app.ui.components.rememberCalmHaptics
 import com.routercontrol.app.ui.theme.DEFAULT_ACCENT_SEED_ARGB
 import com.routercontrol.app.ui.dashboard.DashboardScreen
 import com.routercontrol.app.ui.dashboard.RouterRebootScreen
+import com.routercontrol.app.ui.dashboard.SuperMrRouterScreen
 import com.routercontrol.app.ui.devices.DevicesScreen
 import com.routercontrol.app.ui.guest.GuestWifiScreen
 import com.routercontrol.app.ui.guest.SchedulesScreen
@@ -261,7 +262,7 @@ private val MAIN_ROUTES = setOf("dashboard", "devices", "network", "protection",
 private fun parentRouteOf(route: String): String = when (route) {
     "guest", "aps" -> "network"
     "moods" -> "dashboard"
-    "audit", "settings", "schedules", "smarthome", "timeline" -> "more"
+    "audit", "settings", "schedules", "smarthome", "timeline", "game" -> "more"
     else -> "dashboard"
 }
 
@@ -302,6 +303,7 @@ private fun RouterControlRootScaffold(
     val isBenchmarkingDns by repo.isBenchmarkingDns.collectAsState()
     val isScanningChannels by repo.isScanningChannels.collectAsState()
     val isApplyingRouterSetting by repo.isApplyingRouterSetting.collectAsState()
+    var isRenewingWanIp by remember { mutableStateOf(false) }
     val smartMode by repo.smartMode.collectAsState()
     val smartModePrefs by repo.smartModePrefs.collectAsState()
     val guestWifi by repo.guestWifi.collectAsState()
@@ -399,7 +401,7 @@ private fun RouterControlRootScaffold(
             headerTitle = stringResource(R.string.header_title_network)
             headerSubtitle = stringResource(
                 R.string.header_sub_network,
-                accessPoints.size + 1,
+                accessPoints.size,
                 status.ssid.ifBlank { status.routerModel }
             )
         }
@@ -464,6 +466,11 @@ private fun RouterControlRootScaffold(
             headerHi = stringResource(R.string.header_hi_quota)
             headerTitle = stringResource(R.string.header_title_quota)
             headerSubtitle = stringResource(R.string.header_sub_quota)
+        }
+        "game" -> {
+            headerHi = stringResource(R.string.header_hi_game)
+            headerTitle = stringResource(R.string.header_title_game)
+            headerSubtitle = stringResource(R.string.header_sub_game)
         }
         else -> {
             headerHi = stringResource(R.string.header_hi_home)
@@ -597,6 +604,8 @@ private fun RouterControlRootScaffold(
                                 bandwidth = bandwidth,
                                 isSpeedTesting = isSpeedTesting,
                                 devices = devices,
+                                savedGroups = savedGroups,
+                                pausedGroups = pausedGroups,
                                 accessPointCount = accessPoints.size,
                                 auditReport = auditReport,
                                 smartMode = smartMode,
@@ -663,7 +672,11 @@ private fun RouterControlRootScaffold(
                                 },
                                 onToggleFamilyShield = { en ->
                                     scope.launch { repo.setAdultContentShield(en, adultShield.provider) }
-                                }
+                                },
+                                onPauseDevice = { mac -> scope.launch { repo.pauseDevice(mac, null) } },
+                                onResumeDevice = { mac -> scope.launch { repo.resumeDevice(mac) } },
+                                onPauseGroup = { grp -> scope.launch { repo.pauseParentalGroup(grp, null) } },
+                                onResumeGroup = { grp -> scope.launch { repo.resumeParentalGroup(grp) } }
                             )
 
                             "moods" -> MoodsScreen(
@@ -805,6 +818,20 @@ private fun RouterControlRootScaffold(
                                         hintEn = "Open LAN/DHCP for DNS or Wireless Settings for 2.4/5 GHz channel, name, and password.",
                                         hintAr = "افتح إعدادات LAN/DHCP لتغيير DNS أو إعدادات الواي فاي للقناة والاسم وكلمة المرور."
                                     )
+                                },
+                                canRenewWanIp = remember(status.activeDriverName) { repo.canRenewWanIp() },
+                                isRenewingWanIp = isRenewingWanIp,
+                                onRenewWanIp = {
+                                    if (!isRenewingWanIp) {
+                                        scope.launch(Dispatchers.IO) {
+                                            isRenewingWanIp = true
+                                            try {
+                                                repo.renewWanIp()
+                                            } finally {
+                                                isRenewingWanIp = false
+                                            }
+                                        }
+                                    }
                                 }
                             )
 
@@ -896,8 +923,11 @@ private fun RouterControlRootScaffold(
                                 onOpenUpdatesSettings = {
                                     settingsSection = SettingsSection.UPDATES
                                     currentRoute = "settings"
-                                }
+                                },
+                                onOpenGame = { currentRoute = "game" }
                             )
+
+                            "game" -> SuperMrRouterScreen()
 
                             "quota" -> QuotaHubScreen(
                                 quota = quota,

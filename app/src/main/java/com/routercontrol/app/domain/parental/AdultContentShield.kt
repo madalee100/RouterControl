@@ -47,7 +47,7 @@ enum class FamilyShieldProvider(
 
 data class AdultContentShieldState(
     val isEnabled: Boolean = false,
-    val provider: FamilyShieldProvider = FamilyShieldProvider.ADGUARD_FAMILY,
+    val provider: FamilyShieldProvider = FamilyShieldProvider.CLOUDFLARE_FAMILY,
     val activePrimaryDns: String = "1.1.1.1",
     val activeSecondaryDns: String = "1.0.0.1",
     val statusNoteEn: String = "",

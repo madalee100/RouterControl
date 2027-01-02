@@ -47,6 +47,13 @@ interface RouterDriver {
     val type: RouterDriverType
     val capabilities: DriverCapabilities
 
+    suspend fun renewWanIp(credentials: RouterCredentials): DriverActionResult =
+        DriverActionResult(
+            success = false,
+            message = "Renew WAN IP is not supported by this router",
+            fallbackRequired = false
+        )
+
     /**
      * Fingerprints whether the target baseUrl matches this router vendor.
      */

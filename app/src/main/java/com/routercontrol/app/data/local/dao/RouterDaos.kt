@@ -80,6 +80,9 @@ interface AccessPointDao {
     @Query("SELECT * FROM access_points WHERE routerProfileId = :profileId AND bssid = :bssid LIMIT 1")
     suspend fun findByBssid(profileId: Long, bssid: String): AccessPointEntity?
 
+    @Query("SELECT * FROM access_points WHERE routerProfileId = :profileId AND ipAddress = :ipAddress LIMIT 1")
+    suspend fun findByIp(profileId: Long, ipAddress: String): AccessPointEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(ap: AccessPointEntity): Long
 
@@ -90,7 +93,7 @@ interface AccessPointDao {
     suspend fun setCustomIcon(id: Long, customIcon: String?)
 
     @Query("UPDATE access_points SET customName = :customName, customIcon = :customIcon WHERE id = :id")
-    suspend fun updateAppearance(id: Long, customName: String, customIcon: String?)
+    suspend fun updateAppearance(id: Long, customName: String, customIcon: String?): Int
 
     @Query("DELETE FROM access_points WHERE routerProfileId = :profileId AND id NOT IN (:keepIds)")
     suspend fun deleteNotInIds(profileId: Long, keepIds: List<Long>)

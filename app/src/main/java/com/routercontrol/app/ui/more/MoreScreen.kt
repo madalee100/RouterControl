@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,15 +67,14 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.CloudDownload
+import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Globe
-import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Router
 import com.composables.icons.lucide.Settings
-import com.composables.icons.lucide.Wrench
 import com.routercontrol.app.BuildConfig
 import com.routercontrol.app.R
 import com.routercontrol.app.domain.model.GitHubReleaseInfo
@@ -98,6 +98,7 @@ import com.routercontrol.app.ui.components.CalmStaggeredEntrance
 import com.routercontrol.app.ui.components.CalmTabHero
 import com.routercontrol.app.ui.components.calm
 import com.routercontrol.app.ui.components.ltrIsolate
+import com.routercontrol.app.ui.dashboard.MrRouterScoreStore
 import com.routercontrol.app.ui.theme.CalmTone
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,9 +130,12 @@ fun MoreScreen(
     onOpenTimeline: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRouterSettings: () -> Unit = onOpenSettings,
-    onOpenUpdatesSettings: () -> Unit = onOpenSettings
+    onOpenUpdatesSettings: () -> Unit = onOpenSettings,
+    onOpenGame: () -> Unit = {}
 ) {
     val p = calm()
+    val context = LocalContext.current
+    val gameStats = remember(context) { MrRouterScoreStore.read(context) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var showQuotaSheet by remember { mutableStateOf(false) }
     var showWeSheet by remember { mutableStateOf(false) }
@@ -395,27 +399,6 @@ fun MoreScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        ToolTile(
-                            icon = Lucide.Wrench,
-                            tone = p.blue,
-                            label = stringResource(R.string.more_tool_toolkit),
-                            subtitle = stringResource(R.string.calm_more_tools_sub_toolkit),
-                            onClick = onOpenToolkit,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ToolTile(
-                            icon = Lucide.History,
-                            tone = p.sand,
-                            label = stringResource(R.string.more_tool_timeline),
-                            subtitle = stringResource(R.string.calm_more_tools_sub_timeline),
-                            onClick = onOpenTimeline,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
             }
         }
@@ -462,6 +445,21 @@ fun MoreScreen(
                     title = stringResource(R.string.more_row_general),
                     subtitle = stringResource(R.string.calm_more_row_general_sub),
                     onClick = onOpenSettings,
+                    showDivider = true
+                )
+                SettingsRow(
+                    icon = Lucide.Gamepad2,
+                    tone = p.purple,
+                    title = stringResource(R.string.game_play_row_title),
+                    subtitle = if (gameStats.highScore > 0) {
+                        stringResource(R.string.game_play_row_sub_best, gameStats.highScore, gameStats.bestLevel)
+                    } else {
+                        stringResource(R.string.game_play_row_sub)
+                    },
+                    tag = if (gameStats.highScore > 0) {
+                        stringResource(R.string.game_best_score, gameStats.highScore)
+                    } else null,
+                    onClick = onOpenGame,
                     showDivider = true
                 )
             }

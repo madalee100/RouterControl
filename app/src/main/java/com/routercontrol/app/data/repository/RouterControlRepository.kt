@@ -167,7 +167,7 @@ private data class PlacePrefsBundle(
     val pausedGroups: Map<String, Long> = emptyMap(),
     val savedGroups: List<String> = emptyList(),
     val adultShieldEnabled: Boolean = false,
-    val adultShieldProvider: String = FamilyShieldProvider.ADGUARD_FAMILY.name
+    val adultShieldProvider: String = FamilyShieldProvider.CLOUDFLARE_FAMILY.name
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -580,7 +580,7 @@ class RouterControlRepository(
                 pausedGroups = decodePausedGroups(prefs[KEY_PAUSED_GROUPS_JSON]),
                 savedGroups = decodeSavedGroups(prefs[KEY_SAVED_GROUPS_JSON]),
                 adultShieldEnabled = prefs[KEY_ADULT_SHIELD_ON] ?: false,
-                adultShieldProvider = prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.ADGUARD_FAMILY.name
+                adultShieldProvider = prefs[KEY_ADULT_SHIELD_PROVIDER] ?: FamilyShieldProvider.CLOUDFLARE_FAMILY.name
             )
         } else {
             PlacePrefsBundle()
@@ -613,10 +613,11 @@ class RouterControlRepository(
         _guestWifi.value = g.copy(isEnabled = gEnabled, expiresAtMillis = if (gEnabled) g.expiresAtMillis else 0L)
         _pausedGroups.value = rawBundle.pausedGroups
         _savedGroups.value = rawBundle.savedGroups
-        val shieldProv = runCatching {
-            FamilyShieldProvider.valueOf(rawBundle.adultShieldProvider)
-        }.getOrDefault(FamilyShieldProvider.ADGUARD_FAMILY)
-        _adultShield.value = adultShieldEngine.buildState(rawBundle.adultShieldEnabled, shieldProv, appliedNatively = true)
+        _adultShield.value = adultShieldEngine.buildState(
+            rawBundle.adultShieldEnabled,
+            FamilyShieldProvider.CLOUDFLARE_FAMILY,
+            appliedNatively = true
+        )
 
         val smPrefsRaw = prefs[placeSmartModePrefsKey(profileId)].orEmpty()
         _smartModePrefs.value = if (smPrefsRaw.isNotBlank()) {
@@ -2844,17 +2845,32 @@ class RouterControlRepository(
                     gatewayIp = mainGwIp
                 )
 
+                // Re-read latest saved AP state right before persisting so any rename/icon edit made
+                // while discovery was running is never overwritten by a stale pre-scan snapshot.
+                val pid = activeProfileId()
+                val latestSaved = db.accessPointDao().getByProfile(pid).map { it.toDomain() }
                 val persisted = finalNodes.map { ap ->
-                    val id = db.accessPointDao().upsert(ap.copy(routerProfileId = activeProfileId()).toEntity())
-                    ap.copy(id = if (ap.id == 0L) id else ap.id)
+                    val latestMatch = AccessPointSanitizer.selectBestExistingMatch(
+                        ip = ap.ipAddress,
+                        realMac = ap.bssid.takeIf { !it.startsWith("AP:") },
+                        saved = latestSaved
+                    )
+                    val merged = ap.copy(
+                        id = latestMatch?.id ?: ap.id,
+                        routerProfileId = pid,
+                        customName = latestMatch?.customName?.takeIf { it.isNotBlank() } ?: ap.customName,
+                        customIcon = latestMatch?.customIcon?.takeIf { !it.isNullOrBlank() } ?: ap.customIcon
+                    )
+                    val id = db.accessPointDao().upsert(merged.toEntity())
+                    merged.copy(id = if (merged.id == 0L) id else merged.id)
                 }
 
                 // Strictly sync Room table to ONLY the persisted verified IDs — zero zombie/neighbor/duplicate rows!
                 val keepIds = persisted.mapNotNull { it.id.takeIf { id -> id > 0L } }
                 if (keepIds.isEmpty()) {
-                    db.accessPointDao().deleteByProfile(activeProfileId())
+                    db.accessPointDao().deleteByProfile(pid)
                 } else {
-                    db.accessPointDao().deleteNotInIds(activeProfileId(), keepIds)
+                    db.accessPointDao().deleteNotInIds(pid, keepIds)
                 }
 
                 lastVerifiedApSubnet = gw.subnetPrefix
@@ -2874,18 +2890,31 @@ class RouterControlRepository(
         customName: String,
         customIcon: String?
     ) = withContext(Dispatchers.IO) {
+        val pid = activeProfileId()
         val cleanedName = customName.trim()
         val cleanedIcon = customIcon?.trim()?.takeIf { it.isNotBlank() }
-        val updated = ap.copy(customName = cleanedName, customIcon = cleanedIcon)
-        val persistedId = if (ap.id > 0L) {
-            db.accessPointDao().updateAppearance(ap.id, cleanedName, cleanedIcon)
-            ap.id
-        } else {
-            db.accessPointDao().upsert(updated.toEntity())
+        val updated = ap.copy(routerProfileId = pid, customName = cleanedName, customIcon = cleanedIcon)
+        val persistedId = run {
+            val byIdUpdated = if (ap.id > 0L) {
+                db.accessPointDao().updateAppearance(ap.id, cleanedName, cleanedIcon)
+            } else 0
+            if (byIdUpdated > 0) {
+                ap.id
+            } else {
+                val existingRow = db.accessPointDao().findByBssid(pid, ap.bssid)
+                    ?: db.accessPointDao().findByIp(pid, ap.ipAddress)
+                if (existingRow != null) {
+                    db.accessPointDao().updateAppearance(existingRow.id, cleanedName, cleanedIcon)
+                    existingRow.id
+                } else {
+                    db.accessPointDao().upsert(updated.toEntity())
+                }
+            }
         }
         val finalNode = updated.copy(id = persistedId)
         _accessPoints.value = _accessPoints.value.map { existing ->
-            val sameAp = (ap.id > 0L && existing.id == ap.id) ||
+            val sameAp = (persistedId > 0L && existing.id == persistedId) ||
+                (ap.id > 0L && existing.id == ap.id) ||
                 existing.ipAddress.equals(ap.ipAddress, ignoreCase = true) ||
                 existing.bssid.equals(ap.bssid, ignoreCase = true)
             if (sameAp) finalNode else existing
@@ -5012,8 +5041,9 @@ class RouterControlRepository(
         }
     }
 
-    suspend fun setAdultContentShield(enabled: Boolean, provider: FamilyShieldProvider = _adultShield.value.provider) {
-        val (primaryDns, secondaryDns) = adultShieldEngine.resolveDnsPair(enabled, provider)
+    suspend fun setAdultContentShield(enabled: Boolean, provider: FamilyShieldProvider = FamilyShieldProvider.CLOUDFLARE_FAMILY) {
+        val lockedProvider = FamilyShieldProvider.CLOUDFLARE_FAMILY
+        val (primaryDns, secondaryDns) = adultShieldEngine.resolveDnsPair(enabled, lockedProvider)
         val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
         val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
         if (profile.encryptedPassword.isNotBlank()) {
@@ -5022,7 +5052,7 @@ class RouterControlRepository(
         val res = driver.setDnsServers(creds, primaryDns, secondaryDns)
         val newState = adultShieldEngine.buildState(
             enabled = enabled,
-            provider = provider,
+            provider = lockedProvider,
             appliedNatively = res.success,
             needsDeviceRefresh = true
         )
@@ -5030,14 +5060,44 @@ class RouterControlRepository(
         persistCurrentPlaceBundle()
         logEvent(
             category = "Family Shield",
-            titleEn = if (enabled) "Adult Content Blocker ON (${provider.primaryDns})" else "Adult Content Blocker OFF",
-            titleAr = if (enabled) "تم تفعيل حجب محتوى البالغين (${provider.primaryDns})" else "تم إيقاف حجب محتوى البالغين",
+            titleEn = if (enabled) "Family Protection ON (${lockedProvider.primaryDns})" else "Family Protection OFF",
+            titleAr = if (enabled) "تم تفعيل حماية العائلة (${lockedProvider.primaryDns})" else "تم إيقاف حماية العائلة",
             detailEn = newState.statusNoteEn,
             detailAr = newState.statusNoteAr,
             severity = if (enabled) AuditSeverity.PASS else AuditSeverity.INFO
         )
         postBanner(newState.statusNoteEn)
         refreshAll()
+    }
+
+    fun canRenewWanIp(): Boolean {
+        val drvType = _activeProfile.value.driverType
+        return runCatching { driverRegistry.getDriver(drvType).capabilities.canRenewWanIp }.getOrDefault(false)
+    }
+
+    suspend fun renewWanIp(): DriverActionResult = withContext(Dispatchers.IO) {
+        val (profile, driver) = ensureBestDriverForProfile(_activeProfile.value)
+        if (!driver.capabilities.canRenewWanIp) {
+            return@withContext DriverActionResult(false, "Renew WAN IP is not supported by this router", fallbackRequired = false)
+        }
+        val creds = buildCredentials(profile, _networkStatus.value.ssid, true)
+        if (profile.encryptedPassword.isNotBlank()) {
+            driver.login(creds)
+        }
+        val res = driver.renewWanIp(creds)
+        logEvent(
+            category = "WAN",
+            titleEn = if (res.success) "WAN IP renewed" else "WAN IP renewal failed",
+            titleAr = if (res.success) "تم تجديد الـ IP الخارجي" else "فشل تجديد الـ IP الخارجي",
+            detailEn = res.message,
+            detailAr = res.message,
+            severity = if (res.success) AuditSeverity.PASS else AuditSeverity.WARNING
+        )
+        postBanner(res.message)
+        if (res.success) {
+            refreshAll()
+        }
+        res
     }
 
     fun dismissAdultShieldRefreshPrompt() {

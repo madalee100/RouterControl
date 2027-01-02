@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.6.5` (Build `62` • Released `2026-12-31 — Theme-Adaptive Accent Polish & Compact Home Layout`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.7.0` (Build `63` • Released `2027-01-02 — Super MR Router, Home Quick Actions, ZTE H188A V6.0, What's New & UI Polish`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.6.5`:**
-> - **Theme-Adaptive Hero & Status Colors (`Theme2027.kt`, `CalmRedesign.kt`, `DashboardScreen.kt`, `QuotaHubScreen.kt`, `SmartHomeScreen.kt`):**
-> - Added `heroRingSafe` and `heroStatusOnline` palette colors derived from the active accent color, so the Home hero ring/glow, status pills and smart home hub follow the selected theme color instead of a fixed mint green.
-> - Home router signal color now blends with the active accent, and the quota hub / smart home hub glows use palette colors.
-> - **Animated Active Navigation Pill (`CalmComponents.kt`):** the floating bottom bar active pill gradient and shadow now animate with theme color changes, with a darker icon tint in dark mode for contrast.
+> **What's New in `v2.7.0`:**
+> - **Super MR Router Game (`RouterRebootScreen.kt`, `MoreScreen.kt`, `MainActivity.kt`):**
+> - Replaced the retro runner with an original **Super MR Router** arcade game featuring a matte-white MR Router mascot (glowing LED eyes, dual antennas, hover-jet boots, shield bubble), cyber-calm skyline, and theme-synced fiber-optic track.
+> - Added escalating difficulty levels (`Lv.1–12`), `FIREWALL_TOWER`, `DOUBLE_FIREWALL` (Lv.3+), `JAMMER_DRONE` (Lv.2+), `DATA_ORB` combos (`x1–x5`), `SHIELD_ORB`, and a Game Over overlay with **Play Again** and **Share Score**.
+> - Added persistent high score, level, and orbs tracking via `MrRouterScoreStore` (`SharedPreferences`), plus a standalone `SuperMrRouterScreen` launched from **Play Super MR Router** in **More**.
 <!-- AUTO-SYNC:END -->
 
 ---
@@ -101,9 +101,10 @@ Scan the QR code below with your Android phone camera, or click the button to **
   - **Streaming Mode:** Auto-detects Smart TVs & streaming boxes for smooth 4K/IPTV playback.
   - **Downloading Mode:** Maximizes throughput for heavy downloads with **Auto-Exit** once the download finishes.
   - **Browsing Mode:** Fair-share balanced bandwidth for video calls, remote work, and fast DNS.
-- **1-Tap Adult Content Blocker (Family Shield):** Instantly block adult sites and enforce SafeSearch across all home devices using trusted zero-account Family DNS providers (**AdGuard Family `94.140.14.15`**, **Cloudflare Family `1.1.1.3`**, **CleanBrowsing Family**, or **OpenDNS FamilyShield**).
-- **Parental Device Groups:** Group kids' devices to pause/resume or schedule internet access together in one tap.
-- **Timed Guest Wi-Fi & Instant QR Code:** Launch Guest Wi-Fi for a fixed timer (30m / 1h / 2h / 4h) with client isolation, instant offline QR code sharing, automatic shutoff, and `+30m Extend` notification action.
+- **1-Tap Adult Content Blocker (Family Shield):** Instantly block adult sites and enforce SafeSearch across all home devices from the **Home** quick actions bar using **Cloudflare Family (`1.1.1.3` / `1.0.0.3`)** — zero setup, no provider picker needed.
+- **Parental Device Groups & Quick Pause Sheet:** Group kids' devices to pause/resume together directly from the Home **Pause** bottom sheet or schedule internet access in one tap.
+- **Timed Guest Wi-Fi & Main Wi-Fi QR Sharing:** Launch Guest Wi-Fi for a fixed timer (30m / 1h / 2h / 4h) with client isolation, instant offline QR code sharing, automatic shutoff, and `+30m Extend` notification action — plus QR code & Share support for your main 2.4 / 5 GHz Wi-Fi network in **Router Settings**.
+- **Super MR Router Mini-Game:** Original matte-white MR Router arcade runner playable during router restarts or anytime from **More → Play Super MR Router**, with escalating levels (`Lv.1–12`), combos, shields, persistent high scores, and score sharing.
 
 ### Auditing, Diagnostics & Smart Home
 - **Router Security & Performance Auditor (Health Score 0–100):** Audits Wi-Fi encryption, WPS, default credentials, UPnP, open gateway ports, 2.4 GHz channel congestion graph, DNS benchmarks, and VDSL line health (`SNR` / `Attenuation` / `CRC`).

@@ -11,14 +11,13 @@ Switch modes instantly from the **Home Dashboard**, **Quick Settings Tiles**, or
 ---
 
 ## 1-Tap Adult Content Blocker (Family Shield)
-Enable **Adult Content Blocker** directly from the **Home Dashboard** to protect every device on your Wi-Fi without installing anything on individual phones or TVs:
+Enable **Family Shield** directly from the **Home Dashboard** quick actions bar (right next to **Pause**) to protect every device on your Wi-Fi without installing anything on individual phones or TVs. The button lights up dynamically using your active theme color when enabled.
+
+Family Shield uses **Cloudflare Family** as its single built-in DNS provider — no configuration or provider picker required:
 
 | Provider | Primary / Secondary DNS | Features |
 | :--- | :--- | :--- |
-| **AdGuard Family** *(Default)* | `94.140.14.15` / `94.140.15.16` | Blocks Adult Content + Ads + Trackers + Enforces SafeSearch |
-| **Cloudflare Family** | `1.1.1.3` / `1.0.0.3` | Fastest global Adult Content + Malware blocking |
-| **CleanBrowsing Family** | `185.228.168.168` / `185.228.169.168` | Strict Adult + Mixed Content + SafeSearch enforcement |
-| **OpenDNS FamilyShield** | `208.67.222.123` / `208.67.220.123` | Reliable Adult & Phishing filter |
+| **Cloudflare Family** *(Built-in)* | `1.1.1.3` / `1.0.0.3` | Fast global Adult Content + Malware blocking with SafeSearch |
 
 Turning the switch **OFF** restores standard fast DNS (`1.1.1.1` / `1.0.0.1`) immediately.
 

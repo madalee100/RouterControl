@@ -7,6 +7,54 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2027-01-02 — Super MR Router, Home Quick Actions, ZTE H188A V6.0, What's New & UI Polish
+
+### Added
+- **Super MR Router Game (`RouterRebootScreen.kt`, `MoreScreen.kt`, `MainActivity.kt`):**
+  - Replaced the retro runner with an original **Super MR Router** arcade game featuring a matte-white MR Router mascot (glowing LED eyes, dual antennas, hover-jet boots, shield bubble), cyber-calm skyline, and theme-synced fiber-optic track.
+  - Added escalating difficulty levels (`Lv.1–12`), `FIREWALL_TOWER`, `DOUBLE_FIREWALL` (Lv.3+), `JAMMER_DRONE` (Lv.2+), `DATA_ORB` combos (`x1–x5`), `SHIELD_ORB`, and a Game Over overlay with **Play Again** and **Share Score**.
+  - Added persistent high score, level, and orbs tracking via `MrRouterScoreStore` (`SharedPreferences`), plus a standalone `SuperMrRouterScreen` launched from **Play Super MR Router** in **More**.
+- **In-App Update What's New (`CalmComponents.kt`, `DashboardScreen.kt`, `SettingsScreen.kt`):**
+  - Added reusable `CalmUpdateWhatsNewBox(releaseNotes)` displaying formatted GitHub release notes inside both the Home update banner and **Settings → Updates**.
+  - Shows a compact 4-line preview with a **Show more / Show less** toggle (no nested vertical scrolling).
+- **Main Wi-Fi QR Code & Share (`RouterSettingsScreen.kt`, `NetworkScreen.kt`, `MainActivity.kt`):**
+  - Added a **Main Wi-Fi QR Code & Share** section matching the Guest Wi-Fi card for the active 2.4 / 5 GHz band, guarded so missing passwords never generate invalid `nopass` QR codes.
+- **Router-Gated Renew WAN IP (`RouterSettingsScreen.kt`, `RouterDriver.kt`, `WeZteDriver.kt`):**
+  - Added **Renew WAN IP** (`canRenewWanIp`, `isRenewingWanIp`, `onRenewWanIp`), shown **only** when the active router driver declares `capabilities.canRenewWanIp = true`.
+- **Home Quick Actions: Pause Sheet & Theme-Adaptive Family Shield (`DashboardScreen.kt`):**
+  - Tapping **Pause** now opens a concise `ModalBottomSheet` (styled like Moods) listing **Groups** and **Devices** with direct **Pause / Release** actions.
+  - Added a theme-adaptive **Family Shield** toggle button right next to Pause that lights up with dynamic theme tokens (`p.sage` / `p.sageDeep` / `p.green`) when active.
+
+### Changed & Improved
+- **Family Protection Locked to Cloudflare Family (`AdultContentShield.kt`, `DomainModels.kt`, `ProtectionScreen.kt`):**
+  - Removed the multi-provider picker and locked Family Protection to **Cloudflare Family** (`1.1.1.3` / `1.0.0.3`) for a simpler, faster, zero-choice experience.
+- **Protection Cleanup & Smart Status (`ProtectionScreen.kt`):**
+  - Removed the **Family Protection** card and **Recent Activity** card from the Protection tab.
+  - Fixed false `"Needs attention"` / red failure badges when the security score is high (e.g., 95%): security issues now filter strictly to unresolved `CRITICAL`/`WARNING` items excluding non-security optimization tips (`APPLY_FASTEST_DNS`, `OPTIMIZE_WIFI_CHANNEL`, `OPTIMIZE_WIFI_CHANNEL_5`, `ENABLE_WEEKLY_REBOOT`, `CHECK_VDSL_LINE`). Optional tips appear in a calm blue card below the green Safe card.
+- **Access Points & Wi-Fi Coverage (`NetworkScreen.kt`, `AccessPointsScreen.kt`, `MainActivity.kt`):**
+  - Excluded the main router from the Access Points count across header subtitles and tabs.
+  - Automatically hides the **Access Points** tab when no secondary Access Points are detected (`effectiveTab = GUEST_WIFI`).
+  - Removed the **Sweet-spot placement tip** card.
+  - Renamed the Wi-Fi Coverage toggle button to **Explore / Hide** and moved **Check this spot** inside the expanded coverage map.
+- **More Tab Cleanup (`MoreScreen.kt`):**
+  - Removed the duplicate **Toolkit** and **Timeline** tiles row (keeping **Schedules** and **Smart Home** in one balanced row; **All tools** still opens Toolkit).
+- **UI Polish & Touch Targets (`DashboardScreen.kt`, `RouterRebootScreen.kt`, `CalmComponents.kt`):**
+  - Refined 5-tile Home quick actions sizing for 360dp phones.
+  - Renamed Pause sheet bottom button from `"Done"` to `"Manage all devices"` and increased `CompactPauseRow` button height from `36.dp` to `42.dp`.
+  - Moved the `Lv.` pill inside the top-left Super MR Router canvas overlay alongside `Best` to de-crowd the header strip.
+
+### Fixed
+- **Access Point Rename Persistence (`RouterDaos.kt`, `RouterControlRepository.kt`):**
+  - Re-reads latest saved AP rows in `discoverAccessPoints()` before `upsert` so concurrent renames are no longer overwritten with default names.
+  - Updated `updateAppearance` to return `Int` with `findByIp` / `findByBssid` fallback.
+- **ZTE ZXHN H188A V6.0 Driver Upgrades (`WeZteDriver.kt`, `RouterSettingsAndZteH188aTest.kt`):**
+  - Captures rotated `_sessionTOKEN` values from POST responses in `postZteForm`.
+  - Upgraded `applyZteForm` to retry `RSA Check` → `plain SHA-256 Check` → `unsigned` with automatic relogin on `SessionTimeout`.
+  - Upgraded `sendZteMacFilter` to warm MAC filter views, fetch live XML, and resolve real `_InstID` values via `findZteMacFilterInstId` before deleting/unblocking.
+  - Added `buildZteInstanceForm` so `setWpsEnabled`, `setUpnpEnabled`, `setZteWifiChannel`, and `setDnsServers` preserve live `<Instance>` fields.
+  - Added `deviceManag_lua.lua` reboot fallback tag and native PPPoE `renewWanIp()` (`IGD.WD1.WCD1.WCPPP1`) based on community documentation (`Ahmedfahmy8308/ZTE`).
+  - Added unit test `zteH188aMacFilterInstIdLookupMatchesNormalizedMac` in `RouterSettingsAndZteH188aTest.kt`.
+
 ## [2.6.5] - 2026-12-31 — Theme-Adaptive Accent Polish & Compact Home Layout
 
 ### Changed & Improved
