@@ -5,6 +5,21 @@ All notable changes to **Router Control** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.2] - 2027-01-02 — Smart Protection Scoring, Own-AP Channel Exclusion & Home UI Polish
+
+### Fixed & Improved
+- **Own Router & Registered AP Exclusion in Channel Scans (`RouterAuditorEngine.kt`, `RouterControlRepository.kt`):**
+  - Added `RouterAuditorEngine.isOwnNetworkScan` and `filterExternalWifiScans(...)` to exclude your main router (`BSSID` / `SSID`) and all registered Access Points (even with different SSIDs) from both `runFullAudit()` and `scanWifiChannels()` congestion counts.
+- **Security-Focused Protection Score & Consistent Status (`RouterAuditorEngine.kt`, `ProtectionScreen.kt`, `MainActivity.kt`, `strings.xml`):**
+  - Optional non-security recommendations (UPnP info, 2.4/5 GHz channel optimization, faster DNS, VDSL line health, ISP plan speed gap, and weekly reboot uptime tip) no longer deduct points from `healthScore`.
+  - Protection Hero now enters the red "Needs attention" state only when actual security issues exist, distinguishes optional tips clearly (`calm_prot_no_security_tips_summary`), and renders **all** optimization tips instead of only the first one.
+  - Protection header now checks only insecure ports (`21` / `23`) to match `ProtectionScreen`, and uses Android `plurals` for proper singular/plural wording (`1 thing needs review`).
+- **Home Bento Cards Polish (`DashboardScreen.kt`):**
+  - Balanced `HomeHealthCard` and `HomeDevicesCard` vertically with aligned headers, `50dp` badges, score-reactive health ring colors (`green` / `orange` / `danger`), and a full-width `Full scan` pill.
+  - Added an overlapping connected-devices icon strip (`resolveDeviceIcon(dev)`) inside `HomeDevicesCard` ending with a clickable ellipsis (`...`) circle that opens the Devices screen.
+- **Premium Quick Actions Bento Dock (`DashboardScreen.kt`):**
+  - Redesigned `HomeQuickActionsCard` into a sleek two-row control dock: spacious primary tiles for **Pause**, **Family Shield** (with glowing active icon and live `On/Off` status pill), and **Guest Wi-Fi**, plus horizontal action pills for **Moods** and **Reboot**.
+
 ## [2.7.1] - 2027-01-02 — Adaptive Launcher Icon & Notification Icon Polish
 
 ### Fixed & Improved

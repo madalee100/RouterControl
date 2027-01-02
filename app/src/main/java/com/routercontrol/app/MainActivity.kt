@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -408,13 +409,13 @@ private fun RouterControlRootScaffold(
         "protection" -> {
             val issues = listOf(
                 routerConfig.usingDefaultAdminPassword,
-                auditReport?.openGatewayPorts?.isNotEmpty() == true,
+                auditReport?.openGatewayPorts?.any { it == 21 || it == 23 } == true,
                 newDevices > 0
             ).count { it }
             headerHi = stringResource(R.string.header_hi_protection)
             headerTitle = stringResource(R.string.header_title_protection)
             headerSubtitle = if (issues > 0) {
-                stringResource(R.string.header_sub_protection_attention, issues)
+                pluralStringResource(R.plurals.header_sub_protection_attention, issues, issues)
             } else {
                 stringResource(R.string.header_sub_protection_ok)
             }

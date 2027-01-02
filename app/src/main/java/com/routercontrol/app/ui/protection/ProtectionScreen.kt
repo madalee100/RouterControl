@@ -124,7 +124,7 @@ fun ProtectionScreen(
     val autoFixableCount = remember(securityIssues) {
         securityIssues.count { it.fixType != AuditFixType.NONE }
     }
-    val isFailure = hasAudit && (healthScore < 80 || securityIssues.isNotEmpty())
+    val isFailure = hasAudit && securityIssues.isNotEmpty()
 
     val heroStatus = when {
         isAuditing -> stringResource(R.string.calm_prot_checking)
@@ -139,6 +139,10 @@ fun ProtectionScreen(
     }
     val heroSummary = when {
         !hasAudit -> stringResource(R.string.calm_prot_unscanned_summary)
+        securityIssues.isEmpty() && optimizationTips.isNotEmpty() -> stringResource(
+            R.string.calm_prot_no_security_tips_summary,
+            optimizationTips.size
+        )
         securityIssues.isEmpty() -> stringResource(R.string.calm_prot_all_good_summary)
         else -> stringResource(
             R.string.calm_prot_checks_summary,
@@ -313,9 +317,8 @@ fun ProtectionScreen(
                     }
                 }
             }
-            if (optimizationTips.isNotEmpty()) {
-                val tip = optimizationTips.first()
-                CalmStaggeredEntrance(index = 3) {
+            optimizationTips.forEachIndexed { tipIndex, tip ->
+                CalmStaggeredEntrance(index = 3 + tipIndex) {
                     CalmCard(
                         background = p.cardSoft,
                         borderColor = p.blue.border,

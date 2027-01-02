@@ -254,7 +254,6 @@ class RouterAuditorEngine(
 
         when (config.upnpEnabled) {
             true -> {
-                score -= 5
                 recs += AuditRecommendation(
                     id = "upnp_info",
                     category = "Security",
@@ -300,7 +299,6 @@ class RouterAuditorEngine(
             config.wifiChannel24 != bestCh &&
             currentCongestion > bestCongestion + 1
         ) {
-            score -= 8
             recs += AuditRecommendation(
                 id = "wifi_channel_opt",
                 category = "Wi-Fi 2.4G",
@@ -329,7 +327,6 @@ class RouterAuditorEngine(
             config.wifiChannel5 != bestCh5 &&
             currentCongestion5 > bestCongestion5 + 1
         ) {
-            score -= 8
             recs += AuditRecommendation(
                 id = "wifi_channel_opt_5",
                 category = "Wi-Fi 5G",
@@ -366,7 +363,6 @@ class RouterAuditorEngine(
             } else {
                 " (${fastestDns.latencyMs}ms)"
             }
-            score -= 6
             recs += AuditRecommendation(
                 id = "dns_upgrade",
                 category = "Performance",
@@ -385,7 +381,6 @@ class RouterAuditorEngine(
         // 7. VDSL Line Health (SNR Margin & CRC Errors — especially useful for WE Egypt lines)
         config.vdslStats?.let { vdsl ->
             if (vdsl.snrDownDb < 8.0) {
-                score -= 10
                 recs += AuditRecommendation(
                     id = "vdsl_low_snr",
                     category = "Line Health",
@@ -422,7 +417,6 @@ class RouterAuditorEngine(
                 val planText = "%.0f".format(ispPlanDownMbps)
                 val actualText = "%.1f".format(actualMbps)
                 if (ratioPct < 70) {
-                    score -= 8
                     recs += AuditRecommendation(
                         id = "isp_plan_speed_gap",
                         category = "Line Health",
@@ -453,7 +447,6 @@ class RouterAuditorEngine(
 
         // 8. Long Uptime Check (> 14 days)
         if (config.uptimeSeconds > 14L * 86_400L) {
-            score -= 4
             recs += AuditRecommendation(
                 id = "long_uptime",
                 category = "Maintenance",
@@ -699,6 +692,34 @@ class RouterAuditorEngine(
                 val n = part.toIntOrNull()
                 n != null && n in 0..255
             }
+        }
+
+        /**
+         * Returns true when a scanned Wi-Fi network belongs to the user's own main router or
+         * one of their registered access points, so it should not be counted as neighbor congestion.
+         */
+        fun isOwnNetworkScan(
+            bssid: String?,
+            ssid: String?,
+            ownBssids: Set<String>,
+            ownSsids: Set<String>
+        ): Boolean {
+            val normalizedBssid = bssid?.trim()?.lowercase().orEmpty()
+            if (normalizedBssid.isNotEmpty() &&
+                normalizedBssid != "00:00:00:00:00:00" &&
+                normalizedBssid != "02:00:00:00:00:00" &&
+                normalizedBssid in ownBssids
+            ) {
+                return true
+            }
+            val normalizedSsid = ssid?.trim()?.lowercase().orEmpty()
+            if (normalizedSsid.isNotEmpty() &&
+                normalizedSsid != "<unknown ssid>" &&
+                normalizedSsid in ownSsids
+            ) {
+                return true
+            }
+            return false
         }
 
         /**

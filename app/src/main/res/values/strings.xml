@@ -223,7 +223,10 @@
     <string name="header_hi_protection">Home security</string>
     <string name="header_title_protection">Protection</string>
     <string name="header_sub_protection_ok">Everything is secure</string>
-    <string name="header_sub_protection_attention">%1$d things need review</string>
+    <plurals name="header_sub_protection_attention">
+        <item quantity="one">%1$d thing needs review</item>
+        <item quantity="other">%1$d things need review</item>
+    </plurals>
     <string name="header_hi_more">Plan &amp; tools</string>
     <string name="header_title_more">More</string>
     <string name="header_sub_more">Plan &amp; settings</string>
@@ -1358,6 +1361,7 @@
     <string name="calm_prot_score_label">network health</string>
     <string name="calm_prot_checks_summary">%1$d checks passed • %2$d issue(s) remaining</string>
     <string name="calm_prot_all_good_summary">All checks passed • No issues</string>
+    <string name="calm_prot_no_security_tips_summary">No security issues • %1$d optional tip(s)</string>
     <string name="calm_prot_unscanned_summary">Scan to see your security score</string>
     <string name="calm_prot_check_password_label">Password</string>
     <string name="calm_prot_check_password_ok">Strong</string>

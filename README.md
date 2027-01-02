@@ -32,13 +32,13 @@
 </p>
 
 <!-- AUTO-SYNC:START -->
-> **Current Version:** `v2.7.1` (Build `64` • Released `2027-01-02 — Adaptive Launcher Icon & Notification Icon Polish`) • **Android:** `API 26–35` • **Router Drivers:** `6`
+> **Current Version:** `v2.7.2` (Build `65` • Released `2027-01-02 — Smart Protection Scoring, Own-AP Channel Exclusion & Home UI Polish`) • **Android:** `API 26–35` • **Router Drivers:** `6`
 >
-> **What's New in `v2.7.1`:**
-> - **Full-Bleed Adaptive & Monochrome Launcher Icons (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `mipmap-anydpi-v26/`):**
-> - Added native Android Adaptive Icon support (API 26+) with a full-bleed layered blue gradient background (`#29C5FF` → `#006BFF` → `#0032C8`), eliminating the double white frame on Samsung One UI and modern launchers.
-> - Centered the crisp white vector mark cleanly inside the `66dp` safe zone with a subtle drop shadow, plus a monochrome layer for **Android 13+ Material You themed icons**.
-> - Regenerated all legacy `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.png` assets edge-to-edge without white borders.
+> **What's New in `v2.7.2`:**
+> - **Own Router & Registered AP Exclusion in Channel Scans (`RouterAuditorEngine.kt`, `RouterControlRepository.kt`):**
+> - Added `RouterAuditorEngine.isOwnNetworkScan` and `filterExternalWifiScans(...)` to exclude your main router (`BSSID` / `SSID`) and all registered Access Points (even with different SSIDs) from both `runFullAudit()` and `scanWifiChannels()` congestion counts.
+> - **Security-Focused Protection Score & Consistent Status (`RouterAuditorEngine.kt`, `ProtectionScreen.kt`, `MainActivity.kt`, `strings.xml`):**
+> - Optional non-security recommendations (UPnP info, 2.4/5 GHz channel optimization, faster DNS, VDSL line health, ISP plan speed gap, and weekly reboot uptime tip) no longer deduct points from `healthScore`.
 <!-- AUTO-SYNC:END -->
 
 ---

@@ -91,6 +91,7 @@ import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
@@ -1125,6 +1126,12 @@ private fun HomeHealthCard(
     onClick: () -> Unit
 ) {
     val p = calm()
+    val tone = when {
+        !hasAudit -> p.green
+        score >= 85 && issuesCount == 0 -> p.green
+        score >= 60 -> p.orange
+        else -> p.danger
+    }
     val statusText = when {
         !hasAudit -> stringResource(R.string.calm_home_health_unscanned)
         score >= 85 -> stringResource(R.string.calm_home_health_excellent)
@@ -1142,6 +1149,7 @@ private fun HomeHealthCard(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1149,13 +1157,13 @@ private fun HomeHealthCard(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(p.green.soft),
+                    .background(tone.soft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Lucide.ShieldCheck,
                     contentDescription = null,
-                    tint = p.green.text,
+                    tint = tone.text,
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -1165,64 +1173,90 @@ private fun HomeHealthCard(
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HomeScoreRing(score = if (hasAudit) score else 0, showDash = !hasAudit)
+            HomeScoreRing(
+                score = if (hasAudit) score else 0,
+                showDash = !hasAudit,
+                ringColor = tone.text,
+                trackColor = tone.soft
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = statusText,
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Black,
-                    color = p.text
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subText,
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp,
                     color = p.muted,
-                    modifier = Modifier.padding(top = 1.dp)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.calm_home_full_scan),
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.sageText,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(p.green.soft)
-                        .border(1.dp, p.green.border, CircleShape)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .clip(CircleShape)
+                .background(tone.soft)
+                .border(1.dp, tone.border, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.calm_home_full_scan),
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = tone.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun HomeScoreRing(score: Int, showDash: Boolean) {
+private fun HomeScoreRing(
+    score: Int,
+    showDash: Boolean,
+    ringColor: Color? = null,
+    trackColor: Color? = null
+) {
     val p = calm()
+    val resolvedRing = ringColor ?: p.sageDeep
+    val resolvedTrack = trackColor ?: p.sageSoft
     val sweep by animateFloatAsState(
         targetValue = if (showDash) 0f else (score.coerceIn(0, 100) / 100f) * 360f,
         animationSpec = spring(stiffness = 140f, dampingRatio = 0.8f),
         label = "homeScoreSweep"
     )
-    Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(50.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 5.dp.toPx()
+            val stroke = 4.5.dp.toPx()
             val inset = stroke / 2f + 1.5.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             drawArc(
-                color = p.sageSoft,
+                color = resolvedTrack,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1232,7 +1266,7 @@ private fun HomeScoreRing(score: Int, showDash: Boolean) {
             )
             if (!showDash) {
                 drawArc(
-                    color = p.sageDeep,
+                    color = resolvedRing,
                     startAngle = -90f,
                     sweepAngle = sweep.coerceAtLeast(4f),
                     useCenter = false,
@@ -1244,7 +1278,7 @@ private fun HomeScoreRing(score: Int, showDash: Boolean) {
         }
         CalmLtrText(
             text = if (showDash) "--" else score.toString(),
-            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black),
             color = p.text,
             textAlign = TextAlign.Center
         )
@@ -1260,6 +1294,12 @@ private fun HomeDevicesCard(
     onClick: () -> Unit
 ) {
     val p = calm()
+    val onlineDevices = remember(devices) {
+        devices.filter { it.isOnline }
+    }
+    val previewDevices = remember(onlineDevices) {
+        onlineDevices.take(4)
+    }
     CalmCard(
         modifier = modifier,
         onClick = onClick,
@@ -1290,21 +1330,23 @@ private fun HomeDevicesCard(
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(50.dp)
                     .clip(CircleShape)
                     .background(p.blue.soft)
-                    .border(2.dp, p.blue.border, CircleShape),
+                    .border(1.5.dp, p.blue.border, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 CalmLtrText(
@@ -1320,23 +1362,70 @@ private fun HomeDevicesCard(
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Black,
-                    color = p.text
+                    color = p.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (newCount > 0) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.calm_home_devices_new_badge, newCount),
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.orange.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(p.orange.soft)
                             .border(1.dp, p.orange.border, CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
+            }
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((-6).dp)
+        ) {
+            previewDevices.forEach { dev ->
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(p.blue.soft)
+                        .border(1.5.dp, p.card, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = resolveDeviceIcon(dev),
+                        contentDescription = dev.displayLabel,
+                        tint = p.blue.text,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(p.cardSoft)
+                    .border(1.5.dp, p.blue.border, CircleShape)
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Lucide.Ellipsis,
+                    contentDescription = stringResource(R.string.calm_home_devices_title),
+                    tint = p.blue.text,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
     }
@@ -1510,52 +1599,68 @@ private fun HomeQuickActionsCard(
     onReboot: () -> Unit
 ) {
     val p = calm()
-    CalmCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp)) {
+    val familyLabel = stringResource(R.string.calm_home_family_protection).replace("\n", " ")
+    CalmCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)) {
+        // Primary control row: Pause • Family Shield • Guest Wi-Fi
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Top
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             QuickActionTile(
                 icon = Lucide.Ban,
                 tone = p.danger,
                 label = stringResource(R.string.calm_home_pause),
                 onClick = onPause,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             QuickActionTile(
                 icon = if (familyShieldEnabled) Lucide.ShieldCheck else Lucide.Shield,
                 tone = if (familyShieldEnabled) p.green else p.purple,
-                label = stringResource(R.string.calm_home_family_protection),
+                label = familyLabel,
                 sublabel = stringResource(
                     if (familyShieldEnabled) R.string.calm_home_family_on
                     else R.string.calm_home_family_off
                 ),
                 isLit = familyShieldEnabled,
                 onClick = onToggleFamilyShield,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             QuickActionTile(
                 icon = Lucide.Wifi,
                 tone = p.blue,
                 label = stringResource(R.string.calm_home_guest),
                 onClick = onGuest,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
-            QuickActionTile(
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        // Secondary sleek horizontal pill row: Moods • Reboot
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QuickActionPill(
                 icon = moodSpecFor(SmartModeType.NORMAL).icon,
                 tone = p.purple,
                 label = stringResource(R.string.calm_home_moods),
-                sublabel = activeMoodName,
+                badgeText = activeMoodName,
                 onClick = onMoods,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.25f)
             )
-            QuickActionTile(
+            QuickActionPill(
                 icon = Lucide.Power,
                 tone = p.sand,
                 label = stringResource(R.string.calm_home_reboot),
                 onClick = onReboot,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(0.9f)
             )
         }
     }
@@ -1573,43 +1678,48 @@ private fun QuickActionTile(
 ) {
     val p = calm()
     val interaction = remember { MutableInteractionSource() }
-    val tileShape = RoundedCornerShape(16.dp)
-    val tileBg by animateColorAsState(
-        targetValue = if (isLit) tone.soft else Color.Transparent,
+    val tileShape = RoundedCornerShape(18.dp)
+    val tileTopBg by animateColorAsState(
+        targetValue = if (isLit) tone.soft.copy(alpha = 0.95f) else p.cardSoft.copy(alpha = 0.92f),
         animationSpec = tween(260),
-        label = "quickActionLitBg"
+        label = "quickActionLitTopBg"
+    )
+    val tileBottomBg by animateColorAsState(
+        targetValue = if (isLit) tone.soft.copy(alpha = 0.55f) else p.cardSoft.copy(alpha = 0.55f),
+        animationSpec = tween(260),
+        label = "quickActionLitBottomBg"
     )
     val tileBorder by animateColorAsState(
-        targetValue = if (isLit) tone.border else Color.Transparent,
+        targetValue = if (isLit) tone.border else p.border.copy(alpha = 0.65f),
         animationSpec = tween(260),
         label = "quickActionLitBorder"
     )
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 80.dp)
-            .calmPressScale(interaction, targetScale = 0.94f)
+            .defaultMinSize(minHeight = 96.dp)
+            .calmPressScale(interaction, targetScale = 0.95f)
             .clip(tileShape)
-            .background(tileBg)
+            .background(Brush.verticalGradient(listOf(tileTopBg, tileBottomBg)))
             .border(1.dp, tileBorder, tileShape)
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 1.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.Center
     ) {
+        val iconShape = RoundedCornerShape(14.dp)
         if (isLit) {
-            val iconShape = RoundedCornerShape(13.dp)
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .shadow(
                         elevation = 10.dp,
                         shape = iconShape,
-                        spotColor = p.sage.copy(alpha = 0.65f),
-                        ambientColor = p.sage.copy(alpha = 0.40f)
+                        spotColor = tone.text.copy(alpha = 0.45f),
+                        ambientColor = tone.text.copy(alpha = 0.25f)
                     )
                     .clip(iconShape)
                     .background(Brush.linearGradient(listOf(p.sage, p.sageDeep)))
@@ -1620,22 +1730,31 @@ private fun QuickActionTile(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         } else {
-            CalmIconBox(
-                icon = icon,
-                tone = tone,
-                size = 38.dp,
-                corner = 13.dp,
-                iconSize = 18.dp
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(iconShape)
+                    .background(tone.soft)
+                    .border(1.dp, tone.border.copy(alpha = 0.8f), iconShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tone.text,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
-            fontSize = 9.sp,
-            lineHeight = 11.5.sp,
+            fontSize = 11.sp,
+            lineHeight = 13.5.sp,
             fontWeight = FontWeight.Bold,
             color = if (isLit) tone.text else p.text,
             textAlign = TextAlign.Center,
@@ -1643,15 +1762,107 @@ private fun QuickActionTile(
             overflow = TextOverflow.Ellipsis
         )
         if (!sublabel.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (isLit) tone.text.copy(alpha = 0.14f) else p.card.copy(alpha = 0.7f))
+                    .border(
+                        width = 0.75.dp,
+                        color = if (isLit) tone.border else p.border.copy(alpha = 0.6f),
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(if (isLit) tone.text else p.muted.copy(alpha = 0.55f))
+                )
+                Text(
+                    text = sublabel,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isLit) tone.text else p.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    icon: ImageVector,
+    tone: CalmTone,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeText: String? = null
+) {
+    val p = calm()
+    val interaction = remember { MutableInteractionSource() }
+    val pillShape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .calmPressScale(interaction, targetScale = 0.96f)
+            .clip(pillShape)
+            .background(p.cardSoft.copy(alpha = 0.82f))
+            .border(1.dp, p.border.copy(alpha = 0.65f), pillShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tone.soft)
+                .border(0.75.dp, tone.border.copy(alpha = 0.75f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tone.text,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!badgeText.isNullOrBlank()) {
             Text(
-                text = sublabel,
-                fontSize = 9.sp,
-                lineHeight = 11.sp,
-                fontWeight = if (isLit) FontWeight.Bold else FontWeight.Normal,
-                color = if (isLit) tone.text else p.muted,
-                textAlign = TextAlign.Center,
+                text = badgeText,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tone.text,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(tone.soft)
+                    .border(0.75.dp, tone.border.copy(alpha = 0.75f), CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
     }

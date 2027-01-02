@@ -310,14 +310,14 @@ class RouterSettingsAndZteH188aTest {
         assertNotNull(passRec)
         assertEquals(AuditSeverity.PASS, passRec!!.severity)
 
-        // Explicitly active UPnP warns and deducts 5
+        // Explicitly active UPnP shows optional INFO tip without lowering security score
         val onReport = auditor.evaluateAudit(
             config = RouterConfigSnapshot(wifiEncryption = "WPA2-AES", upnpEnabled = true),
             openPorts = listOf(80),
             nearbyChannelCounts = emptyMap(),
             dnsBenchmarks = emptyList()
         )
-        assertEquals(95, onReport.healthScore)
+        assertEquals(100, onReport.healthScore)
         assertTrue(onReport.recommendations.any { it.id == "upnp_info" && it.fixType == AuditFixType.DISABLE_UPNP })
     }
 
@@ -352,8 +352,77 @@ class RouterSettingsAndZteH188aTest {
         assertEquals(AuditFixType.OPTIMIZE_WIFI_CHANNEL_5, ch5Rec!!.fixType)
         assertEquals("44", ch5Rec.fixValue)
         assertEquals(44, report.recommendedChannel5)
-        // 100 - 15 (TKIP 5G) - 15 (WPS 5G) - 8 (ch 36 crowded) = 62
-        assertEquals(62, report.healthScore)
+        // 100 - 15 (TKIP 5G) - 15 (WPS 5G) = 70 (optional ch 36 tip does not lower score)
+        assertEquals(70, report.healthScore)
+    }
+
+    @Test
+    fun auditorEngine_excludesOwnRouterAndRegisteredApsFromChannelScans() {
+        val ownBssids = setOf("aa:bb:cc:11:22:33", "dd:ee:ff:44:55:66", "11:22:33:44:55:77")
+        val ownSsids = setOf("mainhome", "ap_upstairs", "ap_living")
+
+        // Main router matched by BSSID or SSID
+        assertTrue(RouterAuditorEngine.isOwnNetworkScan("AA:BB:CC:11:22:33", "Other", ownBssids, ownSsids))
+        assertTrue(RouterAuditorEngine.isOwnNetworkScan("99:99:99:99:99:99", "MainHome", ownBssids, ownSsids))
+
+        // Registered APs with different SSIDs are excluded
+        assertTrue(RouterAuditorEngine.isOwnNetworkScan("DD:EE:FF:44:55:66", "AP_Upstairs", ownBssids, ownSsids))
+        assertTrue(RouterAuditorEngine.isOwnNetworkScan("22:33:44:55:66:88", "AP_Living", ownBssids, ownSsids))
+
+        // External neighbor network is kept
+        assertFalse(RouterAuditorEngine.isOwnNetworkScan("55:66:77:88:99:00", "Neighbor_WiFi", ownBssids, ownSsids))
+
+        // Placeholder MACs and unknown SSIDs never cause false exclusions
+        assertFalse(
+            RouterAuditorEngine.isOwnNetworkScan(
+                "02:00:00:00:00:00",
+                "<unknown ssid>",
+                setOf("02:00:00:00:00:00"),
+                setOf("<unknown ssid>")
+            )
+        )
+    }
+
+    @Test
+    fun auditorEngine_optionalNonSecurityRecommendationsKeepScoreAt100() {
+        val auditor = RouterAuditorEngine()
+        val config = RouterConfigSnapshot(
+            wifiEncryption = "WPA2-AES",
+            upnpEnabled = true,
+            wifiChannel24 = 6,
+            wifiChannel5 = 36,
+            autoChannel24 = false,
+            autoChannel5 = false,
+            currentDnsPrimary = "192.168.1.1",
+            uptimeSeconds = 20L * 86_400L,
+            vdslStats = com.routercontrol.app.domain.model.VdslLineStats(
+                snrDownDb = 6.0,
+                snrUpDb = 7.0,
+                attenuationDownDb = 20.0,
+                maxRateDownMbps = 30.0,
+                actualRateDownMbps = 18.0,
+                crcErrors = 120
+            )
+        )
+        val report = auditor.evaluateAudit(
+            config = config,
+            openPorts = listOf(53, 80, 443),
+            nearbyChannelCounts = mapOf(6 to 4, 11 to 0),
+            nearbyChannelCounts5 = mapOf(36 to 4, 44 to 0),
+            dnsBenchmarks = listOf(
+                com.routercontrol.app.domain.model.DnsBenchmarkResult("Cloudflare", "1.1.1.1", "1.0.0.1", 10),
+                com.routercontrol.app.domain.model.DnsBenchmarkResult("Current DNS", "192.168.1.1", "", 40)
+            ),
+            ispPlanDownMbps = 70.0
+        )
+        assertEquals(100, report.healthScore)
+        assertTrue(report.recommendations.any { it.id == "upnp_info" })
+        assertTrue(report.recommendations.any { it.id == "wifi_channel_opt" })
+        assertTrue(report.recommendations.any { it.id == "wifi_channel_opt_5" })
+        assertTrue(report.recommendations.any { it.id == "dns_upgrade" })
+        assertTrue(report.recommendations.any { it.id == "vdsl_low_snr" })
+        assertTrue(report.recommendations.any { it.id == "isp_plan_speed_gap" })
+        assertTrue(report.recommendations.any { it.id == "long_uptime" })
     }
 
     @Test

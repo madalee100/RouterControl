@@ -4228,14 +4228,49 @@ class RouterControlRepository(
         val updated = current.recommendations.map { if (it.id == id) it.copy(isResolved = true) else it }
         _auditReport.value = current.copy(recommendations = updated)
     }
+    @Suppress("DEPRECATION")
+    private fun filterExternalWifiScans(
+        scanResults: List<android.net.wifi.ScanResult>,
+        gw: GatewayInfo
+    ): List<android.net.wifi.ScanResult> {
+        val ownBssids = buildSet {
+            gw.bssid.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            _accessPoints.value.forEach { ap ->
+                ap.bssid.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            }
+        }
+        val ownSsids = buildSet {
+            listOf(
+                gw.ssid,
+                _activeProfile.value.wifiSsid,
+                _routerConfig.value.ssid24,
+                _routerConfig.value.ssid5
+            ).forEach { ssid ->
+                ssid.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            }
+            _accessPoints.value.forEach { ap ->
+                ap.ssid.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            }
+        }
+        return scanResults.filterNot { sr ->
+            RouterAuditorEngine.isOwnNetworkScan(
+                bssid = sr.BSSID,
+                ssid = sr.SSID,
+                ownBssids = ownBssids,
+                ownSsids = ownSsids
+            )
+        }
+    }
+
     suspend fun runFullAudit(): AuditReport {
         val gw = gatewayDiscovery.discover()
         val scanResults = if (gw.isOnWifi) gatewayDiscovery.getWifiScanResults() else emptyList()
-        val channelCounts = scanResults
+        val externalScans = filterExternalWifiScans(scanResults, gw)
+        val channelCounts = externalScans
             .filter { it.frequency in 2400..2500 }
             .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
             .eachCount()
-        val channelCounts5 = scanResults
+        val channelCounts5 = externalScans
             .filter { it.frequency in 5150..5850 }
             .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
             .eachCount()
@@ -5285,11 +5320,12 @@ class RouterControlRepository(
         return try {
             val gw = gatewayDiscovery.discover()
             val scanResults = if (gw.isOnWifi) gatewayDiscovery.getWifiScanResults() else emptyList()
-            val counts24 = scanResults
+            val externalScans = filterExternalWifiScans(scanResults, gw)
+            val counts24 = externalScans
                 .filter { it.frequency in 2400..2500 }
                 .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
                 .eachCount()
-            val counts5 = scanResults
+            val counts5 = externalScans
                 .filter { it.frequency in 5150..5850 }
                 .groupingBy { GatewayDiscovery.frequencyToChannel(it.frequency) }
                 .eachCount()
